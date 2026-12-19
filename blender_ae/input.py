@@ -326,7 +326,12 @@ def release(op,ctx,event):
             return UI
         return commands.run(ctx,('add',args[0]),op.report)
     if kind=='select' and op.target and op.target!=args[0]:
-        p.layers.move(p.layers.find(args[0]),p.layers.find(op.target))
+        if p.layers[args[0]].kind=='ADJUST':
+            ui.status["text"]="全画面调整层固定在时间轴顶部"
+            workspace.redraw(ctx)
+            return UI
+        top=sum(1 for item in p.layers if item.kind=='ADJUST')
+        p.layers.move(p.layers.find(args[0]),max(top,p.layers.find(op.target)))
         engine.refresh(s)
         finish(ctx)
         return OK

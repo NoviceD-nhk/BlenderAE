@@ -63,6 +63,10 @@ def draw_right(c,ctx):
         from .nodes import library
         entries=library(area.spaces.active)
         title="添加节点"
+    elif model.active(ctx.scene) and model.active(ctx.scene).kind=='ADJUST':
+        from .adjustment import PRESETS
+        entries=PRESETS
+        title="调整层效果"
     else:
         entries=materials.LIBRARY
         title="效果和预设"

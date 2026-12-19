@@ -30,6 +30,14 @@ def owners(obj):
     if not obj:
         return
     yield obj
+    if obj.get("bae_adjust_tree"):
+        from . import adjustment
+        t=adjustment.tree(obj)
+        if t:
+            yield t
+            for n in t.nodes:
+                if n.get("bae_fx") and n.node_tree:
+                    yield n.node_tree
     if obj.data and obj.data.users == 1:
         yield obj.data
         if getattr(obj.data, 'shape_keys', None):
@@ -217,6 +225,8 @@ def channels(row):
         return {}
     if row.kind == 'SOUND':
         return {"T": Channel(obj, "color", "音量", (3,), 100, 0.5, "%", 0, 100, True)}
+    if row.kind == 'ADJUST':
+        return {"T": Channel(obj,"color","不透明度",(3,),100,.5,"%",0,100,True)}
     xyz = (0, 1, 2)
     result = {}
     mod, key = anchor_info(obj)

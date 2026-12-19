@@ -17,7 +17,8 @@ CATEGORIES = {'Input':'输入', 'Output':'输出', 'Texture':'纹理', 'Vector':
 @lru_cache(maxsize=8)
 def catalog(tree_type, lang, engine):
     from bl_ui import node_add_menu_shader as shader, node_add_menu_geometry as geometry
-    m=geometry if tree_type=='GeometryNodeTree' else shader
+    from bl_ui import node_add_menu_compositor as compositor
+    m={'GeometryNodeTree':geometry,'CompositorNodeTree':compositor}.get(tree_type,shader)
     translate=bpy.app.translations.pgettext_iface
     result={}
     def add(ident,group):
@@ -42,7 +43,7 @@ def catalog(tree_type, lang, engine):
                 continue
             for arg in call.args:
                 if isinstance(arg,ast.Constant) and isinstance(arg.value,str) and arg.value.startswith(
-                        ('ShaderNode','GeometryNode','FunctionNode','NodeGroup','NodeFrame','NodeReroute')):
+                        ('ShaderNode','CompositorNode','GeometryNode','FunctionNode','NodeGroup','NodeFrame','NodeReroute')):
                     add(arg.value,title)
     for ident,cat in [('ShaderNodeMix','颜色'),('ShaderNodeMath','数学'),('ShaderNodeVectorMath','矢量'),
                       ('NodeGroupInput','组'),('NodeGroupOutput','组'),('NodeReroute','布局'),('NodeFrame','布局')]:

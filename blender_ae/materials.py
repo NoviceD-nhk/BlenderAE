@@ -98,7 +98,7 @@ def create(obj, image=None, lit=False):
     shader = node(t, 'ShaderNodeBsdfPrincipled' if lit else 'ShaderNodeEmission', 0, 20, 'Surface')
     if lit:
         shader.inputs['Roughness'].default_value = .32
-    mix = node(t, 'ShaderNodeMixShader', 315, 70)
+    mix = node(t, 'ShaderNodeMixShader', 315, 70, 'Opacity')
     link(src.outputs['Color'], shader.inputs[0])
     link(alpha, mix.inputs[0])
     link(trans.outputs[0], mix.inputs[1])
@@ -170,6 +170,9 @@ def group(kind):
 
 
 def tree_for(obj):
+    if obj and obj.get("bae_adjust_tree"):
+        from . import adjustment
+        return adjustment.tree(obj)
     m = obj.active_material if obj else None
     return m.node_tree if m and m.get('bae') else None
 
@@ -183,6 +186,9 @@ def effects(obj):
 
 
 def rewire(obj, stack):
+    if obj.get("bae_adjust_tree"):
+        from . import adjustment
+        return adjustment.rewire(obj,stack)
     t = tree_for(obj)
     src = t.nodes.get("BA.Flat") or t.nodes.get("BA.Image") or t.nodes.get("BA.Info")
     dest = t.nodes.get("BA.Surface")
@@ -196,9 +202,16 @@ def rewire(obj, stack):
         t.links.new(color, n.inputs[0])
         color = n.outputs[0]
     t.links.new(color, dest.inputs[0])
+    mode=obj.active_material.get("bae_blend","NORMAL")
+    if mode!='NORMAL':
+        from . import blending
+        blending.set_blend(obj,mode)
 
 
 def add(obj, kind):
+    if obj and obj.get("bae_adjust_tree"):
+        from . import adjustment
+        return adjustment.add(obj,kind)
     if not obj or obj.type not in {'MESH', 'CURVE', 'FONT'}:
         raise ValueError("请先选择画面图层")
     if kind in MODS:

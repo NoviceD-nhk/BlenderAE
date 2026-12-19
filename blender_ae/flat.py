@@ -26,7 +26,7 @@ def eligible(rows):
             if ((f.data_path=='rotation_euler' and f.array_index<2) or
                 (f.data_path=='location' and f.array_index==2)) and any(abs(k.co.y)>.00001 for k in f.keyframe_points):
                 return False
-        if not r.managed or any(materials.edited(n) for n in materials.effects(o)):
+        if r.matte_id or r.blend!='NORMAL' or not r.managed or any(materials.edited(n) for n in materials.effects(o)):
             return False
     return True
 

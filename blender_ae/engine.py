@@ -28,6 +28,7 @@ def configure(scene, *, width=1920, height=1080, fps=30, duration=300):
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
     scene.sync_mode = 'AUDIO_SYNC'
+    scene.render.compositor_device='GPU'
     scene.render.use_sequencer = False
     if not scene.world:
         scene.world = bpy.data.worlds.new(scene.name + ' · 环境')
@@ -70,6 +71,8 @@ def add_row(scene, obj, kind, *, managed=True, first=None, duration=None, index=
     r.end = max(r.first+1, scene.frame_end+1) if duration is None else r.first+max(1, duration)
     if managed:
         obj['bae_id'] = uid
+    if kind!='ADJUST':
+        index=max(index,sum(1 for item in rows if item.kind=='ADJUST'))
     rows.move(len(rows)-1, min(index, len(rows)-1))
     r = rows[uid]
     model.select(scene, r, sync=False)
@@ -194,7 +197,7 @@ def create(scene, form, name=None, *, color=(.28,.53,.94,1), size=None,
         data.display_size = .6
     elif form == 'TEXT':
         data = text_data(name, text)
-    elif form in {'NULL','SOUND','COMP'}:
+    elif form in {'NULL','SOUND','COMP','ADJUST'}:
         data = None
     else:
         raise ValueError('不支持的图层类型')
@@ -219,6 +222,9 @@ def create(scene, form, name=None, *, color=(.28,.53,.94,1), size=None,
         if kind == 'GEOMETRY':
             materials.add(obj, 'NODES')
     r = add_row(scene, obj, kind, first=first, duration=duration)
+    if kind=='ADJUST':
+        from . import adjustment
+        adjustment.attach(scene,r)
     refresh(scene)
     return r
 
@@ -382,6 +388,9 @@ def refresh(scene):
         if not r.obj:
             continue
         enabled = r.enabled and (not solo or r.solo or r.kind == 'CAMERA')
+        if r.kind=='ADJUST':
+            from . import adjustment
+            adjustment.update(scene,r,enabled)
         set_range(r, enabled and not (r.kind=='COMP' and r.obj.type=='MESH'))
         if r.source:
             from . import compositions
@@ -424,7 +433,11 @@ def change_span(scene, row, new):
         compositions.retime(scene,row)
     if row.sound or row.kind == 'MOVIE':
         update_media(scene, row)
-    set_range(row, row.enabled and (row.solo or row.kind == 'CAMERA' or not any(r.solo for r in scene.bae.layers)))
+    enabled=row.enabled and (row.solo or row.kind=='CAMERA' or not any(r.solo and r.kind!='CAMERA' for r in scene.bae.layers))
+    if row.kind=='ADJUST':
+        from . import adjustment
+        adjustment.update(scene,row,enabled)
+    set_range(row,enabled and not (row.kind=='COMP' and row.obj.type=='MESH'))
 
 
 def copy_object(src):
@@ -445,7 +458,7 @@ def copy_object(src):
             if t:
                 animation.isolate(t)
                 for n in t.nodes:
-                    if (n.get('bae_fx') or n.name in {'BA.Mask','BA.Flat'}) and n.node_tree:
+                    if (n.get('bae_fx') or n.name in {'BA.Mask','BA.Flat','BA.Matte'}) and n.node_tree:
                         n.node_tree = n.node_tree.copy()
                         animation.isolate(n.node_tree)
     for m in clone.modifiers:
@@ -463,14 +476,17 @@ def duplicate(scene, row, cut=None):
     rows = scene.bae.layers
     uid, index = row.name, rows.find(row.name)
     fields = ('kind','source','path','media_length','media_fps','first','end','origin','stretch',
-              'enabled','solo','expanded','vis_channels','remap','original_layer_id')
+              'enabled','solo','expanded','vis_channels','remap','original_layer_id','blend','matte_id','matte_mode')
     record = {k:getattr(row,k) for k in fields}
     with_sound = bool(row.sound)
     clone = copy_object(row.obj)
     container(scene).objects.link(clone)
-    copy = add_row(scene,clone,record['kind'],index=index)
+    copy = add_row(scene,clone,record['kind'],index=0 if record['kind']=='ADJUST' else index)
     for name,value in record.items():
         setattr(copy,name,value)
+    if copy.kind=='ADJUST':
+        from . import adjustment
+        adjustment.attach(scene,copy,adjustment.tree(rows[uid].obj))
     if with_sound:
         try:
             copy.sound = attach_audio(scene,clone,bpy.path.abspath(copy.path), nearest(copy.origin)).name
@@ -508,6 +524,13 @@ def delete(scene, row):
         strip.driver_remove('volume')
         scene.sequence_editor.strips.remove(strip)
     obj, owned = row.obj, row.managed
+    if row.kind=='ADJUST':
+        from . import adjustment
+        adjustment.remove(scene,row)
+    for other in p.layers:
+        if other.matte_id==row.name:
+            from . import blending
+            blending.remove_matte(other)
     if row.kind == 'COMP':
         from . import compositions
         compositions.remove_proxies(scene,row.name)

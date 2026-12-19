@@ -13,6 +13,7 @@ LABELS = {
     "CAMERA": ("摄像机", "9faadb"), "NULL": ("空对象", "df807c"),
     "COMP": ("预合成", "8397ec"), "OBJECT": ("物体", "8cb9df"),
     "FLAT": ("预合成", "8397ec"),
+    "ADJUST": ("调整层", "e5a0d0"),
     "FIELD": ("力场", "fbab78"), "GEOMETRY": ("几何节点", "86c991"),
 }
 CARDS = {"IMAGE", "MOVIE", "SOLID", "SHAPE", "PSD", "TEXT", "FLAT"}
@@ -43,6 +44,9 @@ class BAELayer(bpy.types.PropertyGroup):
     initial_render_hide: BoolProperty()
     initial_lock: BoolProperty()
     remap: BoolProperty()
+    blend: StringProperty(default='NORMAL')
+    matte_mode: StringProperty(default='NONE')
+    matte_id: StringProperty()
     original_layer_id: StringProperty()
 
     @property

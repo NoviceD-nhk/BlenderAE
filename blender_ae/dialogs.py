@@ -3,7 +3,7 @@ import os
 import bpy
 from bpy.props import (BoolProperty, CollectionProperty, FloatProperty, FloatVectorProperty,
                        IntProperty, StringProperty, EnumProperty)
-from . import engine, model, materials, workspace, canvas
+from . import engine, model, materials, workspace, blending
 from .timing import rate, Span
 
 
@@ -90,7 +90,7 @@ class BAE_FH_media(bpy.types.FileHandler):
         return workspace.here(ctx) and ctx.area and workspace.role(ctx.area) in ('TIME','LEFT')
 
 
-FORMS={'SOLID':'纯色层','TEXT':'文字图层','NULL':'空对象',
+FORMS={'SOLID':'纯色层','TEXT':'文字图层','NULL':'空对象','ADJUST':'调整图层（全画面）',
        'CAMERA':'摄像机','LIGHT':'灯光','GEOMETRY':'几何节点图层', **engine.SHAPES}
 
 
@@ -158,7 +158,7 @@ class BAE_MT_new(bpy.types.Menu):
         u=self.layout
         u.operator_context='INVOKE_DEFAULT'
         u.menu('BAE_MT_shapes')
-        for key in ('SOLID','TEXT','NULL','CAMERA','LIGHT','GEOMETRY'):
+        for key in ('SOLID','TEXT','ADJUST','NULL','CAMERA','LIGHT','GEOMETRY'):
             if key=='NULL':
                 u.separator()
             u.operator('bae.create',text=FORMS[key]).form=key
@@ -185,6 +185,9 @@ class BAE_OT_dialog(bpy.types.Operator):
     percent: FloatProperty(name='伸缩比例',subtype='PERCENTAGE',min=1,max=10000,default=100)
     color: FloatVectorProperty(name='颜色',size=3,subtype='COLOR',min=0,max=1)
     parent: StringProperty(name='父级',options={'SKIP_SAVE'})
+    blend: EnumProperty(name='混合模式',items=blending.MODES)
+    matte_source: StringProperty(name='遮罩来源',options={'SKIP_SAVE'})
+    matte_mode: EnumProperty(name='轨道遮罩',items=blending.MATTES)
     body: StringProperty(name='文字内容',options={'SKIP_SAVE'})
     start: IntProperty(name='入点')
     end: IntProperty(name='出点（不含）')
@@ -215,6 +218,9 @@ class BAE_OT_dialog(bpy.types.Operator):
             self.start,self.end=r.first,r.end
             self.color=r.obj.color[:3]
             self.parent=r.obj.parent.name if r.obj.parent else ""
+            self.blend,self.matte_mode=r.blend,r.matte_mode
+            src=s.bae.layers.get(r.matte_id)
+            self.matte_source=src.obj.name if src and src.obj else ""
             if r.obj.type=='FONT':
                 self.body=r.obj.data.body
         return ctx.window_manager.invoke_props_dialog(self,width=410,title=TITLES[self.kind],
@@ -242,6 +248,11 @@ class BAE_OT_dialog(bpy.types.Operator):
                 u.prop(self,'color')
             if r.kind!='SOUND':
                 u.prop_search(self,'parent',s,'objects')
+            if materials.tree_for(r.obj) and r.kind not in {'COMP','ADJUST'}:
+                u.prop(self,'blend')
+                u.prop(self,'matte_mode')
+                if self.matte_mode!='NONE':
+                    u.prop_search(self,'matte_source',s,'objects')
             u.prop(self,'start')
             u.prop(self,'end')
             u.prop(self,'percent')
@@ -311,6 +322,12 @@ class BAE_OT_dialog(bpy.types.Operator):
                     if not r.remap and bounds and (new.first<bounds[0] or new.end>bounds[1]):
                         raise ValueError('超出素材时长，请调整入点或出点')
                     original=r.obj.parent.name if r.obj.parent else ''
+                    source=next((a for a in s.bae.layers if a.obj and a.obj.name==self.matte_source),None)
+                    update_matte=(self.matte_mode!=r.matte_mode or (self.matte_mode!='NONE' and (not source or source.name!=r.matte_id)))
+                    if update_matte:
+                        blending.validate(s,r,source,self.matte_mode)
+                    if self.blend!='NORMAL' and s.render.engine!='BLENDER_EEVEE' and r.obj.active_material.get('lit'):
+                        raise ValueError('立体模型的实时混合模式需要 EEVEE')
                     if original!=self.parent:
                         parent=next((a for a in s.bae.layers if a.obj and a.obj.name==self.parent),None)
                         if self.parent and not parent:
@@ -321,6 +338,11 @@ class BAE_OT_dialog(bpy.types.Operator):
                         r.obj.data.body=self.body
                     if r.kind in {'TEXT','SOLID','MESH','SHAPE','GEOMETRY'} and materials.tree_for(r.obj):
                         r.obj.color=(*self.color,r.obj.color[3])
+                    if self.blend!=r.blend:
+                        blending.set_blend(r.obj,self.blend)
+                        r.blend=self.blend
+                    if update_matte:
+                        blending.set_matte(s,r,source,self.matte_mode)
                     engine.change_span(s,r,new)
                 engine.change_span(s,r,Span.read(r).retime(self.percent))
             elif self.kind=='search':

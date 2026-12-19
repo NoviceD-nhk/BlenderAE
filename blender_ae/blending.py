@@ -41,7 +41,9 @@ def sync_transparency(obj):
             mat["bae_old_render"] = mat.surface_render_method
             mat["bae_old_overlap"] = mat.use_transparency_overlap
         mat.surface_render_method = "BLENDED"
-        mat.use_transparency_overlap = shadow
+        mat.use_transparency_overlap = shadow or any(
+            m.type == "NODES" and m.node_group and m.node_group.get("bae_glyph_blur") for m in obj.modifiers
+        )
     elif "bae_old_render" in mat:
         mat.surface_render_method = mat["bae_old_render"]
         mat.use_transparency_overlap = mat["bae_old_overlap"]

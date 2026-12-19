@@ -237,3 +237,12 @@ for i in range(12):
     add(f"19.{i:02}", "graphic", graphic=i)
 for alias, i in {2: 0, 27: 5, 63: 10}.items():
     add(f"08.{alias:02}", "graphic", graphic=i)
+
+add("15.06", "blur", blur="scramble", sizes=(30, 30), delay=2, sx=12, sy=12)
+add("15.09", "blur", blur="reflect", sizes=(10, 10), delay=4, sy=3, letters=True)
+add("30.00", "blur", blur="words", sizes=(184, 277), unit="word", delay=2)
+add("30.01", "blur", blur="train", sizes=(416, 0))
+add("30.02", "blur", blur="evaporate", sizes=(113, 113), order="random", sx=2.63, sy=2.63)
+add("30.03", "blur", blur="foggy", sizes=(200, 50), sx=12.04)
+add("30.04", "blur", blur="jiggy", sizes=(100, 100))
+add("30.05", "blur", blur="transporter", sizes=(275, 25), sx=0.13, sy=30)

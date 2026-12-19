@@ -15,6 +15,7 @@ WORD = "bae_glyph_word"
 LINE = "bae_glyph_line"
 LETTER = "bae_glyph_letter"
 VISIBLE = "bae_glyph_visible"
+INDEX = "bae_glyph_index"
 SOURCE = "bae_text_source"
 FINISH = "bae_text_finish"
 MOTION = "TEXT_MOTION"
@@ -51,6 +52,7 @@ def build_source(obj):
     # Store fields before the next modifier. Spaces and newlines stay in
     # Blender's own typesetter rather than becoming extra timeline layers.
     data = write(g, n.outputs["Curve Instances"], WORD, n.outputs["Word"])
+    data = write(g, data, INDEX, g.geo("InputIndex").outputs[0])
     data = write(g, data, LINE, n.outputs["Line"])
     bounds = g.geo("InputInstanceBounds")
     extent = g.vec("DISTANCE", *bounds.outputs[:2])
@@ -184,6 +186,10 @@ def finish_style(obj):
         or any(layerfx.kind_of(m) == MOTION and m.node_group.get("bae_glyph_ink") for m in obj.modifiers)
     ):
         vector_art.sync_material(obj)
+    if t and t.nodes.get("BA.TextFade"):
+        from . import blending
+
+        blending.sync_transparency(obj)
 
 
 def cleanup(obj):
@@ -209,7 +215,13 @@ class Glyph(LayerGraph):
         return next(o for o in n.outputs if o.enabled)
 
     def ordering(self, spec):
-        idx = self.geo("InputIndex").outputs[0]
+        # Reuse the typesetter's indices when a lower animator has generated
+        # multiple samples or decorative copies of a single character.
+        attr = self.geo("InputNamedAttribute", data_type="FLOAT")
+        attr.inputs["Name"].default_value = INDEX
+        idx = self.switch(
+            "FLOAT", attr.outputs["Exists"], self.geo("InputIndex").outputs[0], attr.outputs["Attribute"]
+        )
         unit = spec.get("unit")
         if unit:
             idx = named(self, WORD if unit == "word" else LINE)
@@ -280,6 +292,10 @@ class Glyph(LayerGraph):
         p = self.parameter
         progress = self.mul(0.01, p("进度", 0, 0, 100))
         idx, rank, count = self.ordering(spec)
+        if pattern == "blur":
+            from . import text_blur
+
+            return text_blur.animate(self, self.geometry, spec, idx, rank, progress)
         if pattern == "graphic":
             from . import text_graphics
 
@@ -434,6 +450,7 @@ def apply(scene, row, code):
     if frame < row.first or frame >= min(scene.frame_end, row.end - 1):
         raise ValueError("请在图层的可见时段保留至少两帧")
     spec = TEXT_PRESETS[code].copy()
+    spec["pixel"] = scene.bae.width / max(1, scene.render.resolution_x)
     if "px" in spec:
         x, y = spec["px"]
         factor = scene.bae.width / max(1, scene.render.resolution_x)

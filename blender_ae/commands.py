@@ -104,6 +104,12 @@ def _run(ctx, cmd):
         expressions.bind(s, row, args[1])
         finish(ctx, sync=False)
         return OK
+    if op == "cine":
+        from . import cineware
+
+        cineware.action(s, r, *args)
+        finish(ctx)
+        return OK
     if op == "track":
         from . import tracking
 
@@ -503,6 +509,15 @@ def _run(ctx, cmd):
         model.select(s, None)
         canvas.key_selection.clear()
     elif op in {"add", "custom", "fxop", "nodes", "material", "remap"}:
+        if op == "add" and args[0] == "E05.00":
+            if r and r.source and r.kind == "COMP":
+                catalog.apply(s, r, args[0])
+                p.tab = "FX"
+                p.inspector_scroll = 0
+                finish(ctx)
+                return OK
+            bpy.ops.bae.load("INVOKE_DEFAULT", filter_glob="*.c4d")
+            return UI
         if op == "add" and args[0] in catalog.VECTORS:
             catalog.apply(s, r, args[0])
             p.tab = "FX"

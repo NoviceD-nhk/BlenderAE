@@ -128,7 +128,9 @@ class BAE_OT_load(bpy.types.Operator):
         if not successes:
             return {"CANCELLED"}
         p = ctx.scene.bae
-        p.tab, p.scroll, p.inspector_scroll = "PROJECT", 0, 0
+        current = model.active(ctx.scene)
+        cine = bool(current and current.obj and current.obj.get("bae_cine"))
+        p.tab, p.scroll, p.inspector_scroll = ("FX" if cine else "PROJECT"), 0, 0
         finish(ctx)
         return {"FINISHED"}
 

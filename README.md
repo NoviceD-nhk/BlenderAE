@@ -248,9 +248,15 @@
 
 按 [Adobe 的跟踪器参数说明](https://helpx.adobe.com/after-effects/desktop/work-with-3d-composition/3d-camera-tracker-effect/tracking-3d-camera-movement.html)独立实现。已知镜头时可填水平视角，默认 53.13°。选「固定视角」时会根据透视变化估计视角，依据不足时用填写的值。「变焦」使用首帧视角并估算相对放大率，可能把推拉镜头误作变焦。更改设置后可点「重新解算」复用原跟踪点。平均误差指保留的跟踪点投回源视频后的像素距离，低误差不保证绝对空间尺度。请用正对画面、等比缩放的单段视频。强烈镜头畸变和长时间遮挡可能导致失败。跟踪点为预览辅助，不进入渲染。暂不含自动接影层、手动删除跟踪点和镜头畸变标定。
 
+## CINEWARE 场景
+
+直接导入本地 `.c4d` 文件。场景作为预合成进入时间轴。左侧「效果控件」可以在内部机位和当前合成摄像机之间切换，按实例隐藏物体，提取独立的相机、灯光、跟随物体的空对象。点「通道」在完整画面、基础颜色、法线和轮廓中切换。双击进入场景，再对单个模型、灯光和相机做修改。重新读取会为当前实例载入一份新的场景。勾选「同步实例」的同源图层共享相机和通道选择，显隐各自独立。也可直接从效果库给已有的三维预合成加上这些控件。
+
+参照 [Adobe 的 Cineware 场景控件说明](https://helpx.adobe.com/after-effects/desktop/work-with-other-applications/work-with-cinema-4d-and-cineware/c4d.html) 和 [Maxon 的文件数据类型](https://developers.maxon.net/docs/cpp/2024_2_0/group___h_y_p_e_r_f_i_l_e_v_a_l_u_e.html)。使用项目自己的只读解析器，由 Blender 渲染。可读取部分未压缩的 C4D6 场景，按厘米转为米，转换多边形及部分生成器缓存、基础形状、UV、纯色材质、层级、相机、灯光及基础变换关键帧。无机位时生成「场景概览」。镜像、细分和灯光强度为近似。超出范围的对象尽量保留层级，脚本和表达式不执行。无可用多边形缓存的克隆、第三方生成器、复杂材质、外部贴图、动力学、原厂多通道渲染和实时联动尚未实现。保存源场景时包含多边形缓存能提高可读性。复杂工程建议先核对所需对象和帧范围。运行及安装均不依赖 Maxon 软件或 SDK。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 289 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 290 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

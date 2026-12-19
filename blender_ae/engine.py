@@ -24,7 +24,7 @@ SHAPES = {
 SOUND = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus"}
 MOVIES = {".mov", ".mp4", ".avi", ".mkv", ".webm", ".m4v", ".mpeg", ".mpg", ".mxf"}
 STILLS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp", ".exr", ".tga", ".hdr"}
-EXTS = ";".join(sorted(SOUND | MOVIES | STILLS | {".psd"}))
+EXTS = ";".join(sorted(SOUND | MOVIES | STILLS | {".psd", ".c4d"}))
 
 
 def configure(scene, *, width=1920, height=1080, fps=30, duration=300):
@@ -300,6 +300,10 @@ def load(scene, path, first=None):
     name = os.path.basename(filepath)
     suffix = os.path.splitext(name)[1].lower()
     first = scene.frame_current if first is None else first
+    if suffix == ".c4d":
+        from . import cineware
+
+        return cineware.load(scene, filepath, first)
     if suffix == ".psd":
         from .psd import import_psd
 
@@ -493,9 +497,16 @@ def select_camera(scene):
     if not scene.bae.auto_camera:
         return
     for r in scene.bae.layers:
-        if r.kind == "CAMERA" and r.obj and r.enabled and r.first <= scene.frame_current < r.end:
-            if scene.camera != r.obj:
-                scene.camera = r.obj
+        if not r.obj or not r.enabled or not r.first <= scene.frame_current < r.end:
+            continue
+        camera = r.obj if r.kind == "CAMERA" else None
+        if r.kind == "COMP" and r.source and r.obj.get("bae_cine_camera"):
+            from . import cineware
+
+            camera = cineware.camera(scene, r)
+        if camera:
+            if scene.camera != camera:
+                scene.camera = camera
                 from . import blending
 
                 blending.sync_mattes(scene, camera=True)

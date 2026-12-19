@@ -215,6 +215,7 @@ def run():
     assert not paint.errors, paint.errors
     print("OK controller drag, rotation link and unlink", flush=True)
     yield from check_tracking(s)
+    yield from check_cinema(s)
     print("STARTUP PASS", flush=True)
 
 
@@ -278,6 +279,59 @@ def check_tracking(s):
     yield from gesture((yield from wait_hit(("track", m.name, "null"), "LEFT")))
     assert model.active(s).kind == "NULL"
     print("OK native analysis, abort and planar export", flush=True)
+    model.select(s, p.layers[uid])
+    p.query = "3D 摄像机跟踪"
+    p.library_scroll = 0
+    workspace.redraw()
+    yield 0.3
+    yield from gesture((yield from wait_hit(("effect", "E15.00"), "RIGHT")), hit(("bar", uid)))
+    from blender_ae import layerfx
+
+    m = next(m for m in obj.modifiers if layerfx.kind_of(m) == tracking.CAMERA)
+    for _ in range(160):
+        if not tracking.JOBS:
+            break
+        yield 0.08
+    assert m.node_group.get("bae_count") == 36, m.node_group.get("bae_note")
+    locator = next(tag for tag, ch in materials.mod_controls(m) if ch.label == "定位点")
+    assert hit(("tool", "POINT", locator), "LEFT")
+    yield from gesture((yield from wait_hit(("track", m.name, "landmark"), "LEFT")))
+    assert model.active(s).kind == "NULL" and s.camera.get("bae_tracked_source") == uid
+    assert not paint.errors, paint.errors
+    print("OK camera analysis and landmark", flush=True)
+
+
+def check_cinema(s):
+    from c4d_fixture import fixture
+
+    from blender_ae import cineware
+
+    p = s.bae
+    assert bpy.ops.bae.load(filepath=str(fixture(WORK / "场景导入.c4d"))) == {"FINISHED"}
+    c = model.active(s)
+    uid = c.name
+    assert p.tab == "FX" and cineware.enabled(c)
+    p.query = "CINEWARE"
+    p.library_tab = "EFFECT"
+    p.library_scroll = p.inspector_scroll = p.scroll = 0
+    workspace.redraw()
+    yield 0.42
+    yield from gesture((yield from wait_hit(("cine", "pass"), "LEFT")))
+    assert c.obj.get("bae_cine_pass") == 1
+    old = s.camera
+    yield from gesture(hit(("cine", "camera"), "LEFT"))
+    assert old != s.camera
+    yield from gesture(hit(("cine", "camera"), "LEFT"))
+    yield 0.3
+    bpy.ops.screen.screenshot(filepath=str(WORK / "cinema.png"))
+    yield 0.19
+    lamp = next(r for r in c.source.bae.layers if r.kind == "LIGHT")
+    yield from gesture(hit(("cine", "hide", lamp.name), "LEFT"))
+    assert cineware.hidden(c, lamp)
+    yield from gesture(hit(("cine", "extract", lamp.name), "LEFT"))
+    assert model.active(s).kind == "LIGHT" and p.layers.get(uid)
+    assert not paint.errors, paint.errors
+    print("OK Cinema 4D scene, pass, camera, hide and extract", flush=True)
 
 
 def check_layer_effects(s):

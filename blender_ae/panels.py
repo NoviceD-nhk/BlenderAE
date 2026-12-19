@@ -513,10 +513,14 @@ def inspector(c, ctx, r):
                 inputs + list(materials.fx_controls(n)),
             )
         )
-    if not items:
+    if not items and not obj.get("bae_cine"):
         c.label(w / 2, 82, "双击右侧效果或拖入图层", DIM, 10.4, w - 18, "CENTER")
     section = None
     y = c.top - p.inspector_scroll
+    if obj.get("bae_cine") and r.source:
+        from . import cineware
+
+        y = cineware.panel(c, y, w, r)
     if obj.get("bae_media_error"):
         c.label(9, y + 9, obj["bae_media_error"], GOLD, 9.8, w - 18)
         y += 20

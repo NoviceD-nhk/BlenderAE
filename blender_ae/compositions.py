@@ -111,6 +111,13 @@ def visible_driver(obj, path, sc, child):
         a, b = 1.0, 0.0
         low, high = -1e12, 1e12
         for i, (parent, row) in enumerate(segments):
+            if (
+                i > 0
+                and segments[i - 1][1].obj.get("bae_cine")
+                and row.name in segments[i - 1][1].obj.get("bae_cine_hidden", "").split("|")
+            ):
+                checks = ["True"]
+                break
             if not permitted(parent, row):
                 checks = ["True"]
                 break
@@ -272,9 +279,11 @@ def update_media(scene, path, child, obj):
 
 def spawn(scene, parent, path, collection):
     src = path[-1][1].source
+    cine = path[-1][1].obj.get("bae_cine")
+    mode = path[-1][1].obj.get("bae_cine_pass", 0)
     pairs = {}
     for child in src.bae.layers:
-        if not child.obj or child.kind == "CAMERA":
+        if not child.obj or child.kind == "CAMERA" and not cine:
             continue
         obj = child.obj.copy()
         obj.name = "· " + child.title
@@ -287,7 +296,12 @@ def spawn(scene, parent, path, collection):
             obj.data["bae_instance"] = True
             native_time_curve(obj.data, path)
         native_time_curve(obj, path)
-        copy_materials(child, obj, path)
+        if cine and mode and obj.active_material:
+            from . import cineware
+
+            cineware.pass_material(obj, mode)
+        else:
+            copy_materials(child, obj, path)
         visible_driver(obj, path, src, child)
         if child.sound:
             from . import audiofx
@@ -304,6 +318,9 @@ def spawn(scene, parent, path, collection):
         proxy.parent = pairs.get(orig.parent, parent)
         if orig.parent not in pairs:
             proxy.matrix_parent_inverse.identity()
+        for m in proxy.modifiers:
+            if m.type == "MIRROR" and m.mirror_object in pairs:
+                m.mirror_object = pairs[m.mirror_object]
         for constraint in proxy.constraints:
             if getattr(constraint, "target", None) in pairs:
                 constraint.target = pairs[constraint.target]
@@ -547,6 +564,7 @@ def back(ctx):
             if row.source == src:
                 row.media_length = (src.frame_end + 1 - src.frame_start) * rate(s) / rate(src)
                 rebuild(s, row)
+                engine.switch_camera(s)
     canvas.key_selection.clear()
     ctx.window.scene = parent
     parent.frame_set(p.nav_time)

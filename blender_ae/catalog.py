@@ -457,6 +457,8 @@ ANIM.update(
 
 
 def status(code):
+    if code == "E05.00":
+        return "近似"
     if code in TRIM:
         return "近似"
     if code in VECTORS or code in CONTROLLERS or code in LETTER_PRESETS or code in BEHAVIOR:
@@ -499,6 +501,10 @@ def search(tab, query="", all_items=False):
 def apply(scene, row, code):
     from . import materials
 
+    if code == "E05.00":
+        from . import cineware
+
+        return cineware.apply(scene, row, False)
     if status(code) == "待实现":
         raise ValueError("该项目仍待实现")
     if code in TRIM:

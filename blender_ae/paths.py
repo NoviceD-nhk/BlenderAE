@@ -290,13 +290,13 @@ def migrate(obj, n, update=True):
 
 def append(row, points, tangents=None, closed=True):
     obj = row.obj
-    if row.kind not in d.SUPPORTED or not obj or obj.type != "MESH":
+    if row.kind not in d.SUPPORTED | {"ADJUST"} or not obj or obj.type != "MESH":
         raise ValueError("请选择平面画面图层")
     if len(points) < (3 if closed else 2):
         raise ValueError("闭合蒙版至少需要三个点，开放路径至少需要两个点")
     if tangents is not None and len(tangents) != len(points):
         raise ValueError("蒙版顶点和手柄数量不匹配")
-    mt = materials.tree_for(obj)
+    mt = materials.surface_tree(obj)
     mix = mt.nodes.get("BA.Opacity") if mt else None
     if not mix or not mix.inputs[0].is_linked:
         raise ValueError("当前材质暂不支持蒙版")
@@ -361,7 +361,7 @@ def remove(row, all_paths=False):
         n[ACTIVE] = min(n[ACTIVE], len(rest))
         rebuild(obj, n)
         return
-    nt = materials.tree_for(obj)
+    nt = materials.surface_tree(obj)
     group = n.node_tree
     prod = nt.nodes.get("BA.MaskBlend")
     if prod:

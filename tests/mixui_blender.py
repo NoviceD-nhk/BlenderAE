@@ -71,8 +71,11 @@ def run():
         blending.set_blend(hi, mode)
         engine.refresh(s)
         s.frame_set(frame)
+        yield from sample(mode, expected)
+
+    def sample(mode, expected, offset=0):
         workspace.redraw(C)
-        yield 0.5
+        yield 0.45
         assert not paint.errors, paint.errors
         bpy.ops.screen.screenshot(filepath=path)
         pixels = bpy.data.images.load(path, check_existing=False)
@@ -80,7 +83,9 @@ def run():
         data = np.empty(w * h * 4, np.float32)
         pixels.pixels.foreach_get(data)
         bpy.data.images.remove(pixels)
-        value = data.reshape(h, w, 4)[cy - 4 : cy + 5, cx - 4 : cx + 5, :3].mean(axis=(0, 1))
+        value = data.reshape(h, w, 4)[cy - 4 : cy + 5, cx + offset - 4 : cx + offset + 5, :3].mean(
+            axis=(0, 1)
+        )
         color = ((value + 0.055) / 1.055) ** 2.4
         print(mode, np.round(color, 3), np.round(expected, 3), flush=True)
         assert np.allclose(color, expected, atol=0.026), (mode, color, expected)
@@ -101,6 +106,89 @@ def run():
     hi.color[3] = 1
     yield from check("NORMAL", b)
     assert not live_mix._sessions and not layer_stack.current(s)
+    from ui_events import gesture, hit, press
+
+    from blender_ae import deform, live_adjust, materials
+
+    hi.scale.x = 0.45
+    h_uid = p.layers[0].name
+    yield from press("Y", (cx, cy), ctrl=True, alt=True)
+    yield 0.24
+    assert p.layers[0].kind == "ADJUST"
+    row = p.layers[0]
+    uid = row.name
+    n = materials.add(row.obj, "INVERT")
+    s.frame_set(0)
+    yield from sample("top", 1 - b)
+    # Real timeline drag moves the adjustment under the foreground.
+    yield from gesture(hit(("select", uid)), hit(("select", h_uid)))
+    assert p.layers.find(uid) == 1
+    yield from sample("middle", b)
+    yield from sample("background", 1 - a, -225)
+    n.inputs["强度"].default_value = 0.4
+    layer_stack.interactive(C, p.layers[uid])
+    yield from sample("scrub-amount", a * 0.6 + (1 - a) * 0.4, -225)
+    n.inputs["强度"].default_value = 1.0
+    p.layers.move(1, 0)
+    r = p.layers[uid]
+    r.obj.scale.x = 0.25
+    layer_stack.interactive(C, r)
+    yield from sample("scale-inside", 1 - b)
+    yield from sample("scale-outside", a, -225)
+    r.obj.scale.x = 1
+    deform.mask(r, [(-4, -2), (-1, -2), (-1, 2), (-4, 2)])
+    engine.refresh(s)
+    s.frame_set(4)
+    yield from sample("masked", 1 - a, -225)
+    yield from sample("untouched", b)
+    r.obj.location.x = 5
+    layer_stack.interactive(C, r)
+    yield from sample("mask-drag", a, -225)
+    yield from sample("mask-drag", 1 - a, 225)
+    engine.delete(s, r)
+    s.frame_set(6)
+    yield from sample("removed", b)
+    assert not live_mix._sessions and not layer_stack.current(s)
+    assert not any(
+        live_adjust.TAG in data
+        for group in (
+            bpy.data.scenes,
+            bpy.data.cameras,
+            bpy.data.images,
+            bpy.data.meshes,
+            bpy.data.materials,
+            bpy.data.objects,
+        )
+        for data in group
+    )
+    # Adjustment keyframes in a stretched occurrence use the parent clock.
+    from blender_ae import compositions
+    from blender_ae.timing import Span
+
+    s.frame_set(0)
+    adj = engine.create(s, "ADJUST")
+    fx = materials.add(adj.obj, "INVERT")
+    ch = next(materials.fx_controls(fx))[1]
+    for f, value in ((0, 0), (10, 1)):
+        ch.set(0, value)
+        ch.insert(f)
+    for r in p.layers:
+        r.selected = r.kind != "CAMERA"
+    outer = compositions.nest(s, "调整图层预合成")
+    uid = outer.name
+    engine.change_span(s, outer, Span.read(outer).retime(200))
+    s.frame_set(10)
+    yield from sample("adjust-half", np.array([0.5, 0.5, 0.5]))
+    s.frame_set(20)
+    yield from sample("adjust-invert", 1 - b)
+    compositions.enter(C, p.layers[uid])
+    yield 0.3
+    compositions.back(C)
+    yield 0.3
+    s.frame_set(20)
+    yield from sample("adjust-return", 1 - b)
+    engine.delete(s, p.layers[uid])
+    assert not live_adjust.sources(s)
     print("MIXUI PASS", flush=True)
 
 

@@ -85,8 +85,9 @@ def add_row(scene, obj, kind, *, managed=True, first=None, duration=None, index=
     r.end = max(r.first + 1, scene.frame_end + 1) if duration is None else r.first + max(1, duration)
     if managed:
         obj["bae_id"] = uid
-    if kind != "ADJUST":
-        index = max(index, sum(1 for item in rows if item.kind == "ADJUST"))
+    if index == 0 and kind != "ADJUST":
+        # Keep an existing run of top adjustments in place on import.
+        index = next((i for i, item in enumerate(rows) if item.kind != "ADJUST"), 0)
     rows.move(len(rows) - 1, min(index, len(rows) - 1))
     r = rows[uid]
     model.select(scene, r, sync=False)
@@ -215,7 +216,7 @@ def create(
 ):
     kind = form
     name = name or SHAPES.get(form, model.LABELS.get(form, ("图层",))[0])
-    if form in {"SOLID", "IMAGE", "MOVIE", "PSD", "RECT", "ELLIPSE", "STAR", "TRIANGLE"}:
+    if form in {"SOLID", "IMAGE", "MOVIE", "PSD", "RECT", "ELLIPSE", "STAR", "TRIANGLE", "ADJUST"}:
         if form in SHAPES:
             kind = "SHAPE"
         w = scene.bae.width
@@ -240,7 +241,7 @@ def create(
         kind = "FIELD"
         if name == "图层":
             name = physics.FIELDS[form]
-    elif form in {"NULL", "SOUND", "COMP", "ADJUST"}:
+    elif form in {"NULL", "SOUND", "COMP"}:
         data = None
     else:
         raise ValueError("不支持的图层类型")
@@ -264,7 +265,7 @@ def create(
         if data and obj.type == "MESH":
             materials.add_anchor(obj)
         materials.create(obj, image=image, lit=kind in {"MESH", "GEOMETRY"})
-        if form in {"SOLID", "IMAGE", "MOVIE", "PSD", "RECT", "ELLIPSE", "STAR", "TRIANGLE"}:
+        if form in {"SOLID", "IMAGE", "MOVIE", "PSD", "RECT", "ELLIPSE", "STAR", "TRIANGLE", "ADJUST"}:
             obj["bae_size"] = tuple(float(v) for v in size)
         if kind == "GEOMETRY":
             materials.add(obj, "NODES")
@@ -433,6 +434,8 @@ def set_range(row, enabled):
     obj = row.obj
     if not obj:
         return
+    if row.kind == "ADJUST":
+        enabled = enabled and bool(obj.get("bae_mask_pass"))
     span = Span.read(row)
     expr = f"frame < {span.first} or frame >= {span.end}" if enabled else "True"
     for key, code in (("hide_render", "R"), ("hide_viewport", "V")):
@@ -669,7 +672,7 @@ def duplicate(scene, row, cut=None):
         rigid_objects = scene.rigidbody_world.collection.objects
         if clone.name not in rigid_objects:
             rigid_objects.link(clone)
-    copy = add_row(scene, clone, record["kind"], index=0 if record["kind"] == "ADJUST" else index)
+    copy = add_row(scene, clone, record["kind"], index=index)
     for name, value in record.items():
         setattr(copy, name, value)
     if copy.kind == "ADJUST":

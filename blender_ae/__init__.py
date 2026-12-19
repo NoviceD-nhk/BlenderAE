@@ -40,6 +40,10 @@ def menu(self, ctx):
 def frame_start(scene, *args):
     if hasattr(scene, "bae") and scene.bae.version:
         engine.switch_camera(scene)
+        if scene.get("bae_stack_id") and not bpy.app.background:
+            from . import live_adjust
+
+            live_adjust.update(scene)
         for row in scene.bae.layers:
             if row.obj and row.obj.get("bae_tracker"):
                 tracking.refresh(scene, row)

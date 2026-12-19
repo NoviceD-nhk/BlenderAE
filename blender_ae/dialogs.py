@@ -153,7 +153,7 @@ FORMS = {
     "SOLID": "纯色层",
     "TEXT": "文字图层",
     "NULL": "空对象",
-    "ADJUST": "调整图层（全画面）",
+    "ADJUST": "调整图层",
     "CAMERA": "摄像机",
     "LIGHT": "灯光",
     "GEOMETRY": "几何节点图层",
@@ -179,7 +179,7 @@ class BAE_OT_create(bpy.types.Operator):
 
     def invoke(self, ctx, event):
         self.title = FORMS.get(self.form, "图层")
-        if self.form == "SOLID":
+        if self.form in {"SOLID", "ADJUST"}:
             self.width = ctx.scene.bae.width
             self.height = self.width * engine.aspect(ctx.scene)
         if self.form in {"SOLID", "TEXT", "RECT", "ELLIPSE", "STAR", "TRIANGLE"}:

@@ -308,8 +308,8 @@ def _run(ctx, cmd):
         canvas.status["text"] = f"已更新 {count} 层，跳过 {skipped} 层（名称或边界已变化）"
         finish(ctx)
         return OK
-    elif op == "solid":
-        bpy.ops.bae.create("INVOKE_DEFAULT", form="SOLID")
+    elif op in {"solid", "adjust"}:
+        bpy.ops.bae.create("INVOKE_DEFAULT", form="ADJUST" if op == "adjust" else "SOLID")
     elif op == "project":
         target = bpy.data.scenes.get(args[0])
         if target:
@@ -670,10 +670,11 @@ class BAE_MT_layer(bpy.types.Menu):
             l.operator("bae.action", text="从原 PSD 更新同源图层").action = "reload_psd"
         from . import deform
 
-        if r.kind in deform.SUPPORTED and r.obj:
+        if r.kind in deform.SUPPORTED | {"ADJUST"} and r.obj and r.obj.type == "MESH":
             l.separator()
             l.operator("bae.action", text="钢笔蒙版").action = "pen"
-            l.operator("bae.action", text="图钉工具").action = "pin"
+            if r.kind != "ADJUST":
+                l.operator("bae.action", text="图钉工具").action = "pin"
             if deform.mask_node(r.obj):
                 from . import paths
 

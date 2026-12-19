@@ -34,6 +34,10 @@ class Part:
     def row(self):
         return self.rows[0]
 
+    @property
+    def effect(self):
+        return adjustment.tree(self.objects[0] if self.objects else self.row.obj)
+
 
 def walk(parts):
     for p in parts:
@@ -114,7 +118,9 @@ def layout(scene):
     for part in walk(parts):
         if part.mode in mixmath.CUT | mixmath.DISSOLVE | {"ALPHA_ADD", "ADJUST"} or part.atop or part.clips:
             enable = False
-        if part.mode != "ADJUST":
+        if part.mode != "ADJUST" or (
+            index and (adjustment.region(part.row) or part.path and part.row.obj.type == "MESH")
+        ):
             index += 1
             part.index = index
             if index > 1 and enable:
@@ -126,6 +132,8 @@ def needed(parts):
     below = False
     for p in parts:
         if p.mode == "ADJUST":
+            if p.index or p.path:
+                return True
             below = True
         elif p.mode != "NORMAL" or p.atop or p.clips or below:
             return True
@@ -246,7 +254,18 @@ def prepare(scene, parts, belong):
     views = layers(scene)
     ids = {p.index for p in walk(parts) if p.index}
     subpasses = {clip.index for p in parts for clip in p.clips}
-    renderable = {p.index for p in parts if p.index and p.mode not in mixmath.CUT}
+    masks = {p.index for p in parts if p.index and p.mode == "ADJUST"}
+    subpasses |= masks
+    # An adjustment breaks the stack of layers that can intersect in 3D.
+    seen = set()
+    under = {}
+    for part in parts:
+        if part.mode == "ADJUST":
+            seen.clear()
+        elif part.index:
+            under[part.index] = seen.copy()
+            if part.mode not in mixmath.CUT:
+                seen.add(part.index)
     last = max(ids)
     views_required = ids | {-p.index for p in parts if p.depth and p.index != last}
     use_final = any(p.depth and p.index == last for p in parts)
@@ -270,6 +289,13 @@ def prepare(scene, parts, belong):
         c = groups.pop(index)
         if not c.objects and not c.children and c.users == 1:
             bpy.data.collections.remove(c)
+    for v in scene.view_layers:
+        if TAG in v:
+            continue
+        for key, c in groups.items():
+            layer = v.layer_collection.children.get(c.name)
+            if layer and layer.exclude != (key in masks):
+                layer.exclude = key in masks
     for index in sorted(views_required):
         if index not in views:
             v = scene.view_layers.new(f"合成画面 · {index:02d}")
@@ -282,7 +308,7 @@ def prepare(scene, parts, belong):
                 continue
             # Lower layers act as holdouts. Move one physically in front of a
             # blended layer and the front surface still hides the rear one.
-            hold = index > 0 and index not in subpasses and key < index and key in renderable
+            hold = index > 0 and index not in subpasses and key in under.get(index, ())
             exclude = (key != index and not hold) if index > 0 else key > abs(index)
             if layer.exclude != exclude:
                 layer.exclude = exclude
@@ -339,7 +365,7 @@ def zero(t):
     return n.outputs[0]
 
 
-def blend(t, g, mode, back, front, combined=None, atop=False):
+def blend(t, g, mode, back, front, combined=None, atop=False, path=()):
     if not back:
         if mode == "NORMAL" and not atop:
             return front
@@ -356,7 +382,8 @@ def blend(t, g, mode, back, front, combined=None, atop=False):
         sep = materials.node(t, "ShaderNodeSeparateXYZ", -950, -550)
         t.links.new(coord.outputs["Pixel"], sep.inputs[0])
         n = materials.node(t, "ShaderNodeValue", -940, -900)
-        n.outputs[0].driver_add("default_value").driver.expression = "frame"
+        clock = n.outputs[0].driver_add("default_value").driver
+        clock.expression = compositions.driver_clock(clock, [(r.id_data, r) for r in path])
         inputs = (sep.outputs[0], sep.outputs[1], n.outputs[0])
     kwargs = {"position": inputs} if inputs else {}
     sockets = mixmath.emit(mode, g, rgba(t, back), rgba(t, front), combined=combined, atop=atop, **kwargs)
@@ -372,37 +399,9 @@ def coverage_gate(t, part, scene, result, back):
     row = part.row
     n = materials.node(t, "CompositorNodeSwitch", result.node.location.x + 220, 0)
     gate = n.inputs["Switch"]
-    if part.path:
-        from . import animation
-
-        # A cropped stencil outside its span must not punch out the composite.
-        keys = []
-        for f in range(scene.frame_start, scene.frame_end + 1):
-            value = f
-            for parent in part.path:
-                if (
-                    not compositions.permitted(parent.id_data, parent)
-                    or not parent.first <= value < parent.end
-                ):
-                    value = None
-                    break
-                value = compositions.sample(parent.id_data, parent, value)
-            visible = (
-                value is not None
-                and compositions.permitted(row.id_data, row)
-                and row.first <= value < row.end
-            )
-            if not keys or keys[-1] != visible:
-                keys.append(visible)
-                gate.default_value = visible
-                gate.keyframe_insert("default_value", frame=f)
-        fc = animation.bag(t).fcurves.find(gate.path_from_id("default_value"))
-        for k in fc.keyframe_points:
-            k.interpolation = "CONSTANT"
-    else:
-        gate.driver_add("default_value").driver.expression = (
-            f"{row.first}<=frame<{row.end}" if compositions.permitted(scene, row) else "False"
-        )
+    driver = gate.driver_add("default_value").driver
+    hidden = compositions.hidden_at(driver, [(r.id_data, r) for r in (*part.path, row)])
+    driver.expression = f"not ({hidden})"
     t.links.new(back or zero(t), n.inputs["Off"])
     t.links.new(result, n.inputs["On"])
     return n.outputs[0]
@@ -424,18 +423,27 @@ def compile_nodes(scene, t, parts, views):
         if part.mode == "ADJUST":
             if back:
                 a = materials.node(t, "CompositorNodeGroup", back.node.location.x + 250, 0)
-                a.node_tree = adjustment.tree(part.row.obj)
+                a.node_tree = part.effect
                 t.links.new(back, a.inputs[0])
-                back = a.outputs[0]
+                if part.index:
+                    mask = read(part.index, a.location.x, -590).node.outputs["Alpha"]
+                    mix = materials.node(t, "ShaderNodeMix", a.location.x + 260, 0)
+                    mix.data_type = "RGBA"
+                    t.links.new(mask, mix.inputs[0])
+                    t.links.new(back, mix.inputs[6])
+                    t.links.new(a.outputs[0], mix.inputs[7])
+                    back = mix.outputs[2]
+                else:
+                    back = a.outputs[0]
             continue
         x = back.node.location.x + 220 if back else -850
         front = read(part.index, x, -520)
         for clip in part.clips:
             top = read(clip.index, front.node.location.x, -1050)
-            node = blend(t, g, clip.mode, front, top, atop=True)
+            node = blend(t, g, clip.mode, front, top, atop=True, path=clip.path)
             front = coverage_gate(t, clip, scene, node, front)
         combined = read(-part.index, x, -1030) if part.depth else None
-        result = blend(t, g, part.mode, back, front, combined, part.atop)
+        result = blend(t, g, part.mode, back, front, combined, part.atop, part.path)
         back = coverage_gate(t, part, scene, result, back)
     if back:
         out = materials.node(t, "NodeGroupOutput", back.node.location.x + 255, 0)
@@ -451,15 +459,23 @@ def sync(scene):
     ):
         return
     parts = layout(scene)
-    if not needed(parts) or not any(p.index for p in parts):
+    adjustment.visibility(scene, parts)
+    use_stack = needed(parts) and any(p.index for p in parts)
+    if not bpy.app.background:
+        from . import live_adjust
+
+        live_adjust.sync(scene, parts if use_stack else ())
+    if not use_stack:
         if record:
             clear(scene, record)
+        adjustment.direct(scene, parts)
         return
     belong = object_parts(scene, parts)
     signature = str(scene.render.film_transparent) + repr(
         [
             (
                 p.mode,
+                p.index,
                 p.atop,
                 len(p.clips),
                 tuple(r.name for r in p.rows),
@@ -475,7 +491,7 @@ def sync(scene):
                     )
                     for r in (*p.path, p.row)
                 )
-                if p.mode in mixmath.CUT
+                if p.mode in mixmath.CUT | mixmath.DISSOLVE
                 else None,
             )
             for p in walk(parts)
@@ -514,3 +530,20 @@ def sync(scene):
     compile_nodes(scene, tree, parts, views)
     tree["bae_plan"] = signature
     tree.update_tag()
+
+
+def interactive(ctx, row):
+    """Refresh only the participating view layers during a live drag."""
+    scene = ctx.scene
+    if row and row.kind == "ADJUST" and bool(row.obj.get("bae_mask_pass")) != adjustment.region(row):
+        sync(scene)
+    if not current(scene):
+        return
+    for view in layers(scene).values():
+        view.update()
+    if scene.get("bae_stack_id"):
+        from . import live_adjust
+
+        for aux in live_adjust.sources(scene).values():
+            with ctx.temp_override(scene=aux, view_layer=aux.view_layers[0]):
+                aux.view_layers[0].update()

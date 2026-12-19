@@ -150,7 +150,7 @@ def add_pin(row, position, frame):
 
 
 def mask_node(obj):
-    tree = materials.tree_for(obj)
+    tree = materials.surface_tree(obj)
     return tree.nodes.get("BA.Mask") if tree else None
 
 

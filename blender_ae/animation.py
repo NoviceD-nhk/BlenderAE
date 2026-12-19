@@ -292,7 +292,7 @@ def channels(row):
         return {}
     if row.kind == "SOUND":
         return {"T": Channel(obj, "color", "音量", (3,), 100, 0.5, "%", 0, 100, True)}
-    if row.kind == "ADJUST":
+    if row.kind == "ADJUST" and obj.type != "MESH":
         return {"T": Channel(obj, "color", "不透明度", (3,), 100, 0.5, "%", 0, 100, True)}
     xyz = (0, 1, 2)
     result = {}

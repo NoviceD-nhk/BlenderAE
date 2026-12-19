@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Full-frame adjustment layers using Blender 5.3 Scene Compositor Effects."""
+"""Adjust the layers beneath a timeline row. Its surface defines optional coverage."""
 
 import bpy
 
@@ -46,7 +46,7 @@ def attach(scene, row, original=None):
                 n.node_tree = n.node_tree.copy()
                 animation.isolate(n.node_tree)
     else:
-        t, src, out = make("全画面调整")
+        t, src, out = make("调整图层")
         mix = materials.node(t, "ShaderNodeMix", 190, 100, "Result")
         mix.data_type = "RGBA"
         t.links.new(src.outputs[0], mix.inputs[6])
@@ -58,7 +58,95 @@ def attach(scene, row, original=None):
     effect.node_group = t
     row.obj["bae_adjust_tree"] = t.name
     row.obj.color[3] = 1 if not original else row.obj.color[3]
+    if not original and row.obj.type == "MESH":
+        # Opacity is already animated on the final mix. A transformed mask
+        # contributes coverage only, or it would square that opacity.
+        material = row.obj.active_material
+        material.surface_render_method = "BLENDED"
+        mt = materials.surface_tree(row.obj)
+        mask = materials.node(mt, "ShaderNodeValue", -470, -310, "Coverage")
+        mask.outputs[0].default_value = 1.0
+        mt.links.new(mask.outputs[0], mt.nodes["BA.Opacity"].inputs[0])
     update(scene, row, True)
+
+
+def region(row):
+    """A transformed or masked adjustment needs its own coverage pass."""
+    obj = row.obj
+    if not obj or obj.type != "MESH":
+        return False
+    from . import deform
+
+    if obj.parent or obj.constraints or deform.mask_node(obj):
+        return True
+    if len(obj.modifiers) > 1:
+        return True
+    if any(abs(v) > 1.0e-6 for v in (*obj.location, *obj.rotation_euler)):
+        return True
+    if any(abs(v - 1) > 1.0e-6 for v in obj.scale):
+        return True
+    mod, key = animation.anchor_info(obj)
+    if mod and any(abs(v) > 1.0e-6 for v in getattr(mod.properties.inputs, key).value):
+        return True
+    bag = animation.bag(obj)
+    if bag and any(fc.data_path != "color" for fc in bag.fcurves):
+        return True
+    return bool(
+        obj.animation_data
+        and any(
+            fc.data_path in {"location", "scale", "rotation_euler"} or fc.data_path.startswith("modifiers")
+            for fc in obj.animation_data.drivers
+        )
+    )
+
+
+def visibility(scene, parts):
+    from . import compositions, engine
+
+    for part in parts:
+        if part.mode != "ADJUST":
+            continue
+        r = part.row
+        if part.path:
+            if not part.objects:
+                continue
+            obj = part.objects[0]
+            if bool(obj.get("bae_mask_pass")) != bool(part.index):
+                obj["bae_mask_pass"] = bool(part.index)
+                compositions.visible_driver(obj, [(p.id_data, p) for p in part.path], r.id_data, r)
+            continue
+        if bool(r.obj.get("bae_mask_pass")) != bool(part.index):
+            r.obj["bae_mask_pass"] = bool(part.index)
+            engine.set_range(r, compositions.permitted(scene, r))
+
+
+def direct(scene, parts):
+    """Native viewport compositor for consecutive, unrestricted top adjustments."""
+    records = [e for e in scene.compositor_effects if e.node_group and e.node_group.get("bae_adjust")]
+    ordered = [p.row for p in parts if p.mode == "ADJUST" and not p.path]
+    if len(records) != len(ordered):
+        return
+    content = any(p.mode != "ADJUST" for p in parts)
+    for record, row in zip(records, ordered):
+        group = tree(row.obj)
+        if record.node_group != group:
+            record.node_group = group
+        if record.name != row.title:
+            record.name = row.title
+        if record.enable_for_render != content:
+            record.enable_for_render = content
+        if record.enable_for_preview != content:
+            record.enable_for_preview = content
+
+
+def dispose(t):
+    if not t or t.users:
+        return
+    owned = {n.node_tree for n in t.nodes if n.get("bae_fx") and n.node_tree}
+    bpy.data.node_groups.remove(t)
+    for child in owned:
+        if not child.users:
+            bpy.data.node_groups.remove(child)
 
 
 def update(scene, row, enabled):
@@ -78,13 +166,57 @@ def update(scene, row, enabled):
         t.update_tag()
 
 
-def remove(scene, row):
-    t = tree(row.obj)
+def detach(scene, t):
+    if not t:
+        return
+    if not bpy.app.background:
+        from . import live_adjust
+
+        for stage in live_adjust.sources(scene).values():
+            if any(e.node_group == t for e in stage.compositor_effects):
+                live_adjust.remove(stage)
     effect = next((e for e in scene.compositor_effects if e.node_group == t), None)
     if effect:
         scene.compositor_effects.remove(effect)
-    if t and not t.users:
-        bpy.data.node_groups.remove(t)
+    from . import layer_stack
+
+    record = layer_stack.current(scene)
+    if record:
+        nodes = record.node_group.nodes
+        for n in list(nodes):
+            if getattr(n, "node_tree", None) == t:
+                nodes.remove(n)
+                record.node_group["bae_plan"] = ""
+
+
+def remove(scene, row):
+    t = tree(row.obj)
+    detach(scene, t)
+    dispose(t)
+
+
+def instance(child, obj, path):
+    from . import compositions
+
+    group = tree(child.obj).copy()
+    group["bae_instance"] = True
+    group.name = child.title + " · 内部调整"
+    obj["bae_adjust_tree"] = group.name
+    compositions.native_time_curve(group, path)
+    for n in group.nodes:
+        if n.get("bae_fx") and n.node_tree and n.node_tree.animation_data:
+            n.node_tree = n.node_tree.copy()
+            n.node_tree["bae_instance"] = True
+            compositions.native_time_curve(n.node_tree, path)
+
+
+def owners(obj):
+    group = tree(obj)
+    if group and group.get("bae_instance"):
+        yield group
+        for n in group.nodes:
+            if n.get("bae_fx") and n.node_tree and n.node_tree.get("bae_instance"):
+                yield n.node_tree
 
 
 def rewire(obj, stack):

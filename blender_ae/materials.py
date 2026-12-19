@@ -201,6 +201,10 @@ def tree_for(obj):
         from . import adjustment
 
         return adjustment.tree(obj)
+    return surface_tree(obj)
+
+
+def surface_tree(obj):
     m = obj.active_material if obj else None
     return m.node_tree if m and m.get("bae") else None
 

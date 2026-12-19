@@ -99,47 +99,62 @@ def permitted(scene, row):
     return row.enabled and (row.solo or not any(r.solo and r.kind != "CAMERA" for r in scene.bae.layers))
 
 
+def hidden_at(driver, segments):
+    """Return a visibility expression in the occurrence's parent clock."""
+    # Flatten affine time maps so deep nesting keeps a small expression.
+    checks = []
+    symbol = "frame"
+    a, b = 1.0, 0.0
+    low, high = -1e12, 1e12
+    for i, (parent, row) in enumerate(segments):
+        if (
+            i > 0
+            and segments[i - 1][1].obj.get("bae_cine")
+            and row.name in segments[i - 1][1].obj.get("bae_cine_hidden", "").split("|")
+        ):
+            checks = ["True"]
+            break
+        if not permitted(parent, row):
+            checks = ["True"]
+            break
+        low = max(low, (row.first - b) / a)
+        high = min(high, (row.end - b) / a)
+        if i == len(segments) - 1 or row.remap:
+            checks.append(f"({symbol}<{low:.10g} or {symbol}>={high:.10g})")
+            if i == len(segments) - 1:
+                break
+            v = driver.variables.new()
+            v.name = f"src{i}"
+            v.type = "SINGLE_PROP"
+            v.targets[0].id = row.obj
+            v.targets[0].data_path = '["bae_seconds"]'
+            symbol = v.name
+            a, b = rate(row.source), row.source.frame_start
+            low, high = -1e12, 1e12
+        else:
+            scale = rate(row.source) / rate(parent) * 100 / row.stretch
+            a, b = a * scale, (b - row.origin) * scale + row.source.frame_start
+    return " or ".join(checks)
+
+
 def visible_driver(obj, path, sc, child):
     segments = path + [(sc, child)]
+    hide_surface = child.kind == "COMP" and obj.type == "MESH"
+    if child.kind == "ADJUST":
+        from . import adjustment
+
+        t = adjustment.tree(obj)
+        socket = t.nodes["BA.Result"].inputs[0]
+        driver = socket.driver_add("default_value").driver
+        engine.bind(driver, obj, "color[3]", "amount")
+        driver.expression = f"0 if ({hidden_at(driver, segments)}) else amount"
+        hide_surface = not obj.get("bae_mask_pass")
     for attr in ("hide_render", "hide_viewport"):
         d = engine.driver_for(obj, attr) or obj.driver_add(attr)
         driver = d.driver
         engine.clear_variables(driver)
-        # Flatten affine time maps so deep nesting keeps a small expression.
-        checks = []
-        symbol = "frame"
-        a, b = 1.0, 0.0
-        low, high = -1e12, 1e12
-        for i, (parent, row) in enumerate(segments):
-            if (
-                i > 0
-                and segments[i - 1][1].obj.get("bae_cine")
-                and row.name in segments[i - 1][1].obj.get("bae_cine_hidden", "").split("|")
-            ):
-                checks = ["True"]
-                break
-            if not permitted(parent, row):
-                checks = ["True"]
-                break
-            low = max(low, (row.first - b) / a)
-            high = min(high, (row.end - b) / a)
-            if i == len(segments) - 1 or row.remap:
-                checks.append(f"({symbol}<{low:.10g} or {symbol}>={high:.10g})")
-                if i == len(segments) - 1:
-                    break
-                v = driver.variables.new()
-                v.name = f"src{i}"
-                v.type = "SINGLE_PROP"
-                v.targets[0].id = row.obj
-                v.targets[0].data_path = '["bae_seconds"]'
-                symbol = v.name
-                a, b = rate(row.source), row.source.frame_start
-                low, high = -1e12, 1e12
-            else:
-                scale = rate(row.source) / rate(parent) * 100 / row.stretch
-                a, b = a * scale, (b - row.origin) * scale + row.source.frame_start
-        driver.expression = " or ".join(checks)
-        obj.update_tag()
+        driver.expression = "True" if hide_surface else hidden_at(driver, segments)
+    obj.update_tag()
 
 
 def copy_materials(src, obj, path):
@@ -194,6 +209,13 @@ def remove_proxies(scene, uid):
     for obj in proxy_objects(scene, uid):
         if len(obj.users_scene) != 1:
             continue
+        if obj.get("bae_adjust_tree"):
+            from . import adjustment
+
+            t = adjustment.tree(obj)
+            if t and t.get("bae_instance"):
+                adjustment.detach(scene, t)
+                adjustment.dispose(t)
         for slot in obj.material_slots:
             if slot.material and slot.material.get("bae_instance"):
                 mats.add(slot.material)
@@ -319,6 +341,10 @@ def spawn(scene, parent, path, collection):
             cineware.pass_material(obj, mode)
         else:
             copy_materials(child, obj, path)
+        if child.kind == "ADJUST":
+            from . import adjustment
+
+            adjustment.instance(child, obj, path)
         visible_driver(obj, path, src, child)
         if child.sound:
             from . import audiofx
@@ -383,6 +409,10 @@ def flat_audio(scene, row):
 
 def owners(obj):
     yield obj
+    if obj.get("bae_adjust_tree"):
+        from . import adjustment
+
+        yield from adjustment.owners(obj)
     if obj.data and obj.data.get("bae_instance"):
         yield obj.data
     for m in obj.modifiers:
@@ -448,8 +478,6 @@ def nest(scene, title):
 
     if any(physics.is_simulated(o) for o in objects):
         raise ValueError("请先把物理模拟转换为普通关键帧，再预合成")
-    if any(r.kind == "ADJUST" for r in selected):
-        raise ValueError("全画面调整层需留在当前合成顶部")
     ids = {r.name for r in selected}
     if any(r.matte_id and ((r.name in ids) != (r.matte_id in ids)) for r in scene.bae.layers):
         raise ValueError("请把遮罩源和使用它的图层一起预合成")
@@ -510,6 +538,13 @@ def nest(scene, title):
             if c != target and c in list(scene.collection.children) and c.get("bae_objects"):
                 c.objects.unlink(obj)
         inner.selected = False
+        if inner.kind == "ADJUST":
+            from . import adjustment
+
+            group = adjustment.tree(obj)
+            adjustment.detach(scene, group)
+            effect = src.compositor_effects.new(inner.title)
+            effect.node_group = group
         if inner.sound:
             strip = engine.sound_strip(scene, original)
             if strip:
@@ -576,14 +611,12 @@ def back(ctx):
         parent = next((s for s in bpy.data.scenes if any(r.source == src for r in s.bae.layers)), None)
     if not parent:
         raise ValueError("当前预合成没有上级合成")
-    for s in bpy.data.scenes:
-        if not s.bae.version:
-            continue
+    for s in [target for target in bpy.data.scenes if target.bae.version]:
         for row in s.bae.layers:
             if row.source == src:
                 row.media_length = (src.frame_end + 1 - src.frame_start) * rate(s) / rate(src)
                 rebuild(s, row)
-                engine.switch_camera(s)
+                engine.refresh(s)
     canvas.key_selection.clear()
     ctx.window.scene = parent
     parent.frame_set(p.nav_time)

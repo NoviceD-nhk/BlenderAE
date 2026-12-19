@@ -30,7 +30,7 @@ LABELS = {
     "COMP": ("预合成", "8397ec"),
     "OBJECT": ("物体", "8cb9df"),
     "FLAT": ("预合成", "8397ec"),
-    "ADJUST": ("调整层", "e5a0d0"),
+    "ADJUST": ("调整图层", "e5a0d0"),
     "FIELD": ("力场", "fbab78"),
     "GEOMETRY": ("几何节点", "86c991"),
 }

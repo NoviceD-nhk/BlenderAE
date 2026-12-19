@@ -52,7 +52,13 @@ def activate(scene, tool, modifier=""):
         not r
         or not r.obj
         or r.locked
-        or (not text_path and (r.kind not in deform.SUPPORTED or r.obj.type != "MESH"))
+        or (
+            not text_path
+            and (
+                (r.kind not in deform.SUPPORTED and not (tool == "PEN" and r.kind == "ADJUST"))
+                or r.obj.type != "MESH"
+            )
+        )
     ):
         raise ValueError("请先选择未锁定的图片、视频、纯色或平面形状图层")
     if tool == "POINT" and not animation.resolve(r, modifier):
@@ -603,6 +609,9 @@ class BAE_OT_points(bpy.types.Operator):
             self.armed = bool(ch.fcurves())
             if ctx.scene.bae.tool == "POINT":
                 move_point(self, ch, pos)
+                from . import layer_stack
+
+                layer_stack.interactive(ctx, r)
                 workspace.redraw(ctx)
             ctx.window_manager.modal_handler_add(self)
             return {"RUNNING_MODAL"}
@@ -708,6 +717,9 @@ class BAE_OT_points(bpy.types.Operator):
                 if self.handle_sign:
                     pos = (Vector(pos) - self.center) * self.handle_sign
                 move_point(self, ch, pos)
+                from . import layer_stack
+
+                layer_stack.interactive(ctx, r)
                 workspace.redraw(ctx)
         if event.type == "LEFTMOUSE" and event.value == "RELEASE":
             finish(ctx, sync=False)

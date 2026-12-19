@@ -207,9 +207,31 @@ class Screen:
         self.index = 0
         with self.buffers[0].bind():
             self.buffers[0].clear(color=(0.0, 0.0, 0.0, 0.0))
+        filled = False
         for part in parts:
             if part.mode == "ADJUST":
+                if not filled or not layer_stack.active(scene, part):
+                    continue
+                from . import live_adjust
+
+                mask = None
+                if part.index:
+                    if part.index not in views:
+                        return False
+                    self.target.draw_view3d(
+                        scene,
+                        views[part.index],
+                        ctx.space_data,
+                        ctx.region,
+                        mat,
+                        projection,
+                        do_color_management=False,
+                        draw_background=False,
+                    )
+                    mask = self.save()
+                live_adjust.run(self, ctx, part, mask)
                 continue
+            filled = True
             if part.mode in mixmath.CUT and not layer_stack.active(scene, part):
                 continue
             view = views.get(part.index)

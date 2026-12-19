@@ -75,7 +75,7 @@ def bounds(ctx, row):
             corners.extend(m @ Vector(v) for v in child.bound_box)
         if not corners:
             return []
-    elif row.kind == "ADJUST":
+    elif row.kind == "ADJUST" and obj.type != "MESH":
         w = ctx.scene.bae.width * 0.5
         h = w * engine.aspect(ctx.scene)
         corners = [(-w, -h, 0.0), (w, h, 0.0)]
@@ -102,7 +102,9 @@ def visible(ctx, r):
         and r.kind not in EXCLUDED
         and r.enabled
         and r.first <= f < r.end
-        and (not r.obj.hide_viewport or r.kind == "COMP" and compositions.permitted(ctx.scene, r))
+        and (
+            not r.obj.hide_viewport or r.kind in {"COMP", "ADJUST"} and compositions.permitted(ctx.scene, r)
+        )
     )
 
 
@@ -574,6 +576,10 @@ def update(op, ctx, event):
                 world = at(ctx, op.xy + delta, item.center) - at(ctx, op.xy, item.center)
                 change = item.offset @ world
             item.set(r, "P", item.values["P"] + change)
+    if mode in {"SCALE", "MOVE", "ANCHOR", "SPIN"}:
+        from . import layer_stack
+
+        layer_stack.interactive(ctx, p.layers.get(op.target))
     workspace.redraw(ctx)
 
 

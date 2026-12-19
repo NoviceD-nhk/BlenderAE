@@ -554,7 +554,18 @@ def build(obj, kind):
         from . import photofx, references
         from .timing import rate
 
-        g.fps = rate(references.scene_of(obj) or bpy.context.scene)
+        scene = references.scene_of(obj) or bpy.context.scene
+        row = scene.bae.layers.get(obj.get("bae_id", ""))
+        g.fps = rate(scene)
+        g.movie_fps = (
+            row.media_fps
+            if row and row.kind == "MOVIE"
+            else rate(row.source)
+            if row and row.source
+            else g.fps
+        )
+        g.movie = bool(row and row.kind == "MOVIE")
+        g.frame = (scene.frame_current - row.origin) * 100 / row.stretch * g.movie_fps / g.fps if row else 0
         if kind in catalog.FILTER_MODULE:
             from importlib import import_module
 

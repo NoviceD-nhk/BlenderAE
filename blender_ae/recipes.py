@@ -433,3 +433,9 @@ for i in range(4):
 for i, src in {30: 19, 31: 20, 32: 21, 33: 22, 36: 23, 37: 24, 38: 25, 39: 26}.items():
     SHADER_PRESETS[f"P08.{i}"] = SHADER_PRESETS[f"P05.{src}"]
 SHADER_PRESETS["P08.53"] = SHADER_PRESETS["P07.12"]
+SHADER_PRESETS["P06.04"] = [("TIME_DIFF", {"时间偏移量": 2, "对比度": 200, "绝对差值": False})]
+SHADER_PRESETS["P06.07"] = [
+    ("TIME_DIFF", {"时间偏移量": 0.25, "对比度": 200, "绝对差值": False}),
+    ("CALCULATIONS", {"混合模式": 9, "保持透明度": True}),
+]
+SHADER_PRESETS["P08.19"] = SHADER_PRESETS["P06.04"]

@@ -225,6 +225,19 @@ FX.update(LETTER_FX)
 # These use the same layer-local, re-sampleable shader as the other filters.
 # Keep this registry importable by the offline catalog without importing bpy.
 FILTERS = {
+    "timefx": {
+        "E02.02": "DEBLUR_CAMERA",
+        "E06.16": "STABILIZE_COLOR",
+        "E07.28": "ROLLING_REPAIR",
+        "E19.00": "FORCE_BLUR",
+        "E19.01": "WIDE_TIME",
+        "E19.02": "ECHO",
+        "E19.03": "PIXEL_MOTION",
+        "E19.04": "POSTERIZE_TIME",
+        "E19.05": "TIME_DIFF",
+        "E19.06": "DISPLACE_TIME",
+        "E19.07": "TIMEWARP",
+    },
     "perspective": {
         "E14.00": "BASIC_3D",
         "E15.01": "GLASSES",

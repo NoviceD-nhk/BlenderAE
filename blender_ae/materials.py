@@ -299,6 +299,11 @@ def rewire(obj, stack):
     from . import sampling
 
     sampling.route(t, stack)
+    for n in stack:
+        if n.node_tree.get("bae_temporal"):
+            from . import temporal
+
+            temporal.sync(obj, n)
     t.links.new(color, dest.inputs[0])
     if t.nodes.get("BA.ShadowBlend"):
         from . import layerfx
@@ -506,6 +511,10 @@ def fx_controls(n):
                     ch.unit = unit
                     ch.step = {"px": 0.5, "%": 0.5, "°": 0.5, "m": 0.005}.get(unit, ch.step)
                 ch.section = props.get("bae_section_" + socket.identifier, ch.section)
+            if n.node_tree.get("bae_temporal"):
+                from . import temporal
+
+                temporal.control(n, ch)
             yield f"fx:{uid}:{socket.identifier}", ch
     if not edited(n):
         return
@@ -739,6 +748,10 @@ def change(obj, uid, action):
             return
         stack.remove(n)
         old_tree = n.node_tree
+        if old_tree.get("bae_temporal"):
+            from . import temporal
+
+            temporal.clean(obj.active_material, n)
         tree_for(obj).nodes.remove(n)
         if not old_tree.users:
             from . import sampling

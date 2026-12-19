@@ -293,6 +293,9 @@ def retime(scene, row):
     ad = n.node_tree.animation_data
     if ad and ad.nla_tracks:
         compositions.write_time(ad.nla_tracks[0].strips[0], [(scene, row)])
+        from . import temporal
+
+        temporal.refresh(row.obj, scene, flat_only=True)
 
 
 def toggle(scene, row):

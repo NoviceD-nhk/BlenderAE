@@ -33,6 +33,10 @@ def finish(ctx, *, sync=True):
                 from . import references
 
                 references.refresh(scene, row.obj, fx)
+            if fx.node_tree.get("bae_temporal") and (row.kind == "FLAT" or fx["kind"] == "TIME_DIFF"):
+                from . import temporal
+
+                temporal.sync(row.obj, fx, scene, flat_only=row.kind == "FLAT")
             if fx.node_tree.get("bae_signal"):
                 from . import sound_view
 

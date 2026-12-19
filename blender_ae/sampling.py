@@ -30,13 +30,19 @@ def update_movie(src, dst):
     if not src.image or src.image.source not in {"MOVIE", "SEQUENCE"}:
         return
     a, b = src.image_user, dst.image_user
+    for tag in ("bae_media_clock", "bae_media_fps"):
+        if tag in src:
+            dst[tag] = src[tag]
     for key in ("use_auto_refresh", "use_cyclic", "frame_start", "frame_duration", "frame_offset"):
         setattr(b, key, getattr(a, key))
     data = src.id_data.animation_data
     curve = data.drivers.find(a.path_from_id("frame_offset")) if data else None
     if not curve:
         return
-    dest = b.driver_add("frame_offset").driver
+    copy_driver(curve, b.driver_add("frame_offset").driver)
+
+
+def copy_driver(curve, dest):
     for v in list(dest.variables):
         dest.variables.remove(v)
     for v in curve.driver.variables:
@@ -80,7 +86,8 @@ def cleanup(trees):
             extra = [
                 n.node_tree
                 for n in t.nodes
-                if getattr(n, "node_tree", None) and n.node_tree.get("bae_view_copy")
+                if getattr(n, "node_tree", None)
+                and (n.node_tree.get("bae_view_copy") or n.node_tree.get("bae_sample_clock"))
             ]
             bpy.data.node_groups.remove(t)
             for nt in set(extra):
@@ -219,11 +226,16 @@ def bind(mat, target, prefix):
     edited = materials.edited(target)
     src = Source(new_input(), mat)
     try:
-        src.build(prefix)
+        src.build(prefix, mask_enabled=target.get("kind") not in {"DISPLACE_TIME", "TIMEWARP"})
         start = next(n for n in tree.nodes if n.bl_idname == "NodeGroupInput")
-        for n in taps:
-            # The first three socket identifiers are stable on every source.
-            n.node_tree = src.t
+        if tree.get("bae_temporal"):
+            from . import temporal
+
+            temporal.split(taps, src.t)
+        else:
+            for n in taps:
+                # The first three socket identifiers are stable on every source.
+                n.node_tree = src.t
         for out, param in src.params.items():
             name = param.name
             if not target.inputs.get(name):

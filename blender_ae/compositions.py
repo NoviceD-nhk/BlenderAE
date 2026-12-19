@@ -227,7 +227,12 @@ def update_media(scene, path, child, obj):
             d.expression = f"max(0,min({u.frame_duration - 1},floor({value}+.00001)))-(floor(frame)%{u.frame_duration})"
             from . import sampling
 
+            n["bae_media_clock"] = value
+            n["bae_media_fps"] = child.media_fps
             sampling.refresh_image(n)
+            from . import temporal
+
+            temporal.refresh(obj, scene)
     if not child.sound:
         return
     strip = scene.sequence_editor and scene.sequence_editor.strips.get(obj.get("bae_strip", ""))

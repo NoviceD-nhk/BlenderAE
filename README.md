@@ -109,9 +109,16 @@
 
 「开花」「抠像」「降低 DV 色块阻塞量」等会添加可单独编辑的效果。「插入视频」还会修改图层的位置和缩放，使用前请留意已有的变换动画。堆叠投影保留三组颜色、方向、距离和独立不透明度，在同一节点组内计算，避免多次嵌套模糊。「汲取蒙版」用四道可调的动态透明边界近似，未生成四条钢笔路径。手绘的变化按图层时间分步更新。
 
+## 残影、时间和运动
+
+「残影」直接读取视频的前后帧，可调正负时间、数量、起始强度、衰减和七种运算。若动画来自图层的位置，请先把动画放进独立画面的预合成，再给外层加残影。普通静帧自身没有帧间运动。这样可以分别控制物体运动和它的残影。详见 [Adobe 时间效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/time-effects.html)。
+
+- 视频使用多个独立的图像时间偏移，独立画面预合成使用各自的动画时间曲线。图层上的时钟参数可以直接拖动、输入和打帧。预合成内部的位置和颜色可以跨帧取样，外层先前效果的动画按当前时刻计算。时间效果不会改变音轨。
+- 「残影」最多 8 个，「CC 广域时间」前后各最多 5 帧，时间置换使用 9 个时间位置插值。颜色稳定器可手动设置参考帧。「像素运动模糊」「时间扭曲」的像素运动、果冻效应修复和摄像机抖动消除使用局部亮度梯度估计，适合小位移。高速运动、遮挡或镜头切换时可能出现重影。参照 [Adobe 模糊和锐化](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/blur-sharpen-effects.html)及[颜色校正说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 196 个效果、558 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 207 个效果、561 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

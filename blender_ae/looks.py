@@ -55,7 +55,11 @@ def apply(scene, row, code):
             if len(recipe) == 1:
                 n.label = catalog.RECORDS[code].label
             n["bae_preset"] = code
+            controlled = {ch.label: ch for _, ch in materials.fx_controls(n) if ch.custom}
             for name, val in values.items():
+                if name in controlled:
+                    controlled[name].set(0, val)
+                    continue
                 n.inputs[name].default_value = linear(val) if isinstance(val, str) else val
             if len(item) == 3:
                 for label, values in item[2].items():

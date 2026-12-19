@@ -12,6 +12,7 @@ from . import (
     input,
     markers,
     model,
+    node_controls,
     paint,
     picking,
     point_tools,
@@ -82,6 +83,7 @@ def invalidate(*_):
     tracking.cancel_all()
     viewer.state.clear()
     picking.pixels.clear()
+    node_controls.reset()
     point_tools.state.clear()
     dynamics.clear()
     waveworld.clear()
@@ -155,6 +157,7 @@ def unregister():
     tracking.cancel_all()
     viewer.state.clear()
     picking.pixels.clear()
+    node_controls.reset()
     point_tools.state.clear()
     dynamics.clear()
     waveworld.clear()

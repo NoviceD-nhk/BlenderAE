@@ -138,6 +138,10 @@ def exercise(uid):
     bpy.ops.screen.screenshot(filepath=str(WORK / "nodes.png"))
     nodes.add(C, "ShaderNodeGamma")
     assert materials.edited(fx)
+    added = [ch for tag, ch in materials.fx_controls(fx) if ch.added]
+    assert len(added) == 1 and all(c.holder.node.bl_idname == "ShaderNodeGamma" for c in added), [
+        ch.label for ch in added
+    ]
     yield 0.2
     yield from gesture(hit(("leave_nodes",)))
     assert not workspace.node_area(C)

@@ -68,9 +68,20 @@ def run():
     check(materials.effects(o)[1] == n)
     materials.change(o, uid_fx, "up")
     check(not materials.edited(n))
-    n.node_tree.nodes.new("ShaderNodeGamma")
+    gamma = n.node_tree.nodes.new("ShaderNodeGamma")
     check(materials.edited(n))
-    check(len(dict(materials.fx_controls(n))) > len(ch))
+    controls = dict(materials.fx_controls(n))
+    added = [v for v in controls.values() if v.added]
+    check(len(added) == 1 and all(v.holder.node == gamma for v in added), [c.label for c in added])
+    check(len(controls) == len(ch) + len(added))
+    link = n.node_tree.links.new(
+        next(q for q in n.node_tree.nodes if q.type == "GROUP_INPUT").outputs[0], gamma.inputs[1]
+    )
+    check(len(dict(materials.fx_controls(n))) == len(ch))
+    n.node_tree.links.remove(link)
+    n.node_tree.nodes.remove(gamma)
+    check(not materials.edited(n))
+    check(len(dict(materials.fx_controls(n))) == len(ch))
     rgb = n.node_tree.nodes.new("ShaderNodeRGB")
     vector = n.node_tree.nodes.new("ShaderNodeVectorMath")
     extra = dict(materials.fx_controls(n))
@@ -91,6 +102,26 @@ def run():
     exposed = next(materials.mod_controls(geo))[1]
     exposed.set(0, 1.2)
     close(exposed.values()[0], 1.2)
+    from blender_ae import node_controls
+
+    normal = materials.group("MONO")
+    example = next(k for k in normal.nodes if k.bl_idname == "ShaderNodeHueSaturation")
+    node_controls.entering(normal)
+    example.location.x += 12
+    node_controls.leaving(normal)
+    check(not node_controls.changed(normal))
+    node_controls.entering(normal)
+    example.inputs["Hue"].default_value = 0.25
+    node_controls.leaving(normal)
+    check(node_controls.changed(normal))
+    changed = list(node_controls.extra(normal, "fx:test"))
+    check(len(changed) == 1 and changed[0][1].holder == example.inputs["Hue"], changed)
+    bpy.data.node_groups.remove(normal)
+    integer = geo.node_group.nodes.new("FunctionNodeInputInt")
+    extra = next(c for _, c in materials.mod_controls(geo) if c.added)
+    extra.set(0, 7)
+    extra.insert(30)
+    check(integer.integer == 7 and extra.times() == [30])
     print("OK custom color, vector and geometry controls")
     engine.change_span(s, r, Span.read(r).shift(10))
     engine.change_span(s, r, Span.read(r).trim("in", 24))
@@ -99,6 +130,7 @@ def run():
     check(a["P"].times() == [10, 40, 70])
     engine.change_span(s, r, Span.read(r).retime(200))
     check(a["P"].times() == [-4, 56, 116], a["P"].times())
+    check(extra.times() == [56], extra.times())
     print("OK trim, shift and 200%")
     copy = engine.duplicate(s, r, cut=100)
     cid = copy.name

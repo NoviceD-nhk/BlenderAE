@@ -45,6 +45,8 @@ def owners(obj):
         if getattr(obj.data, "shape_keys", None):
             yield obj.data.shape_keys
     for m in obj.modifiers:
+        if m.type == "NODES" and m.node_group and m.node_group.users == 1 and m.node_group.animation_data:
+            yield m.node_group
         if m.type == "NODES" and m.node_group and m.node_group.nodes.get("BA.WarpPoints"):
             from . import warp
 
@@ -79,7 +81,11 @@ def owners(obj):
             if m.node_tree:
                 yield m.node_tree
                 for n in m.node_tree.nodes:
-                    if n.get("bae_fx") and n.node_tree and n.node_tree.users == 1:
+                    if (
+                        n.get("bae_fx")
+                        and n.node_tree
+                        and (n.node_tree.users == 1 or "bae_initial_ports" in n.node_tree)
+                    ):
                         yield n.node_tree
 
 
@@ -134,6 +140,7 @@ class Channel:
     choices: tuple = ()
     section: str = ""
     keyable: bool = True
+    added: bool = False
 
     @property
     def owner(self):

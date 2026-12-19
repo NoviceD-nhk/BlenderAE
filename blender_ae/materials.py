@@ -1,10 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Small, editable shader groups. The public float sockets are the effect controls."""
 
-import hashlib
-
 import bpy
 
+from . import node_controls
 from .animation import Channel
 from .language import label as tr
 from .model import unique
@@ -70,6 +69,7 @@ def geometry_group(name, anchor=False):
         tree.links.new(shift.outputs[0], out.inputs[0])
     else:
         tree.links.new(src.outputs[0], out.inputs[0])
+        seal(tree)
     return tree
 
 
@@ -124,13 +124,8 @@ def create(obj, image=None, lit=False):
     return m
 
 
-def fingerprint(tree):
-    structure = [(n.bl_idname, n.name, getattr(n, "operation", "")) for n in tree.nodes]
-    structure.extend(
-        (l.from_node.name, l.from_socket.identifier, l.to_node.name, l.to_socket.identifier)
-        for l in tree.links
-    )
-    return hashlib.sha1(repr(structure).encode()).hexdigest()
+def seal(tree):
+    node_controls.seal(tree)
 
 
 def group(kind):
@@ -191,7 +186,7 @@ def group(kind):
             parameter(label, fx.inputs[socket], value, low, high)
         ref = fx.outputs[0]
     link(ref, right.inputs[0])
-    t["bae_original"] = fingerprint(t)
+    seal(t)
     for n in t.nodes:
         n.select = False
     return t
@@ -437,7 +432,7 @@ def add(obj, kind):
 
 
 def edited(n):
-    return fingerprint(n.node_tree) != n.node_tree.get("bae_original")
+    return node_controls.changed(n.node_tree)
 
 
 def make_control(socket, attr, name, kind, interface=None):
@@ -550,25 +545,7 @@ def fx_controls(n):
 
                 temporal.control(n, ch)
             yield f"fx:{uid}:{socket.identifier}", ch
-    if not edited(n):
-        return
-    for inner in n.node_tree.nodes:
-        if inner.bl_idname in {"NodeGroupInput", "NodeGroupOutput"} or inner.get("bae_tap"):
-            continue
-        output = inner.bl_idname in {
-            "ShaderNodeRGB",
-            "ShaderNodeValue",
-            "CompositorNodeRGB",
-            "CompositorNodeValue",
-        }
-        for s in inner.outputs if output else inner.inputs:
-            if not s.enabled or (not output and (s.is_linked or s.hide_value or s.hide)):
-                continue
-            title = inner.label or tr(inner.bl_label)
-            name = title if title == tr(s.name) else f"{title} · {tr(s.name)}"
-            ch = make_control(s, "default_value", name, s.type)
-            if ch:
-                yield f"fx:{uid}:{inner.name}:{s.identifier}", ch
+    yield from node_controls.extra(n.node_tree, f"fx:{uid}")
 
 
 def modifiers(obj):
@@ -716,6 +693,7 @@ def mod_controls(m):
             from . import warp
 
             yield from warp.controls(m)
+        yield from node_controls.extra(m.node_group, f"mod:{m.name}")
     if m.type == "CLOTH":
         yield (
             f"mod:{m.name}:mass",

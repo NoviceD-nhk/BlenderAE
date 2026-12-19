@@ -154,7 +154,7 @@ def group(kind):
             param("明度", n.inputs["Value"], 1, 0, 2)
         elif kind == "MONO":
             param("饱和度", n.inputs["Saturation"], 0, 0, 1)
-    t["bae_original"] = materials.fingerprint(t)
+    materials.seal(t)
     return t
 
 

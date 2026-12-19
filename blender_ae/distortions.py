@@ -217,7 +217,7 @@ def expose(n):
         nt.links.new(entry.outputs["效果坐标"], socket)
     nt["bae_uv"] = True
     if not edited:
-        nt["bae_original"] = materials.fingerprint(nt)
+        materials.seal(nt)
     return n.inputs.get("效果坐标")
 
 

@@ -295,6 +295,9 @@ def show_nodes(ctx, tree, obj=None):
     sp.show_region_header = True
     sp.pin = True
     sp.path.start(tree)
+    from . import node_controls
+
+    node_controls.entering(tree)
     _node = tree.name
     # Keep a working camera preview at the left while editing.
     for left in ctx.screen.areas:
@@ -317,6 +320,9 @@ def leave_nodes(ctx):
     global _node
     area = node_area(ctx)
     if area:
+        from . import node_controls
+
+        node_controls.leaving(area.spaces.active.node_tree)
         for a in ctx.screen.areas:
             if a.type == "VIEW_3D" and a.x < area.x:
                 editor(a, "LEFT")

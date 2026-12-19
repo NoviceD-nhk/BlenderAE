@@ -205,6 +205,11 @@ def remove_proxies(scene, uid):
             strip.driver_remove("volume")
             scene.sequence_editor.strips.remove(strip)
             audiofx.drop(sound)
+        groups.update(
+            m.node_group
+            for m in obj.modifiers
+            if m.type == "NODES" and m.node_group and m.node_group.get("bae_instance")
+        )
         data = obj.data if obj.data and obj.data.get("bae_instance") else None
         bpy.data.objects.remove(obj, do_unlink=True)
         if data and data.users == 0:
@@ -296,6 +301,18 @@ def spawn(scene, parent, path, collection):
             obj.data["bae_instance"] = True
             native_time_curve(obj.data, path)
         native_time_curve(obj, path)
+        # Internal geometry-node controls live on the tree, while exposed
+        # modifier sockets belong to the object. Give both the same clock.
+        for m in obj.modifiers:
+            if (
+                m.type == "NODES"
+                and m.node_group
+                and m.node_group.animation_data
+                and m.node_group.animation_data.action
+            ):
+                m.node_group = m.node_group.copy()
+                m.node_group["bae_instance"] = True
+                native_time_curve(m.node_group, path)
         if cine and mode and obj.active_material:
             from . import cineware
 
@@ -368,6 +385,9 @@ def owners(obj):
     yield obj
     if obj.data and obj.data.get("bae_instance"):
         yield obj.data
+    for m in obj.modifiers:
+        if m.type == "NODES" and m.node_group and m.node_group.get("bae_instance"):
+            yield m.node_group
     for slot in obj.material_slots:
         m = slot.material
         if m and m.get("bae_instance"):

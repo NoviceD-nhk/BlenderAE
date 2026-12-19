@@ -23,12 +23,25 @@ r = engine.create(s, "CUBE", "模型", first=30, duration=120)
 id1 = r.name
 noise = materials.add(r.obj, "NOISE")
 scale = next(ch for _, ch in materials.fx_controls(noise) if ch.label == "缩放")
+geo = materials.add(r.obj, "NODES")
+tree = geo.node_group
+xf = tree.nodes.new("GeometryNodeTransform")
+tree.links.new(next(n for n in tree.nodes if n.type == "GROUP_INPUT").outputs[0], xf.inputs[0])
+tree.links.new(xf.outputs[0], next(n for n in tree.nodes if n.type == "GROUP_OUTPUT").inputs[0])
+move = next(c for _, c in materials.mod_controls(geo) if c.holder == xf.inputs["Translation"])
+assert move.added
+noise.node_tree.nodes.new("ShaderNodeValue").name = "自定义常数"
+constant = next(c for _, c in materials.fx_controls(noise) if c.added)
 ch = animation.channels(r)["P"]
 for f, x in [(30, 0), (150, 12)]:
     ch.set(0, x)
     ch.insert(f)
     scale.set(0, x + 1)
     scale.insert(f)
+    move.set(1, x)
+    move.insert(f, 1)
+    constant.set(0, 2 * x)
+    constant.insert(f)
 s.frame_set(45)
 shape = engine.create(s, "ELLIPSE", first=60, duration=30)
 model.select(s, s.bae.layers[id1], toggle=True, sync=False)
@@ -56,6 +69,12 @@ def check(sc, uid, t, x):
     print("instance", uid[:4], t, cube.location.x, val, ellipse.hide_render)
     assert abs(cube.location.x - x) < 0.001, (t, cube.location.x, x)
     assert abs(val - x - 1) < 0.001, (val, x)
+    mod = next(m for m in materials.modifiers(cube) if m.type == "NODES")
+    transform = next(n for n in mod.node_group.nodes if n.bl_idname == "GeometryNodeTransform")
+    displacement = transform.inputs["Translation"].default_value.y
+    internal = materials.effects(cube)[0].node_tree.nodes["自定义常数"].outputs[0].default_value
+    assert abs(displacement - x) < 0.001, (displacement, x)
+    assert abs(internal - x * 2) < 0.001, (internal, x)
     assert ellipse.hide_render == (not (3 <= x < 6))
 
 

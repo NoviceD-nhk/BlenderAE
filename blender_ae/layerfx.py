@@ -64,7 +64,7 @@ class LayerGraph(Shader):
     def put(self, obj, out):
         self.wire(out, self.end.inputs[0])
         self.align_nodes()
-        self.t["bae_original"] = materials.fingerprint(self.t)
+        materials.seal(self.t)
         m = obj.modifiers.new(self.t.name.split(".")[0], "NODES")
         m.node_group = self.t
         return m

@@ -3,7 +3,16 @@ import traceback
 
 import bpy
 
-from . import canvas, motion, panels, preview, timeline, toolbar, workspace
+from . import (
+    canvas,
+    motion,
+    node_controls,
+    panels,
+    preview,
+    timeline,
+    toolbar,
+    workspace,
+)
 
 handlers = []
 errors = set()
@@ -26,7 +35,8 @@ def draw():
         return
     try:
         c = canvas.Canvas(ctx, key)
-        drawers[key](c, ctx)
+        with node_controls.drawing():
+            drawers[key](c, ctx)
         c.finish()
     except Exception as exc:
         if str(exc) not in errors:

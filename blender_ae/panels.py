@@ -478,7 +478,7 @@ def inspector(c, ctx, r):
                 m.show_viewport,
                 "SHADERFX" if effect else icons.EFFECT.get(m.type, "MODIFIER"),
                 m.type == "NODES",
-                bool(effect and materials.fingerprint(m.node_group) != m.node_group.get("bae_original")),
+                m.type == "NODES" and materials.node_controls.changed(m.node_group),
                 list(materials.mod_controls(m)),
             )
         )
@@ -628,7 +628,14 @@ def inspector(c, ctx, r):
             else:
                 y += 22
         subsection = None
+        extra_heading = False
         for tag, ch in controls:
+            if ch.added and not extra_heading:
+                if y >= c.top - 3 and y < c.bottom - 8:
+                    c.label(21, y + 10, "新增参数", DIM, 9.8, w - 34)
+                    c.rect(73, y + 10, w - 84, 0.65, "484848")
+                y += 20
+                extra_heading = True
             if ch.section:
                 key = "params:" + uid + ":" + ch.section
                 opened = key in p.folded.split("|")

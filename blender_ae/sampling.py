@@ -115,7 +115,7 @@ def connect_parameter(node, sock):
         tree.links.new(ref, right.inputs[name])
         existing = node.outputs.get(name)
         if not was_edited:
-            tree["bae_original"] = materials.fingerprint(tree)
+            materials.seal(tree)
     return existing
 
 
@@ -262,7 +262,7 @@ def bind(mat, target, prefix):
             ):
                 tree.interface.remove(s)
         if not edited:
-            tree["bae_original"] = materials.fingerprint(tree)
+            materials.seal(tree)
     except Exception:
         cleanup([src.t])
         raise

@@ -310,7 +310,7 @@ class Shader(Graph):
         if self.alpha:
             self.wire(self.opacity, self.end.inputs[1])
         self.align_nodes()
-        self.t["bae_original"] = materials.fingerprint(self.t)
+        materials.seal(self.t)
 
 
 def tone(g):

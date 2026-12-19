@@ -155,44 +155,23 @@ def mask_node(obj):
 
 
 def mask_channels(obj):
-    n = mask_node(obj)
-    if n:
-        for i in range(int(n.get("points", 0))):
-            yield (
-                f"mask:{i}",
-                Channel(
-                    n.inputs[i], "default_value", f"蒙版点 {i + 1}", (0, 1), 1, 0.01, "m", indexed=True
-                ),
-            )
-            handle = n.inputs.get(f"手柄 {i + 1}")
-            if handle:
-                yield (
-                    f"mask:handle:{i}",
-                    Channel(handle, "default_value", f"手柄 {i + 1}", (0, 1), 1, 0.01, "m", indexed=True),
-                )
-        yield (
-            "mask:soft",
-            Channel(n.inputs["羽化"], "default_value", "蒙版羽化", step=0.005, unit="m", lower=0),
-        )
-        yield "mask:grow", Channel(n.inputs["扩张"], "default_value", "蒙版扩张", step=0.005, unit="m")
-        yield (
-            "mask:inv",
-            Channel(
-                n.inputs["反转"], "default_value", "反转蒙版", step=0.04, lower=0, upper=1, integer=True
-            ),
-        )
+    from .paths import channels
+
+    yield from channels(obj)
 
 
 def edge_group():
-    found = next((g for g in bpy.data.node_groups if g.get("bae_edge") == 1), None)
+    found = next((g for g in bpy.data.node_groups if g.get("bae_edge") == 2), None)
     if found:
         return found
     t = bpy.data.node_groups.new("BA · 蒙版边缘", "ShaderNodeTree")
-    t["bae_edge"] = 1
+    t["bae_edge"] = 2
     for name in ("像素", "起点", "终点"):
         new_socket(t, name, "NodeSocketVector")
     new_socket(t, "相交", output=True)
     new_socket(t, "距离", output=True)
+    new_socket(t, "弧长", output=True)
+    new_socket(t, "总长", output=True)
     src = materials.node(t, "NodeGroupInput", -1200)
     out = materials.node(t, "NodeGroupOutput", 1580)
     p, a, b = src.outputs[:3]
@@ -225,6 +204,9 @@ def edge_group():
     distance = g.vec("LENGTH", g.vec("SUBTRACT", ap, g.vec("SCALE", ab, factor)))
     t.links.new(hit, out.inputs[0])
     t.links.new(distance, out.inputs[1])
+    length = g.vec("LENGTH", ab)
+    t.links.new(g.op("MULTIPLY", factor, length), out.inputs[2])
+    t.links.new(length, out.inputs[3])
     return t
 
 
@@ -238,21 +220,28 @@ def bezier_weights(step):
 
 
 def curve_edge_group():
-    found = next((g for g in bpy.data.node_groups if g.get("bae_bezier") == CURVE_STEPS), None)
+    found = next(
+        (g for g in bpy.data.node_groups if g.get("bae_bezier") == CURVE_STEPS and g.get("bae_arc")), None
+    )
     if found:
         return found
     tree = bpy.data.node_groups.new("蒙版 · 贝塞尔曲线", "ShaderNodeTree")
     tree["bae_bezier"] = CURVE_STEPS
+    tree["bae_arc"] = True
     for name in ("像素", "起点", "终点", "起点手柄", "终点手柄"):
         new_socket(tree, name, "NodeSocketVector")
     new_socket(tree, "相交", output=True)
     new_socket(tree, "距离", output=True)
+    new_socket(tree, "弧长", output=True)
+    new_socket(tree, "总长", output=True)
     inputs = materials.node(tree, "NodeGroupInput", -1650)
     p, a, b, ha, hb = inputs.outputs[:5]
     g = Graph(tree)
     delta = g.vec("SUBTRACT", b, a)
     start = a
-    total = nearest = None
+    from .paths import merge
+
+    path = None
     edge = edge_group()
     # Only curved edges pay the subdivision cost. EEVEE computes the path
     # from live sockets, including animated handles and parent transforms.
@@ -267,104 +256,33 @@ def curve_edge_group():
         e.node_tree = edge
         for inp, sock in zip(e.inputs, (p, start, end)):
             tree.links.new(sock, inp)
-        count, d = e.outputs[:2]
-        total = count if total is None else g.op("ADD", total, count)
-        nearest = d if nearest is None else g.op("MINIMUM", nearest, d)
+        path = merge(g, path, e.outputs[:4])
         start = end
-    out = materials.node(tree, "NodeGroupOutput", nearest.node.location.x + 280, 0)
-    tree.links.new(total, out.inputs[0])
-    tree.links.new(nearest, out.inputs[1])
+    out = materials.node(tree, "NodeGroupOutput", path[1].node.location.x + 280, 0)
+    for src, inp in zip(path, out.inputs):
+        tree.links.new(src, inp)
     return tree
 
 
-def mask(row, points, tangents=None):
-    obj = row.obj
-    if row.kind not in SUPPORTED or obj.type != "MESH" or len(points) < 3:
-        raise ValueError("请选择平面画面图层并绘制至少三个点")
-    mt = materials.tree_for(obj)
-    if not mt:
-        raise ValueError("当前材质暂不支持蒙版")
-    mix = mt.nodes.get("BA.Opacity")
-    if not mix or not mix.inputs[0].is_linked or mask_node(obj):
-        raise ValueError("该图层已存在蒙版，或原材质接线已更改")
-    if tangents is not None and len(tangents) != len(points):
-        raise ValueError("蒙版顶点和手柄数量不匹配")
-    t = bpy.data.node_groups.new(obj.name + " · 钢笔蒙版", "ShaderNodeTree")
-    for i, point in enumerate(points):
-        slot = new_socket(t, f"蒙版点 {i + 1}", "NodeSocketVector")
-        slot.default_value = (*point[:2], 0)
-    handles = {}
-    for i, vector in enumerate(tangents or []):
-        if abs(vector[0]) + abs(vector[1]) > 1e-6:
-            slot = new_socket(t, f"手柄 {i + 1}", "NodeSocketVector")
-            slot.default_value = (*vector[:2], 0)
-            handles[i] = slot.name
-    for title, val, low, high in [("羽化", 0.006, 0, 1000), ("扩张", 0, -1000, 1000), ("反转", 0, 0, 1)]:
-        slot = new_socket(t, title)
-        slot.min_value, slot.max_value, slot.default_value = low, high, val
-    new_socket(t, "透明度", output=True)
-    src = materials.node(t, "NodeGroupInput", -950)
-    coord = materials.node(t, "ShaderNodeTexCoord", -1200, 420)
-    w, h = bounds(obj)
-    g = Graph(t)
-    pos = g.vec("MULTIPLY_ADD", coord.outputs["UV"], (w, h, 0.0), (-w * 0.5, -h * 0.5, 0.0))
-    total = nearest = None
-    for i in range(len(points)):
-        j = (i + 1) % len(points)
-        e = materials.node(t, "ShaderNodeGroup", -590, 200 - i * 260)
-        curved = i in handles or j in handles
-        e.node_tree = curve_edge_group() if curved else edge_group()
-        if curved:
-            for socket, vertex in [(e.inputs[3], i), (e.inputs[4], j)]:
-                if vertex in handles:
-                    t.links.new(src.outputs[handles[vertex]], socket)
-        for inp, sock in zip(e.inputs, [pos, src.outputs[i], src.outputs[j]]):
-            t.links.new(sock, inp)
-        count, d = e.outputs[0], e.outputs[1]
-        total = count if total is None else g.op("ADD", total, count)
-        nearest = d if nearest is None else g.op("MINIMUM", nearest, d)
-    sign = g.op("SUBTRACT", g.op("MULTIPLY", 2, g.op("MODULO", total, 2)), 1)
-    distance = g.op("ADD", g.op("MULTIPLY", nearest, sign), src.outputs["扩张"])
-    value = g.op(
-        "ADD", 0.5, g.op("DIVIDE", distance, g.op("MAXIMUM", 0.00001, src.outputs["羽化"])), clamp=True
-    )
-    result = g.op("ABSOLUTE", g.op("SUBTRACT", value, src.outputs["反转"]))
-    out = materials.node(t, "NodeGroupOutput", result.node.location.x + 260, 0)
-    t.links.new(result, out.inputs[0])
-    old = mix.inputs[0].links[0].from_socket
-    n = materials.node(mt, "ShaderNodeGroup", -250, -480, "Mask")
-    n.node_tree = t
-    n["points"] = len(points)
-    prod = materials.node(mt, "ShaderNodeMath", 40, -380, "MaskBlend")
-    prod.operation = "MULTIPLY"
-    mt.links.new(old, prod.inputs[0])
-    mt.links.new(n.outputs[0], prod.inputs[1])
-    mt.links.new(prod.outputs[0], mix.inputs[0])
-    if mt.get("bae_alpha_chain") or mt.nodes.get("BA.UV"):
-        materials.rewire(obj, materials.effects(obj))
-    row.expanded = "V"
-    return n
+def mask(row, points, tangents=None, closed=True):
+    from .paths import append
+
+    return append(row, points, tangents, closed)
 
 
 def remove(row, tool):
-    obj = row.obj
-    for _, ch in pin_channels(obj) if tool == "PIN" else mask_channels(obj):
-        ch.disable()
-    if tool == "PIN":
-        m = pin_modifier(obj)
-        if m:
-            obj.modifiers.remove(m)
-            from . import layerfx
+    if tool != "PIN":
+        from .paths import remove as remove_mask
 
-            layerfx.adjust_mesh(obj)
-        row.expanded = row.expanded.replace("I", "")
-    elif mask_node(obj):
-        nt = materials.tree_for(obj)
-        n = mask_node(obj)
-        prod = nt.nodes.get("BA.MaskBlend")
-        if prod and prod.inputs[0].links and prod.outputs[0].links:
-            nt.links.new(prod.inputs[0].links[0].from_socket, prod.outputs[0].links[0].to_socket)
-            nt.nodes.remove(prod)
-            nt.nodes.remove(n)
-            materials.rewire(obj, materials.effects(obj))
-        row.expanded = row.expanded.replace("V", "")
+        remove_mask(row, tool == "ALL_MASKS")
+        return
+    obj = row.obj
+    for _, ch in pin_channels(obj):
+        ch.disable()
+    m = pin_modifier(obj)
+    if m:
+        obj.modifiers.remove(m)
+        from . import layerfx
+
+        layerfx.adjust_mesh(obj)
+    row.expanded = row.expanded.replace("I", "")

@@ -121,7 +121,9 @@ def property_rows(r):
         if k.startswith("pin:"):
             return "I" in r.expanded
         if k.startswith("mask:"):
-            return "V" in r.expanded
+            from . import deform, paths
+
+            return "V" in r.expanded and paths.visible(deform.mask_node(r.obj), k)
         return k in r.expanded or (len(k) > 1 and "E" in r.expanded)
 
     return [(k, v) for k, v in props if visible(k)]

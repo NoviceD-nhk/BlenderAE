@@ -1,0 +1,376 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Multiple masks in one material. Appending never changes existing animation paths."""
+
+import bpy
+
+from . import animation, materials
+from . import deform as d
+from .shaderfx import Shader
+
+MODES = ("无", "相加", "相减", "交集", "变亮", "变暗", "差值")
+ACTIVE = "bae_active_path"
+IDS = "bae_path_ids"
+MEASURE = "路径测量"
+ALL = "全部路径"
+SEQUENCE = "顺序路径"
+
+
+def indices(n):
+    if not n:
+        return ()
+    if IDS not in n:
+        return (0,)
+    return tuple(int(i) for i in n[IDS].split(",") if i)
+
+
+def selected(n):
+    ids = indices(n)
+    return ids[min(len(ids) - 1, max(0, int(n.get(ACTIVE, 1)) - 1))] if ids else 0
+
+
+def count(n, i):
+    return int(n.get("points" if i == 0 else f"points_{i}", 0))
+
+
+def title(i):
+    return f"蒙版 {i + 1}"
+
+
+def name(i, label):
+    return f"{i + 1} · {label}" if i else label
+
+
+def tag(i, key):
+    return f"mask:p{i}:{key}" if i else f"mask:{key}"
+
+
+def socket(n, i, label):
+    return n.inputs.get(name(i, label))
+
+
+def record(i):
+    return f"{MEASURE} {i + 1}"
+
+
+def is_closed(n, i):
+    return bool(n.get(f"closed_{i}", True))
+
+
+def channels(obj):
+    n = d.mask_node(obj)
+    ids = indices(n)
+    if len(ids) > 1:
+        yield (
+            "mask:select",
+            animation.Channel(
+                n,
+                ACTIVE,
+                "当前蒙版",
+                custom=True,
+                integer=True,
+                choices=tuple(title(i) for i in ids),
+                keyable=False,
+            ),
+        )
+    for i in ids:
+
+        def make(label, **settings):
+            return animation.Channel(socket(n, i, label), "default_value", name(i, label), **settings)
+
+        if socket(n, i, "模式") and is_closed(n, i):
+            yield tag(i, "mode"), make("模式", choices=MODES, integer=True, lower=1, upper=len(MODES))
+            yield tag(i, "opacity"), make("不透明度", unit="%", step=0.5, lower=0, upper=100)
+        for j in range(count(n, i)):
+            for prefix, label in (("", f"蒙版点 {j + 1}"), ("handle:", f"手柄 {j + 1}")):
+                if socket(n, i, label):
+                    yield (
+                        tag(i, prefix + str(j)),
+                        make(label, indices=(0, 1), step=0.01, unit="m", indexed=True),
+                    )
+        if is_closed(n, i):
+            yield tag(i, "soft"), make("羽化", step=0.005, unit="m", lower=0)
+            yield tag(i, "grow"), make("扩张", step=0.005, unit="m")
+            yield tag(i, "inv"), make("反转", step=0.04, lower=0, upper=1, integer=True, boolean=True)
+
+
+def visible(n, k):
+    if k == "mask:select":
+        return True
+    i = selected(n)
+    return k.startswith(f"mask:p{i}:") if i else not k.startswith("mask:p")
+
+
+class Builder(Shader):
+    def __init__(self, t):
+        d.Graph.__init__(self, t)
+        self._uv = None
+        self.start = materials.node(t, "NodeGroupInput", -960)
+
+
+def merge(g, previous, edge):
+    """Accumulate crossing number, nearest projection, arc coordinate and length."""
+    if previous is None:
+        return edge
+    count, distance, along, total = previous
+    crossings, d, s, length = edge
+    near = g.op("LESS_THAN", d, distance)
+    candidate = g.op("ADD", total, s)
+    choose = g.op("ADD", along, g.op("MULTIPLY", near, g.op("SUBTRACT", candidate, along)))
+    return g.op("ADD", count, crossings), g.op("MINIMUM", d, distance), choose, g.op("ADD", total, length)
+
+
+def measure(g, n, i, point):
+    size = count(n, i)
+    closed = is_closed(n, i)
+    path = None
+    for j in range(size if closed else size - 1):
+        k = (j + 1) % size
+
+        def read(index, label):
+            return g.start.outputs.get(name(i, f"{label} {index + 1}"))
+
+        a, b = read(j, "蒙版点"), read(k, "蒙版点")
+        ha, hb = read(j, "手柄"), read(k, "手柄")
+        piece = g.make("Group")
+        piece.node_tree = d.curve_edge_group() if ha or hb else d.edge_group()
+        for inp, source in zip(piece.inputs, (point, a, b, ha, hb)):
+            if source is not None:
+                g.wire(source, inp)
+        path = merge(g, path, piece.outputs[:4])
+    crossings, dist, arc, length = path
+    if closed:
+        inside = g.op("MODULO", crossings, 2)
+        sign = g.minus(g.mul(2, inside), 1)
+        signed = g.mul(dist, sign)
+    else:
+        signed = g.mul(-1, dist)
+    return signed, dist, arc, length
+
+
+def combine_mask(g, i, signed, previous, used):
+    def get(label):
+        return g.start.outputs[name(i, label)]
+
+    m = get("模式")
+    value = g.feather(g.add(signed, get("扩张")), 0, get("羽化"))
+    a = g.mul(g.abs(g.minus(value, get("反转"))), g.mul(0.01, get("不透明度")))
+    # For the first enabled mask subtraction starts on a fully visible layer.
+    base = g.choose(used, 1, previous)
+    add = g.inv(g.mul(g.inv(previous), g.inv(a)))
+    minus = g.mul(base, g.inv(a))
+    overlap = g.mul(base, a)
+    diff = g.abs(g.minus(a, previous))
+    v = previous
+    for j, result in enumerate((add, minus, overlap, g.maximum(a, previous), g.minimum(a, base), diff), 2):
+        v = g.choose(g.test(m, j), v, result)
+    return v, g.maximum(used, g.op("GREATER_THAN", m, 1.5))
+
+
+def rebuild(obj, n):
+    t = n.node_tree
+    t.nodes.clear()
+    g = Builder(t)
+    out = materials.node(t, "NodeGroupOutput", 1000)
+    w, h = d.bounds(obj)
+    uv = g.start.outputs.get("效果坐标") or g.uv
+    point = g.vec("MULTIPLY_ADD", uv, (w, h, 0), (-w * 0.5, -h * 0.5, 0))
+    best = single = combined = None
+    previous, used, total = 0, 0, 0
+    for i in indices(n):
+        signed, dist, arc, length = measure(g, n, i, point)
+        local = g.combine(signed, arc, length)
+        g.wire(local, out.inputs[record(i)])
+        order = g.combine(signed, g.add(total, arc), 0)
+        total = g.add(total, length)
+        if best is None:
+            best, single, combined = dist, local, order
+        else:
+            choose = g.op("LESS_THAN", dist, best)
+            best = g.minimum(best, dist)
+            single = g.mix(choose, single, local)
+            combined = g.mix(choose, combined, order)
+        if is_closed(n, i):
+            previous, used = combine_mask(g, i, signed, previous, used)
+    g.wire(g.choose(used, 1, previous), out.inputs[0])
+    g.wire(single, out.inputs[ALL])
+    g.wire(g.vec("ADD", combined, g.combine(0, 0, total)), out.inputs[SEQUENCE])
+    from .sampling import PASS
+
+    for s in g.start.outputs:
+        target = out.inputs.get(PASS + s.identifier)
+        if target:
+            g.wire(s, target)
+    g.align_nodes()
+    materials.rewire(obj, materials.effects(obj))
+
+
+def interface(t, i):
+    for label, value, low, high in (
+        ("羽化", 0.006, 0, 1000),
+        ("扩张", 0, -1000, 1000),
+        ("反转", 0, 0, 1),
+        ("模式", 2, 1, len(MODES)),
+        ("不透明度", 100, 0, 100),
+    ):
+        key = name(i, label)
+        if t.interface.items_tree.get(key):
+            continue
+        slot = d.new_socket(t, key, "NodeSocketInt" if label == "模式" else "NodeSocketFloat")
+        slot.min_value, slot.max_value, slot.default_value = low, high, value
+    d.new_socket(t, record(i), "NodeSocketVector", True)
+
+
+def migrate(obj, n, update=True):
+    if not n or IDS in n:
+        return
+    t = n.node_tree
+    n[IDS] = "0"
+    n[ACTIVE] = 1
+    d.new_socket(t, ALL, "NodeSocketVector", True)
+    d.new_socket(t, SEQUENCE, "NodeSocketVector", True)
+    interface(t, 0)
+    n.inputs["模式"].default_value = 2
+    n.inputs["不透明度"].default_value = 100
+    if update:
+        rebuild(obj, n)
+
+
+def append(row, points, tangents=None, closed=True):
+    obj = row.obj
+    if row.kind not in d.SUPPORTED or not obj or obj.type != "MESH":
+        raise ValueError("请选择平面画面图层")
+    if len(points) < (3 if closed else 2):
+        raise ValueError("闭合蒙版至少需要三个点，开放路径至少需要两个点")
+    if tangents is not None and len(tangents) != len(points):
+        raise ValueError("蒙版顶点和手柄数量不匹配")
+    mt = materials.tree_for(obj)
+    mix = mt.nodes.get("BA.Opacity") if mt else None
+    if not mix or not mix.inputs[0].is_linked:
+        raise ValueError("当前材质暂不支持蒙版")
+    n = d.mask_node(obj)
+    if n:
+        migrate(obj, n, False)
+        t = n.node_tree
+        i = int(n.get("bae_next_path", 1))
+    else:
+        t = bpy.data.node_groups.new(obj.name + " · 钢笔蒙版", "ShaderNodeTree")
+        d.new_socket(t, "透明度", output=True)
+        d.new_socket(t, ALL, "NodeSocketVector", True)
+        d.new_socket(t, SEQUENCE, "NodeSocketVector", True)
+        n = materials.node(mt, "ShaderNodeGroup", -250, -480, "Mask")
+        n.node_tree = t
+        n[IDS] = ""
+        i = 0
+        old = mix.inputs[0].links[0].from_socket
+        prod = materials.node(mt, "ShaderNodeMath", 40, -380, "MaskBlend")
+        prod.operation = "MULTIPLY"
+        mt.links.new(old, prod.inputs[0])
+        mt.links.new(n.outputs[0], prod.inputs[1])
+        mt.links.new(prod.outputs[0], mix.inputs[0])
+    # Interface defaults do not propagate to already created group instances.
+    for label, coords in (("蒙版点", points), ("手柄", tangents or [])):
+        for j, p in enumerate(coords):
+            if label == "手柄" and abs(p[0]) + abs(p[1]) < 1e-6:
+                continue
+            slot = d.new_socket(t, name(i, f"{label} {j + 1}"), "NodeSocketVector")
+            slot.default_value = (*p[:2], 0)
+            n.inputs[slot.name].default_value = slot.default_value
+    interface(t, i)
+    for label in ("羽化", "扩张", "反转", "模式", "不透明度"):
+        key = name(i, label)
+        n.inputs[key].default_value = t.interface.items_tree[key].default_value
+    if not closed:
+        n.inputs[name(i, "模式")].default_value = 1
+    n["points" if i == 0 else f"points_{i}"] = len(points)
+    n[f"closed_{i}"] = closed
+    n[IDS] = ",".join(str(v) for v in (*indices(n), i))
+    n[ACTIVE] = len(indices(n))
+    n["bae_next_path"] = i + 1
+    rebuild(obj, n)
+    row.expanded = "V"
+    return n
+
+
+def remove(row, all_paths=False):
+    obj = row.obj
+    n = d.mask_node(obj)
+    if not n:
+        return
+    i = selected(n)
+    for key, ch in channels(obj):
+        if key != "mask:select" and (all_paths or visible(n, key)):
+            ch.disable()
+    rest = tuple(j for j in indices(n) if j != i)
+    if rest and not all_paths:
+        n[IDS] = ",".join(map(str, rest))
+        n[ACTIVE] = min(n[ACTIVE], len(rest))
+        rebuild(obj, n)
+        return
+    nt = materials.tree_for(obj)
+    group = n.node_tree
+    prod = nt.nodes.get("BA.MaskBlend")
+    if prod:
+        if prod.inputs[0].links and prod.outputs[0].links:
+            nt.links.new(prod.inputs[0].links[0].from_socket, prod.outputs[0].links[0].to_socket)
+        nt.nodes.remove(prod)
+    nt.nodes.remove(n)
+    materials.rewire(obj, materials.effects(obj))
+    if not group.users:
+        bpy.data.node_groups.remove(group)
+    row.expanded = row.expanded.replace("V", "")
+
+
+def measure_socket(g, label="路径", default=ALL):
+    labels = g.t.get("bae_paths", "").split("|") if g.t.get("bae_paths") else []
+    key = MEASURE + " · " + label
+    slot = d.new_socket(g.t, key, "NodeSocketVector")
+    slot.hide_value = True
+    slot.default_value = (-10000, 0, 0)
+    labels.append(label)
+    g.t["bae_paths"] = "|".join(labels)
+    g.t["bae_target_" + label] = default
+    return g.parts(g.start.outputs[key])
+
+
+def bind(t, n, mask, source=None):
+    if source is None:
+        source = n
+    for label in n.node_tree["bae_paths"].split("|"):
+        desired = source.get("bae_target_" + label, source.node_tree.get("bae_target_" + label, ALL))
+        target = n.inputs[MEASURE + " · " + label]
+        socket = mask.outputs.get(desired) if mask else None
+        if socket:
+            t.links.new(socket, target)
+        else:
+            for link in list(target.links):
+                t.links.remove(link)
+            target.default_value = (-10000, 0, 0)
+
+
+class Choose(animation.Channel):
+    def values(self):
+        current = self.holder.get(self.attr, self.holder.node_tree[self.attr])
+        return [self.targets.index(current) + 1 if current in self.targets else 1]
+
+    def set(self, i, shown):
+        self.holder[self.attr] = self.targets[round(shown) - 1]
+        materials.rewire(self.obj, materials.effects(self.obj))
+
+
+def controls(obj, fx):
+    n = d.mask_node(obj)
+    ids = indices(n)
+    for label in fx.node_tree["bae_paths"].split("|"):
+        field = "bae_target_" + label
+        default = fx.node_tree[field]
+        if default == ALL:
+            options = ["全部蒙版", "依次绘制"]
+            targets = [ALL, SEQUENCE]
+        else:
+            options = ["无"]
+            targets = [""]
+        options.extend(title(i) for i in ids)
+        targets.extend(record(i) for i in ids)
+        ch = Choose(fx, field, label, custom=True, integer=True, choices=tuple(options), keyable=False)
+        ch.targets, ch.obj = targets, obj
+        yield f"fx:{fx['bae_fx']}:{field}", ch

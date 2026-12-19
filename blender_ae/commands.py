@@ -335,10 +335,14 @@ def _run(ctx, cmd):
         from . import point_tools
 
         point_tools.activate(s, *(args or (op.upper(),)))
-    elif op in {"clear_pins", "clear_mask"} and r and not r.locked:
+    elif op == "add_mask":
+        from . import point_tools
+
+        point_tools.activate(s, "PEN", "NEW")
+    elif op in {"clear_pins", "clear_mask", "clear_masks"} and r and not r.locked:
         from . import deform, point_tools
 
-        deform.remove(r, "PIN" if op == "clear_pins" else "PEN")
+        deform.remove(r, {"clear_pins": "PIN", "clear_masks": "ALL_MASKS", "clear_mask": "PEN"}[op])
         point_tools.stop(s)
         finish(ctx)
         return OK
@@ -608,7 +612,12 @@ class BAE_MT_layer(bpy.types.Menu):
             l.operator("bae.action", text="钢笔蒙版").action = "pen"
             l.operator("bae.action", text="图钉工具").action = "pin"
             if deform.mask_node(r.obj):
-                l.operator("bae.action", text="移除蒙版").action = "clear_mask"
+                from . import paths
+
+                l.operator("bae.action", text="再画一条蒙版路径").action = "add_mask"
+                l.operator("bae.action", text="移除当前蒙版").action = "clear_mask"
+                if len(paths.indices(deform.mask_node(r.obj))) > 1:
+                    l.operator("bae.action", text="移除全部蒙版").action = "clear_masks"
             if deform.pin_modifier(r.obj):
                 l.operator("bae.action", text="移除全部图钉").action = "clear_pins"
         l.separator()

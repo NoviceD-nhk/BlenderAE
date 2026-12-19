@@ -204,6 +204,10 @@ class Source(Shader):
             if node.node_tree.get("bae_mapping"):
                 continue
             local = self.instance(node, coords[node])
+            if node.node_tree.get("bae_paths"):
+                from . import paths
+
+                paths.bind(self.t, local, self.instance(mask, uv) if mask else None, node)
             self.wire(color, local.inputs[0])
             color = local.outputs[0]
             if node.node_tree.get("bae_alpha"):

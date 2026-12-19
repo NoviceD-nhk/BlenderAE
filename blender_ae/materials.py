@@ -282,6 +282,10 @@ def rewire(obj, stack):
     distortions.route(t, src, stack)
     for i, n in enumerate(stack):
         n["order"] = i
+        if n.node_tree.get("bae_paths"):
+            from . import paths
+
+            paths.bind(t, n, t.nodes.get("BA.Mask"))
         if n.node_tree.get("bae_mapping"):
             continue
         n.location = (-210 - (len(stack) - i - 1) * 230, 40)
@@ -389,6 +393,10 @@ def add(obj, kind):
         from . import references
 
         references.refresh(references.scene_of(obj), obj, n)
+    if built.get("bae_paths"):
+        from . import paths
+
+        paths.migrate(obj, t.nodes.get("BA.Mask"))
     rewire(obj, stack + [n])
     if built.get("bae_signal"):
         from . import sound_view
@@ -671,6 +679,10 @@ def controls(obj):
             from . import references
 
             yield from references.controls(obj, n)
+        if n.node_tree.get("bae_paths"):
+            from . import paths
+
+            yield from paths.controls(obj, n)
         yield from fx_controls(n)
 
 

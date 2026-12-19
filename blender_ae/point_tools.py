@@ -11,7 +11,17 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
 
-from . import animation, canvas, deform, layerfx, materials, model, warp, workspace
+from . import (
+    animation,
+    canvas,
+    deform,
+    layerfx,
+    materials,
+    model,
+    paths,
+    warp,
+    workspace,
+)
 from .dialogs import finish
 
 state = {}
@@ -50,7 +60,9 @@ def activate(scene, tool, modifier=""):
         if not mod or layerfx.kind_of(mod) not in layerfx.CORNERS | {"PATH_TEXT"} or not mod.show_viewport:
             raise ValueError("请先启用所选的变形效果")
     state.clear()
-    state.update(uid=r.name, points=[], tangents=[], modifier=modifier)
+    state.update(
+        uid=r.name, points=[], tangents=[], modifier=modifier, append=tool == "PEN" and modifier == "NEW"
+    )
     scene.bae.tool = tool
     r.expanded = {"PIN": "I", "CORNER": "E", "PEN": "V"}[tool]
     scene.bae.scroll = scene.bae.layers.find(r.name) * 22
@@ -167,9 +179,11 @@ def handles(ctx, r):
         if mod and mod.show_viewport:
             yield from list(materials.mod_controls(mod))[:4]
     else:
-        for name, ch in deform.mask_channels(r.obj):
-            if name[5:].isdecimal():
-                yield name, ch
+        n = editing_mask(r)
+        if n:
+            for key, ch in deform.mask_channels(r.obj):
+                if paths.visible(n, key) and key.split(":")[-1].isdecimal() and ":handle:" not in key:
+                    yield key, ch
 
 
 def surface_modifier(ctx, r):
@@ -316,8 +330,12 @@ def projected(ctx, r):
             yield key, result
 
 
+def editing_mask(r):
+    return None if state.get("append") else deform.mask_node(r.obj)
+
+
 def path_geometry(r):
-    n = deform.mask_node(r.obj)
+    n = editing_mask(r)
     if not n:
         return list(map(Vector, state.get("points", []))), list(map(Vector, state.get("tangents", [])))
     return mask_geometry(n)
@@ -326,9 +344,10 @@ def path_geometry(r):
 def mask_geometry(n):
     pts = []
     tangents = []
-    for i in range(int(n["points"])):
-        pts.append(Vector(n.inputs[i].default_value[:2]))
-        socket = n.inputs.get(f"手柄 {i + 1}")
+    which = paths.selected(n)
+    for i in range(paths.count(n, which)):
+        pts.append(Vector(paths.socket(n, which, f"蒙版点 {i + 1}").default_value[:2]))
+        socket = paths.socket(n, which, f"手柄 {i + 1}")
         tangents.append(Vector(socket.default_value[:2]) if socket else Vector((0, 0)))
     return pts, tangents
 
@@ -346,7 +365,8 @@ def pen_handles(ctx, r):
 
 def draw_path(c, ctx, r):
     pts, tangents = path_geometry(r)
-    closed = bool(deform.mask_node(r.obj))
+    n = editing_mask(r)
+    closed = bool(n and paths.is_closed(n, paths.selected(n)))
     for i in range(len(pts) - (0 if closed else 1)):
         j = (i + 1) % len(pts)
         a, b = pts[i], pts[j]
@@ -431,9 +451,9 @@ def draw():
             c.dot(x, y, 2, "6d4421")
     if pen:
         message = (
-            "拖动顶点或手柄  ·  Esc 退出"
-            if deform.mask_node(r.obj)
-            else "单击定点  ·  拖出曲线  ·  回车闭合  ·  退格撤回"
+            f"{paths.title(paths.selected(editing_mask(r)))}  ·  拖动顶点或手柄  ·  Shift 单击另画路径"
+            if editing_mask(r)
+            else "单击定点  ·  拖出曲线  ·  回车闭合  ·  Shift 回车保留开放路径"
         )
     elif brush:
         message = brush_message
@@ -443,8 +463,9 @@ def draw():
         message = "拖动四角  ·  回车完成  ·  Esc 退出"
     else:
         message = "单击放置图钉  ·  拖动自动打帧  ·  Esc 退出"
-    c.rect(12, 48, 254, 22, "151515d8")
-    c.label(22, 59, message, canvas.TEXT, 10.8, 236)
+    width = 350 if pen else 254
+    c.rect(12, 48, width, 22, "151515d8")
+    c.label(22, 59, message, canvas.TEXT, 10.8, width - 18)
     c.finish()
 
 
@@ -508,6 +529,8 @@ class BAE_OT_points(bpy.types.Operator):
         self.handle_sign = 0
         closest = 12 * ctx.preferences.system.ui_scale
         close_path = event.type in {"RET", "NUMPAD_ENTER"}
+        if pen and event.shift and not close_path and editing_mask(r):
+            state["append"] = True
         if not close_path:
             for i, (tag, xy) in enumerate(projected(ctx, r)):
                 dist = (xy - Vector((event.mouse_region_x, event.mouse_region_y))).length
@@ -517,11 +540,11 @@ class BAE_OT_points(bpy.types.Operator):
                         self.tag = tag
                     elif i == 0 and len(state["points"]) >= 3:
                         close_path = True
-            if pen and deform.mask_node(r.obj):
+            if pen and editing_mask(r):
                 for i, vertex, sign, xy in pen_handles(ctx, r):
                     d = (xy - Vector((event.mouse_region_x, event.mouse_region_y))).length
                     if d < closest:
-                        self.tag = f"mask:handle:{i}"
+                        self.tag = paths.tag(paths.selected(editing_mask(r)), f"handle:{i}")
                         self.handle_sign = sign
                         self.center = vertex
                         closest = d
@@ -553,12 +576,13 @@ class BAE_OT_points(bpy.types.Operator):
             return {"PASS_THROUGH"}
         try:
             if pen:
-                if deform.mask_node(r.obj):
+                if editing_mask(r):
                     if close_path:
                         stop(ctx.scene)
                     return {"CANCELLED"}
                 if close_path:
-                    deform.mask(r, state["points"], state["tangents"])
+                    deform.mask(r, state["points"], state["tangents"], closed=not event.shift)
+                    state["append"] = False
                     state["points"].clear()
                     state["tangents"].clear()
                 else:
@@ -670,7 +694,16 @@ def register():
         km = kc.keymaps.new(name="3D View", space_type="VIEW_3D", region_type="WINDOW")
         for key in ["LEFTMOUSE", "RIGHTMOUSE", "ESC", "RET", "NUMPAD_ENTER", "BACK_SPACE"]:
             bindings.append(
-                (km, km.keymap_items.new("bae.points", key, "PRESS", head=True, any=key == "LEFTMOUSE"))
+                (
+                    km,
+                    km.keymap_items.new(
+                        "bae.points",
+                        key,
+                        "PRESS",
+                        head=True,
+                        any=key in {"LEFTMOUSE", "RET", "NUMPAD_ENTER"},
+                    ),
+                )
             )
 
 

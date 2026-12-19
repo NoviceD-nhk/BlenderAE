@@ -486,6 +486,10 @@ def inspector(c, ctx, r):
             from . import references
 
             inputs = list(references.controls(obj, n))
+        if n.node_tree.get("bae_paths"):
+            from . import paths
+
+            inputs.extend(paths.controls(obj, n))
         items.append(
             (
                 "图层效果",

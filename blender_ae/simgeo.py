@@ -20,6 +20,8 @@ COVER = "bae_sim_ink"
 FADE = "bae_sim_fade"
 BACK = "bae_sim_card"
 ROOT_ALPHA = "bae_sim_root_alpha"
+TEXTURE = "bae_sim_texture"
+PARTICLES = {"MERCURY", "PARTICLE_SYSTEM", "PARTICLE_WORLD"}
 TIME = "图层时间（秒）"
 RAD = pi / 180
 
@@ -66,7 +68,7 @@ def create_surface():
         sock = new_socket(tree, label, datatype)
         if label == "背面透明度":
             sock.default_value = 1
-    back = g.mul(back, g.start.outputs["显示背面"])
+    back = g.mul(g.maximum(back, attr(TEXTURE, "粒子纹理").outputs["Fac"]), g.start.outputs["显示背面"])
     base = g.mix(back, g.color, g.start.outputs["背面颜色"])
     alpha = g.choose(back, g.opacity, g.start.outputs["背面透明度"])
     color = g.mix(amount, base, tint)
@@ -164,7 +166,7 @@ def back_source(tree, src, image, index):
         return
     if not tex:
         tex = materials.node(tree, "ShaderNodeTexImage", -1010, -815, "SimBack")
-        tex.label = "卡片背面"
+        tex.label = "引用图层"
         tree.links.new(tex.outputs["Color"], fx.inputs["背面颜色"])
         tree.links.new(tex.outputs["Alpha"], fx.inputs["背面透明度"])
     if tex.image != image:
@@ -191,6 +193,10 @@ def refresh(scene, row):
             from . import shatter
 
             shatter.update(scene, row, m)
+        elif t.get("bae_layerfx") in PARTICLES:
+            from . import particles
+
+            particles.update(scene, row, m)
         for i, name in enumerate(names(t)):
             uid = t.get(selector(int(name[1:]) if name.startswith("#") else i), references.LOCAL)
             src = row if uid == references.LOCAL else scene.bae.layers.get(uid)
@@ -204,7 +210,7 @@ def refresh(scene, row):
                 from . import film
 
                 index = film.frame_at(scene, src, scene.frame_current_final)
-            if name == "背面图层":
+            if name in {"背面图层", "纹理图层"}:
                 back_source(materials.tree_for(obj), src, image, index)
                 continue
             ref = t.nodes.get(f"BA.Map{i}")
@@ -429,6 +435,8 @@ def add(obj, kind):
             from .shatter import build
         elif kind == "HAIR":
             from .hair import build
+        elif kind in PARTICLES:
+            from .particles import build
         else:
             from .fragments import build
         geo = build(g)

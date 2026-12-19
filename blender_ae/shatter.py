@@ -191,7 +191,8 @@ def attr(mesh, name, kind, value):
     item = mesh.attributes.get(name) or mesh.attributes.new(name, kind, "POINT")
     dtype = np.int32 if kind == "INT" else np.float32
     item.data.foreach_set(
-        "vector" if kind == "FLOAT_VECTOR" else "value", np.asarray(value, dtype=dtype).ravel()
+        {"FLOAT_VECTOR": "vector", "FLOAT_COLOR": "color"}.get(kind, "value"),
+        np.asarray(value, dtype=dtype).ravel(),
     )
 
 

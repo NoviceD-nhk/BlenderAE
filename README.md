@@ -220,9 +220,15 @@
 
 用钢笔圈出毛发要生长的区域，也可用素材自身的透明度控制。选择「贴图图层」后，可按颜色通道、Alpha、亮度、色相或饱和度的坡度改变毛流。「颜色继承」从每根毛发的根部取色。「恒定质量」开启后增长时保留弯曲角度。每根毛发使用独立三维曲线，调节分段或密度会改变预览开销。单层最多生成 2.8 万根毛发。
 
+### 粒子与水银滴落
+
+「CC 粒子系统 Ⅱ」「CC 粒子世界」从图层起始时间发射，先往后移几帧再看。给位置、速度、重力、大小和颜色打帧，每个粒子保留出生时的取值。可让粒子继承源 Alpha 和颜色，或让它们贴上另一层的图像。粒子世界增加 Z 位置、三轴发射半径、圆锥和地板。地板可选滑行、黏住或反弹，阻力为 0 时计算反弹。
+
+「CC 水银滴落」按水滴位置构造距离场，邻近水滴会聚合成连续曲面。原图用作环境反射。提高「网格精度」能保留小水滴，会增加计算量。三项按 [Cycore 手册](https://www.cycorefx.com/downloads/cfx_hd_std/CycoreFX%20HD%201.8.9%20Manual.pdf)独立近似，速度和尺寸使用 Blender 单位。每层同时最多保留 12000 个普通粒子或 1200 个水滴。纹理图层取当前帧，透镜折射和遮挡为近似，使用合成摄像机。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 280 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 283 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

@@ -171,6 +171,9 @@ SIMULATION = {
     "E16.00": "CARD_DANCE",
     "E16.02": "BALL_ACTION",
     "E16.05": "HAIR",
+    "E16.06": "MERCURY",
+    "E16.07": "PARTICLE_SYSTEM",
+    "E16.08": "PARTICLE_WORLD",
     "E16.09": "PIXEL_POLLY",
     "E16.16": "SHATTER",
 }

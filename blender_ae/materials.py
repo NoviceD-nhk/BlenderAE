@@ -550,6 +550,8 @@ def mod_controls(m):
         for s in m.node_group.interface.items_tree:
             if s.item_type != "SOCKET" or s.in_out != "INPUT" or s.hide_in_modifier:
                 continue
+            if m.node_group.get("bae_lettering") and s.name == "文字图层时间":
+                continue
             kind = kinds.get(s.socket_type)
             holder = getattr(m.properties.inputs, s.identifier, None)
             if kind and holder:
@@ -558,6 +560,15 @@ def mod_controls(m):
                     if m.node_group.get("bae_layerfx") and kind == "VECTOR":
                         ch.indices = (0, 1)
                         ch.unit = "m"
+                    if m.node_group.get("bae_lettering"):
+                        if s.name in {"不透明度", "起始边距"}:
+                            ch.unit, ch.step = "%", 0.5
+                        elif s.name in {"文字大小", "半径", "描边宽度"}:
+                            ch.unit, ch.step = "m", 0.005
+                        elif s.name == "时间单位":
+                            ch.unit, ch.step = "帧/秒", 0.01
+                        elif s.name == "数值":
+                            ch.step = 0.1
                     if m.node_group.get("bae_layerfx") == "LIQUIFY":
                         if s.name in {"画笔压力", "扭曲百分比", "湍流抖动"}:
                             ch.unit, ch.step = "%", 0.5

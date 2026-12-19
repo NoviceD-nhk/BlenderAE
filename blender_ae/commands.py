@@ -87,6 +87,9 @@ def _run(ctx, cmd):
         expressions.bind(s, row, args[1])
         finish(ctx, sync=False)
         return OK
+    if op == "lettering":
+        bpy.ops.bae.lettering("INVOKE_DEFAULT", uid=args[0], modifier=args[1])
+        return UI
     if op == "table":
         bpy.ops.bae.color_table("INVOKE_DEFAULT", uid=args[0], fx=args[1])
         return UI
@@ -535,7 +538,7 @@ def _run(ctx, cmd):
             p.inspector_scroll = 0
             from . import layerfx
 
-            if catalog.FX.get(kind, kind) in layerfx.CORNERS and r.kind != "ADJUST":
+            if catalog.FX.get(kind, kind) in layerfx.CORNERS | {"PATH_TEXT"} and r.kind != "ADJUST":
                 from . import point_tools
 
                 point_tools.activate(s, "CORNER", item.name)

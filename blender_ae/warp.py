@@ -224,8 +224,30 @@ def controls(m):
             yield tag(m, i), ch
 
 
+def text_controls(m):
+    props = {ch.label: (key, ch) for key, ch in materials.mod_controls(m)}
+    shape = props["路径形状"][1].values()[0]
+    center, location = props["文本位置"]
+    offset = Vector(location.values())
+    if shape == 3:
+        yield center, offset, None
+        return
+    pts = []
+    for label in ("顶点 1", "切点 1", "切点 2", "顶点 2"):
+        key, ch = props[label]
+        pts.append((key, Vector(ch.values()) + offset))
+    yield *pts[0], None
+    yield *pts[3], None
+    if shape == 1:
+        yield *pts[1], pts[0][1]
+        yield *pts[2], pts[3][1]
+
+
 def points(m):
     t = m.node_group
+    if t.get("bae_layerfx") == "PATH_TEXT":
+        yield from text_controls(m)
+        return
     if t.get("bae_layerfx") == BEZIER:
         params = list(materials.mod_controls(m))[:12]
         values = [Vector(ch.values()) for key, ch in params]
@@ -249,6 +271,22 @@ def points(m):
 
 def curves(m):
     t = m.node_group
+    if t.get("bae_layerfx") == "PATH_TEXT":
+        positions = [pt for tag, pt, base in text_controls(m)]
+        if len(positions) == 4:
+            a, b, x, y = positions
+            yield a, x, y, b
+        elif len(positions) == 2:
+            a, b = positions
+            yield a, a.lerp(b, 1 / 3), a.lerp(b, 2 / 3), b
+        elif positions:
+            center = positions[0]
+            radius = next(ch.values()[0] for tag, ch in materials.mod_controls(m) if ch.label == "半径")
+            circle = [Vector((x * radius, y * radius)) for x, y in [(1, 0), (0, 1), (-1, 0), (0, -1)]]
+            for i, r in enumerate(circle):
+                a, b = center + r, center + circle[(i + 1) % 4]
+                yield a, a + circle[(i + 1) % 4] * 0.552285, b + r * 0.552285, b
+        return
     if t.get("bae_layerfx") == BEZIER:
         points = [Vector(ch.values()) for key, ch in list(materials.mod_controls(m))[:12]]
         if len(points) == 12:

@@ -453,6 +453,9 @@ class BAE_OT_dialog(bpy.types.Operator):
                         r.obj.data.body = self.body
                         engine.ensure_text_font(r.obj.data)
                         text_motion.sync(r.obj)
+                        from . import lettering
+
+                        lettering.sync_text(r.obj)
                     if r.kind in {"TEXT", "SOLID", "MESH", "SHAPE", "GEOMETRY"} and materials.tree_for(
                         r.obj
                     ):
@@ -592,6 +595,80 @@ class BAE_OT_controller(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class BAE_OT_lettering(bpy.types.Operator):
+    bl_idname = "bae.lettering"
+    bl_label = "编辑文字"
+    bl_options = {"UNDO"}
+    uid: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    modifier: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    body: StringProperty(name="文字", options={"SKIP_SAVE"})
+    prefix: StringProperty(name="前缀", options={"SKIP_SAVE"})
+    suffix: StringProperty(name="后缀", options={"SKIP_SAVE"})
+    font: StringProperty(name="字体", options={"SKIP_SAVE"})
+    words: StringProperty(name="词语", options={"SKIP_SAVE"})
+
+    def find(self, ctx):
+        row = ctx.scene.bae.layers.get(self.uid)
+        m = row.obj.modifiers.get(self.modifier) if row and row.obj and not row.locked else None
+        return m.node_group if m and m.type == "NODES" else None
+
+    def invoke(self, ctx, event):
+        t = self.find(ctx)
+        if not t:
+            return {"CANCELLED"}
+        n = t.nodes["BA.Letters"]
+        f = n.inputs["Font"].default_value
+        self.font = f.name if f else ""
+        self.words = t.get("bae_dictionary", "")
+        for key, attr in (("文字", "body"), ("前缀", "prefix"), ("后缀", "suffix")):
+            entry = t.nodes.get("BA." + key)
+            if entry:
+                setattr(self, attr, entry.string)
+        return ctx.window_manager.invoke_props_dialog(self, width=360, confirm_text="确定")
+
+    def draw(self, ctx):
+        t = self.find(ctx)
+        layout = self.layout
+        if t and t.nodes.get("BA.文字"):
+            layout.prop(self, "body")
+        if t and t.nodes.get("BA.前缀"):
+            layout.prop(self, "prefix")
+            layout.prop(self, "suffix")
+        if t and t.get("bae_dictionary"):
+            layout.prop(self, "words")
+            layout.label(text="不同词语之间用顿号分隔")
+        layout.prop_search(self, "font", bpy.data, "fonts")
+
+    def execute(self, ctx):
+        from . import lettering
+
+        t = self.find(ctx)
+        if not t:
+            return {"CANCELLED"}
+        f = bpy.data.fonts.get(self.font)
+        if not f:
+            self.report({"WARNING"}, "请选择字体")
+            return {"CANCELLED"}
+        if t.get("bae_dictionary"):
+            words = [word.strip() for word in self.words.split("、") if word.strip()]
+            if not words:
+                self.report({"WARNING"}, "请至少填写一个词")
+                return {"CANCELLED"}
+            t["bae_dictionary"] = "、".join(words)
+        t.nodes["BA.Letters"].inputs["Font"].default_value = f
+        for key, attr in (("文字", "body"), ("前缀", "prefix"), ("后缀", "suffix")):
+            entry = t.nodes.get("BA." + key)
+            if entry:
+                entry.string = getattr(self, attr)
+        if t.get("bae_lettering") in {"P20.02", "P20.07"}:
+            obj = ctx.scene.bae.layers[self.uid].obj
+            obj.data.body = self.body
+            obj.data.font = f
+        lettering.populate(t)
+        finish(ctx, sync=False)
+        return {"FINISHED"}
+
+
 class BAE_OT_color_table(bpy.types.Operator):
     bl_idname = "bae.color_table"
     bl_label = "选择颜色映射文件"
@@ -697,6 +774,7 @@ class BAE_OT_mesh_options(bpy.types.Operator):
 
 
 CLASSES = [
+    BAE_OT_lettering,
     BAE_OT_color_table,
     BAE_OT_mesh_options,
     BAE_OT_controller,

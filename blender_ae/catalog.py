@@ -207,6 +207,20 @@ COMPOSITOR = {
 # to the ordinary layer implementation.
 FX.update({"E02.11": "BLUR", "E17.16": "GLOW"})
 FX.update(COMPOSITOR)
+LETTER_FX = {"E14.01": "BASIC_TEXT", "E14.06": "PATH_TEXT", "E18.00": "NUMBERS", "E18.01": "TIME_CODE"}
+LETTER_PRESETS = {
+    "P20.00",
+    "P20.01",
+    "P20.02",
+    "P20.03",
+    "P20.04",
+    "P20.07",
+    "P32.00",
+    "P32.01",
+    "P32.02",
+    "P32.03",
+}
+FX.update(LETTER_FX)
 BASIC = {"INVERT", "CHECK", "BRIGHT", "HUE", "EXPOSURE", "MONO"}
 AUDIO = {f"E01.{i:02d}" for i in range(10)} | {f"P13.{i:02d}" for i in range(7)} | {"P08.16"}
 VECTORS = {k for k in RECORDS if k[:3] in {"P09", "P10", "P11", "P12"}}
@@ -284,7 +298,7 @@ ANIM.update(
 
 
 def status(code):
-    if code in VECTORS or code in CONTROLLERS:
+    if code in VECTORS or code in CONTROLLERS or code in LETTER_PRESETS:
         return "近似"
     if code in AUDIO:
         return "可用" if code == "E01.00" else "近似"
@@ -326,6 +340,10 @@ def apply(scene, row, code):
 
     if status(code) == "待实现":
         raise ValueError("该项目仍待实现")
+    if code in LETTER_PRESETS or code in LETTER_FX:
+        from . import lettering
+
+        return lettering.apply(scene, row, code)
     if code in CONTROLLERS:
         from . import expressions
 

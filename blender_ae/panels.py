@@ -453,6 +453,7 @@ def inspector(c, ctx, r):
     from . import layerfx
 
     corner_ids = {}
+    letters = set()
     tables = {}
     for m in sorted(materials.modifiers(obj), key=lambda item: bool(layerfx.kind_of(item))):
         effect = layerfx.kind_of(m)
@@ -461,6 +462,8 @@ def inspector(c, ctx, r):
         kind = "图层效果" if effect else ("物理模拟" if m.type == "CLOTH" else "修改器")
         if effect == "TEXT_MOTION":
             kind = "文字动画"
+        if effect and m.node_group.get("bae_lettering"):
+            letters.add("m:" + m.name)
         if effect == "VECTOR_ART":
             kind = "形状内容"
         items.append(
@@ -541,6 +544,10 @@ def inspector(c, ctx, r):
         y += 3
         if nodes:
             c.btn(11, y, 72, 18, "编辑节点", "nodes", uid, icon="NODETREE", bg=None, col=BLUE, size=10)
+            if uid in letters:
+                c.btn(87, y, 72, 18, "编辑文字", "lettering", r.name, uid[2:], bg=None, col=BLUE, size=10)
+                if obj.modifiers[uid[2:]].node_group.get("bae_layerfx") == "PATH_TEXT":
+                    c.btn(162, y, 65, 18, "调整路径", "tool", "CORNER", uid[2:], bg=None, col=BLUE, size=10)
             if uid in tables:
                 label = "选择 LUT" if tables[uid].get("kind") == "LUT" else "选择映射"
                 c.btn(88, y, 70, 18, label, "table", r.name, uid, bg=None, col=BLUE, size=10)
@@ -568,8 +575,13 @@ def inspector(c, ctx, r):
                     if uid in corner_ids
                     else 91
                 )
-                if uid in tables:
-                    left = 160
+                if uid in tables or uid in letters:
+                    left = (
+                        226
+                        if uid in letters
+                        and obj.modifiers[uid[2:]].node_group.get("bae_layerfx") == "PATH_TEXT"
+                        else 160
+                    )
                 c.label(left, y + 9, "已编辑", GOLD, 9.8, w - left - 12)
             y += 22
         subsection = None

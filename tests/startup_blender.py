@@ -286,6 +286,24 @@ def check_layer_effects(s):
     yield from gesture(hit(("fxop", "m:" + m.name, "delete"), "LEFT"))
     assert not paint.errors, paint.errors
     print("OK liquify paint and cancel", flush=True)
+    p.query = "路径文本"
+    workspace.redraw()
+    yield 0.32
+    yield from gesture(hit(("effect", "E14.06"), "RIGHT"), hit(("bar", uid)))
+    assert p.tool == "CORNER", p.tool
+    m = next(materials.modifiers(card.obj))
+    tag, ch = next((t, c) for t, c in materials.mod_controls(m) if c.label == "切点 1")
+    yield from gesture(hit(("clock", uid, tag), "LEFT"))
+    s.frame_set(53)
+    yield 0.24
+    yield from gesture(view(-1.3, 1.3), view(-1.75, 2.2))
+    assert abs(ch.values()[0] + 1.75) < 0.04 and abs(ch.values()[1] - 2.2) < 0.04, ch.values()
+    assert ch.times() == [30, 53], ch.times()
+    assert not paint.errors, paint.errors
+    yield from press("RET", view(0, 0))
+    yield from gesture(hit(("fxop", "m:" + m.name, "delete"), "LEFT"))
+    s.frame_set(30)
+    print("OK text path", flush=True)
     p.query = "投影"
     workspace.redraw()
     yield 0.3

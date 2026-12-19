@@ -36,11 +36,18 @@ def activate(scene, tool, modifier=""):
     ):
         stop(scene)
         return
-    if not r or not r.obj or r.locked or r.kind not in deform.SUPPORTED or r.obj.type != "MESH":
+    m = r.obj.modifiers.get(modifier) if r and r.obj and modifier else None
+    text_path = tool == "CORNER" and m and layerfx.kind_of(m) == "PATH_TEXT"
+    if (
+        not r
+        or not r.obj
+        or r.locked
+        or (not text_path and (r.kind not in deform.SUPPORTED or r.obj.type != "MESH"))
+    ):
         raise ValueError("请先选择未锁定的图片、视频、纯色或平面形状图层")
     if tool == "CORNER":
         mod = r.obj.modifiers.get(modifier)
-        if not mod or layerfx.kind_of(mod) not in layerfx.CORNERS or not mod.show_viewport:
+        if not mod or layerfx.kind_of(mod) not in layerfx.CORNERS | {"PATH_TEXT"} or not mod.show_viewport:
             raise ValueError("请先启用所选的变形效果")
     state.clear()
     state.update(uid=r.name, points=[], tangents=[], modifier=modifier)
@@ -52,7 +59,7 @@ def activate(scene, tool, modifier=""):
         "PEN": "单击画直线，拖出曲线，回车闭合",
         "CORNER": "拖动四角，回车完成",
     }[tool]
-    if tool == "CORNER" and layerfx.kind_of(mod) in {warp.BEZIER, warp.MESH}:
+    if tool == "CORNER" and layerfx.kind_of(mod) in {warp.BEZIER, warp.MESH, "PATH_TEXT"}:
         canvas.status["text"] = "拖动顶点或切点，回车完成"
     if tool == "CORNER" and layerfx.kind_of(mod) == warp.LIQUID:
         canvas.status["text"] = "按住画笔在图层上涂抹，回车完成"
@@ -168,7 +175,7 @@ def handles(ctx, r):
 def surface_modifier(ctx, r):
     if ctx.scene.bae.tool == "CORNER":
         mod = r.obj.modifiers.get(state.get("modifier", ""))
-        if mod and mod.show_viewport and layerfx.kind_of(mod) in {warp.BEZIER, warp.MESH}:
+        if mod and mod.show_viewport and layerfx.kind_of(mod) in {warp.BEZIER, warp.MESH, "PATH_TEXT"}:
             return mod
     return None
 
@@ -242,7 +249,14 @@ def begin_surface_edit(op, m, tag, pos, shift):
     if tag not in tags:
         tags = [tag]
     state["selected"] = tags
-    if knot is None:
+    if layerfx.kind_of(m) == "PATH_TEXT":
+        tags = tags + [
+            key
+            for key, pt, parent in warp.points(m)
+            if parent is not None
+            and any(anchor in tags and start == parent for anchor, start, _ in warp.points(m))
+        ]
+    elif knot is None:
         edges = [key for key, ch in list(materials.mod_controls(m))[:12]]
         for key in list(tags):
             ix = edges.index(key)

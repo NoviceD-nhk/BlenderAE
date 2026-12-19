@@ -118,6 +118,10 @@ def controls(obj, item=None):
         ident = entry["id"]
         if PREFIX + ident not in obj:
             continue
+        if entry.get("preset") == "P07.13":
+            from . import point_sample
+
+            yield from point_sample.fields(obj, ident)
         for suffix, label, default, unit in extras(entry):
             yield (
                 f"ctrl:{ident}:{suffix}",
@@ -229,6 +233,10 @@ def create(scene, row, code, name=None, values=None):
 
 
 def apply(scene, row, code):
+    if code == "P07.13":
+        from . import point_sample
+
+        return point_sample.create(scene, row)
     if code not in SEPARATE:
         return create(scene, row, code)
     tag = SEPARATE[code]
@@ -445,6 +453,8 @@ def change(scene, row, uid, action):
         if 0 <= j < len(items):
             items[i], items[j] = items[j], items[i]
     save(obj, items)
+    if obj.get("bae_has_sampling") and not any(v.get("preset") == "P07.13" for v in items):
+        del obj["bae_has_sampling"]
     obj.update_tag()
 
 

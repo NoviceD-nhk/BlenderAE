@@ -564,6 +564,7 @@ def build(obj, kind):
             if row and row.source
             else g.fps
         )
+        g.flat = bool(row and row.kind == "FLAT")
         g.movie = bool(row and row.kind == "MOVIE")
         g.frame = (scene.frame_current - row.origin) * 100 / row.stretch * g.movie_fps / g.fps if row else 0
         if kind in catalog.FILTER_MODULE:

@@ -225,6 +225,16 @@ FX.update(LETTER_FX)
 # These use the same layer-local, re-sampleable shader as the other filters.
 # Keep this registry importable by the offline catalog without importing bpy.
 FILTERS = {
+    "colorfx": {
+        "E06.00": "AUTO_COLOR",
+        "E06.01": "AUTO_CONTRAST",
+        "E06.02": "AUTO_LEVELS",
+        "E06.06": "NEUTRALIZE",
+        "E06.08": "CC_KERNEL",
+        "E06.15": "COLOR_LINK",
+        "E06.19": "EQUALIZE",
+        "E06.26": "LUMETRI",
+    },
     "timefx": {
         "E02.02": "DEBLUR_CAMERA",
         "E06.16": "STABILIZE_COLOR",
@@ -267,7 +277,13 @@ FILTER_MODULE.update(dict.fromkeys(PRESET_FILTERS, "creative"))
 BASIC = {"INVERT", "CHECK", "BRIGHT", "HUE", "EXPOSURE", "MONO"}
 AUDIO = {f"E01.{i:02d}" for i in range(10)} | {f"P13.{i:02d}" for i in range(7)} | {"P08.16"}
 VECTORS = {k for k in RECORDS if k[:3] in {"P09", "P10", "P11", "P12"}}
-CONTROLLERS = {k for k in RECORDS if k.startswith("E08.")} | {"P04.24", "P04.25", "P04.26", "P08.54"}
+CONTROLLERS = {k for k in RECORDS if k.startswith("E08.")} | {
+    "P04.24",
+    "P04.25",
+    "P04.26",
+    "P07.13",
+    "P08.54",
+}
 ANIM = {}
 for i, mode in enumerate(("bungee", "fade", "flicker", "grow", "pop", "shrink", "slide", "spin", "tumble")):
     ANIM[f"P00.{i:02}"] = (mode, "in")

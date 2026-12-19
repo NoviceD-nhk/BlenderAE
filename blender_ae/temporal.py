@@ -117,6 +117,8 @@ def evaluate(kind, i, t, fps, p):
         return p["pivot"]
     if kind == "DEBLUR_CAMERA":
         return t + i * p["distance"]
+    if kind in {"AUTO_COLOR", "AUTO_CONTRAST", "AUTO_LEVELS"}:
+        return t + i * p["smooth"] * fps
     return t + i
 
 
@@ -137,6 +139,8 @@ def formula(kind, i, f):
         return "pivot"
     if kind == "DEBLUR_CAMERA":
         return f"clock+({i})*distance"
+    if kind in {"AUTO_COLOR", "AUTO_CONTRAST", "AUTO_LEVELS"}:
+        return f"clock+({i})*smooth*{f}"
     return f"clock+({i})"
 
 

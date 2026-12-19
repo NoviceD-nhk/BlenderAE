@@ -380,6 +380,9 @@ def refresh(scene):
             continue
         enabled = r.enabled and (not solo or r.solo or r.kind == 'CAMERA')
         set_range(r, enabled)
+        if r.source:
+            from . import compositions
+            compositions.retime(scene,r,timing=False)
         # Generated coplanar cards get a sub-millimetre tie-breaker outside user position.
         if r.managed and r.kind in model.CARDS:
             z = 0.000025 * (len(rows)-1-i)
@@ -413,6 +416,9 @@ def change_span(scene, row, new):
     elif abs(delta) > 1e-6:
         animation.transform_keys(row.obj, 0, delta=delta)
     new.store(row)
+    if row.source:
+        from . import compositions
+        compositions.retime(scene,row)
     if row.sound or row.kind == 'MOVIE':
         update_media(scene, row)
     set_range(row, row.enabled and (row.solo or row.kind == 'CAMERA' or not any(r.solo for r in scene.bae.layers)))
@@ -548,3 +554,6 @@ def remap(scene, row):
         row.expanded = "M"
     update_media(scene,row)
     refresh(scene)
+    if row.source:
+        from . import compositions
+        compositions.retime(scene,row)

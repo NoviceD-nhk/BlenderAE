@@ -9,6 +9,10 @@ from .timing import rate, Span
 
 def finish(ctx, *, sync=True):
     scene=ctx.scene
+    for row in scene.bae.layers:
+        if row.remap and row.source:
+            from . import compositions
+            compositions.retime(scene,row)
     scene.frame_set(scene.frame_current,subframe=scene.frame_subframe)
     if sync:
         model.sync_view(scene)

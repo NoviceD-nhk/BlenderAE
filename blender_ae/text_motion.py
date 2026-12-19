@@ -304,6 +304,10 @@ class Glyph(LayerGraph):
         p = self.parameter
         progress = self.mul(0.01, p("进度", 0, 0, 100))
         idx, rank, count = self.ordering(spec)
+        if pattern == "dynamics":
+            from . import text_dynamics
+
+            return text_dynamics.animate(self, self.geometry, spec, idx, rank, count, progress)
         if pattern == "select":
             from . import text_choreo
 

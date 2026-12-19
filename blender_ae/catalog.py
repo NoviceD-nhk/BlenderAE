@@ -225,6 +225,17 @@ FX.update(LETTER_FX)
 # These use the same layer-local, re-sampleable shader as the other filters.
 # Keep this registry importable by the offline catalog without importing bpy.
 FILTERS = {
+    "flowfx": {
+        "E02.06": "VECTOR_BLUR",
+        "E07.04": "BLOBS",
+        "E07.05": "FLO",
+        "E07.08": "PAGE_TURN",
+        "E07.12": "SMEAR_CC",
+        "E11.01": "REMOVE_WIRE",
+        "E17.02": "BLOCK_LOAD",
+        "E17.03": "BURN_FILM",
+        "E17.07": "SMOOTHIE",
+    },
     "generators": {
         "E09.01": "ADV_LIGHTNING",
         "E14.04": "LIGHTNING",

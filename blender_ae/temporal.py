@@ -115,7 +115,7 @@ def evaluate(kind, i, t, fps, p):
         return t + (i / max(1, p["count"] - 1) - 0.5) * p["shutter"] / 360
     if kind == "STABILIZE_COLOR":
         return p["pivot"]
-    if kind == "DEBLUR_CAMERA":
+    if kind in {"DEBLUR_CAMERA", "REMOVE_WIRE"}:
         return t + i * p["distance"]
     if kind in {"AUTO_COLOR", "AUTO_CONTRAST", "AUTO_LEVELS"}:
         return t + i * p["smooth"] * fps
@@ -137,7 +137,7 @@ def formula(kind, i, f):
         return f"clock+({i % 8}/max(1,count-1)-.5)*shutter/360+{i // 8}"
     if kind == "STABILIZE_COLOR":
         return "pivot"
-    if kind == "DEBLUR_CAMERA":
+    if kind in {"DEBLUR_CAMERA", "REMOVE_WIRE"}:
         return f"clock+({i})*distance"
     if kind in {"AUTO_COLOR", "AUTO_CONTRAST", "AUTO_LEVELS"}:
         return f"clock+({i})*smooth*{f}"

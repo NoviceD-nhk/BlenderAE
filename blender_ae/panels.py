@@ -452,11 +452,11 @@ def inspector(c, ctx, r):
         )
     from . import layerfx
 
-    corner_ids = set()
+    corner_ids = {}
     for m in sorted(materials.modifiers(obj), key=lambda item: bool(layerfx.kind_of(item))):
         effect = layerfx.kind_of(m)
         if effect in layerfx.CORNERS:
-            corner_ids.add("m:" + m.name)
+            corner_ids["m:" + m.name] = effect
         kind = "图层效果" if effect else ("物理模拟" if m.type == "CLOTH" else "修改器")
         if effect == "TEXT_MOTION":
             kind = "文字动画"
@@ -534,9 +534,25 @@ def inspector(c, ctx, r):
         if nodes:
             c.btn(11, y, 72, 18, "编辑节点", "nodes", uid, icon="NODETREE", bg=None, col=BLUE, size=10)
             if uid in corner_ids:
-                c.btn(87, y, 71, 18, "调整四角", "tool", "CORNER", uid[2:], bg=None, col=BLUE, size=10)
+                controls_name = {"BEZIER_WARP": "调整曲线", "MESH_WARP": "调整网格"}.get(
+                    corner_ids[uid], "调整四角"
+                )
+                c.btn(87, y, 71, 18, controls_name, "tool", "CORNER", uid[2:], bg=None, col=BLUE, size=10)
+                if corner_ids[uid] in {"MESH_WARP", "BEZIER_WARP"}:
+                    tree = obj.modifiers[uid[2:]].node_group
+                    label = "品质"
+                    if tree.get("bae_grid"):
+                        cols, rows = tree["bae_grid"]
+                        label = f"{rows} × {cols}"
+                    c.btn(
+                        161, y, 55, 18, label, "mesh_options", r.name, uid[2:], bg=None, col=BLUE, size=10
+                    )
             if edited:
-                left = 161 if uid in corner_ids else 91
+                left = (
+                    (219 if corner_ids[uid] in {"MESH_WARP", "BEZIER_WARP"} else 161)
+                    if uid in corner_ids
+                    else 91
+                )
                 c.label(left, y + 9, "已编辑", GOLD, 9.8, w - left - 12)
             y += 22
         subsection = None

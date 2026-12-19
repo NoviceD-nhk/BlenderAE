@@ -11,7 +11,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
 
-from . import animation, canvas, deform, layerfx, materials, model, workspace
+from . import animation, canvas, deform, layerfx, materials, model, warp, workspace
 from .dialogs import finish
 
 state = {}
@@ -41,7 +41,7 @@ def activate(scene, tool, modifier=""):
     if tool == "CORNER":
         mod = r.obj.modifiers.get(modifier)
         if not mod or layerfx.kind_of(mod) not in layerfx.CORNERS or not mod.show_viewport:
-            raise ValueError("请先启用边角定位")
+            raise ValueError("请先启用所选的变形效果")
     state.clear()
     state.update(uid=r.name, points=[], tangents=[], modifier=modifier)
     scene.bae.tool = tool
@@ -52,6 +52,8 @@ def activate(scene, tool, modifier=""):
         "PEN": "单击画直线，拖出曲线，回车闭合",
         "CORNER": "拖动四角，回车完成",
     }[tool]
+    if tool == "CORNER" and layerfx.kind_of(mod) in {warp.BEZIER, warp.MESH}:
+        canvas.status["text"] = "拖动顶点或切点，回车完成"
     workspace.redraw()
 
 
@@ -161,7 +163,134 @@ def handles(ctx, r):
                 yield name, ch
 
 
+def surface_modifier(ctx, r):
+    if ctx.scene.bae.tool == "CORNER":
+        mod = r.obj.modifiers.get(state.get("modifier", ""))
+        if mod and mod.show_viewport and layerfx.kind_of(mod) in {warp.BEZIER, warp.MESH}:
+            return mod
+    return None
+
+
+def surface_projection(ctx, obj):
+    matrix = ctx.region_data.perspective_matrix @ obj.matrix_world
+    offset = anchor(obj)
+    w, h = ctx.region.width * 0.5, ctx.region.height * 0.5
+
+    def project_point(pt):
+        p = matrix @ Vector((pt.x - offset.x, pt.y - offset.y, -offset.z, 1))
+        if p.w > 1e-9:
+            return Vector((w * (1 + p.x / p.w), h * (1 + p.y / p.w)))
+
+    return project_point
+
+
+def draw_grid(c, ctx, r, m):
+    project_point = surface_projection(ctx, r.obj)
+    dims = m.node_group.get("bae_grid", (1, 1))
+    segments = max(3, min(22, 60 // max(dims)))
+
+    def xy(p):
+        out = project_point(p)
+        return c.coords(*out) if out is not None else None
+
+    for curve in warp.curves(m):
+        prev = xy(curve[0])
+        for i in range(1, segments + 1):
+            current = xy(warp.cubic(*curve, i / segments))
+            if current and prev:
+                c.line(*prev, *current, "102945cc", 2.1)
+                c.line(*prev, *current, "85caff", 0.9)
+            prev = current
+    controls = list(warp.points(m))
+    for tag, pt, base in controls:
+        if base is not None:
+            a, b = xy(pt), xy(base)
+            if a and b:
+                c.line(*a, *b, "fbc95b", 1)
+    for tag, pt, base in controls:
+        coord = xy(pt)
+        if not coord:
+            continue
+        x, y = coord
+        if base is not None:
+            c.dot(x, y, 3.6, "252123")
+            c.dot(x, y, 2.6, "ffd576")
+        else:
+            selected = tag in state.get("selected", ())
+            size = 4 if max(dims) < 12 else 2.3
+            c.rect(x - size - 1, y - size - 1, 2 * size + 2, 2 * size + 2, "102338")
+            c.rect(x - size, y - size, 2 * size, 2 * size, "ffdb86" if selected else "80c7fc")
+            if not selected:
+                c.rect(x - size / 2, y - size / 2, size, size, "17324c")
+
+
+def begin_surface_edit(op, m, tag, pos, shift):
+    t = m.node_group
+    knot = None
+    if tag.startswith("warp:"):
+        i = int(tag.rsplit(":", 1)[1])
+        knot = i // 5
+        t["bae_active_knot"] = knot
+    selected = state.get("selected", [])
+    if not shift and tag not in selected:
+        selected = []
+    if tag not in selected:
+        selected.append(tag)
+    tags = [key for key, pt, base in warp.points(m) if base is None and key in selected]
+    if tag not in tags:
+        tags = [tag]
+    state["selected"] = tags
+    if knot is None:
+        edges = [key for key, ch in list(materials.mod_controls(m))[:12]]
+        for key in list(tags):
+            ix = edges.index(key)
+            if ix % 3 == 0:
+                tags = tags + [edges[ix - 1], edges[ix + 1]]
+    op.grid_edit = {}
+    op.grid_start = Vector(pos)
+    op.changed = False
+    r = model.active(bpy.context.scene)
+    for key in tags:
+        ch = animation.resolve(r, key)
+        if ch and not ch.drivers():
+            op.grid_edit[key] = Vector(ch.values())
+
+
+def move_surface(op, ctx, r, event):
+    cancel = event.type in {"ESC", "RIGHTMOUSE", "WINDOW_DEACTIVATE"}
+    release = event.type == "LEFTMOUSE" and event.value == "RELEASE"
+    if event.type == "MOUSEMOVE" or cancel or release:
+        delta = Vector((0, 0))
+        if not cancel:
+            pos = unproject(ctx, r.obj, event.mouse_x, event.mouse_y)
+            if not pos:
+                return {"CANCELLED"} if release else {"RUNNING_MODAL"}
+            delta = Vector(pos) - op.grid_start
+        op.changed = delta.length > 1e-7
+        for key, initial in op.grid_edit.items():
+            ch = animation.resolve(r, key)
+            if ch:
+                for i, v in enumerate(initial + delta):
+                    ch.set(i, v)
+                if release and op.changed and ch.fcurves():
+                    for curve in ch.fcurves():
+                        ch.insert(ctx.scene.frame_current, curve.array_index)
+        workspace.redraw(ctx)
+    if release or cancel:
+        finish(ctx, sync=False)
+        return {"FINISHED"} if release and op.changed else {"CANCELLED"}
+    return {"RUNNING_MODAL"}
+
+
 def projected(ctx, r):
+    m = surface_modifier(ctx, r)
+    if m:
+        to_view = surface_projection(ctx, r.obj)
+        for key, p, base in warp.points(m):
+            result = to_view(p)
+            if result is not None:
+                yield key, result
+        return
     pts = [(k, ch.values()) for k, ch in handles(ctx, r)]
     if ctx.scene.bae.tool == "PEN" and not pts:
         pts = [(None, p) for p in state.get("points", [])]
@@ -236,7 +365,12 @@ def draw():
     pen = ctx.scene.bae.tool == "PEN"
     c = canvas.Canvas(ctx, "POINTS")
     corner = ctx.scene.bae.tool == "CORNER"
-    points = [c.coords(*xy) for _, xy in projected(ctx, r)]
+    m = surface_modifier(ctx, r)
+    if m:
+        draw_grid(c, ctx, r, m)
+        points = []
+    else:
+        points = [c.coords(*xy) for _, xy in projected(ctx, r)]
     if pen:
         draw_path(c, ctx, r)
     elif corner and len(points) == 4:
@@ -261,6 +395,8 @@ def draw():
             if deform.mask_node(r.obj)
             else "单击定点  ·  拖出曲线  ·  回车闭合  ·  退格撤回"
         )
+    elif m:
+        message = "拖动顶点或切点  ·  Shift 多选  ·  回车完成"
     elif corner:
         message = "拖动四角  ·  回车完成  ·  Esc 退出"
     else:
@@ -325,6 +461,14 @@ class BAE_OT_points(bpy.types.Operator):
                         self.center = vertex
                         closest = d
         if self.tag:
+            surface = surface_modifier(ctx, r)
+            if surface:
+                begin_surface_edit(self, surface, self.tag, pos, event.shift)
+                workspace.redraw(ctx)
+                if not self.grid_edit:
+                    return {"CANCELLED"}
+                ctx.window_manager.modal_handler_add(self)
+                return {"RUNNING_MODAL"}
             ch = animation.resolve(r, self.tag)
             if not ch:
                 return {"CANCELLED"}
@@ -376,6 +520,8 @@ class BAE_OT_points(bpy.types.Operator):
 
     def modal(self, ctx, event):
         r = current(ctx)
+        if hasattr(self, "grid_edit"):
+            return move_surface(self, ctx, r, event) if r else {"CANCELLED"}
         if self.drawing and r:
             if event.type in {"ESC", "RIGHTMOUSE", "WINDOW_DEACTIVATE"}:
                 state["points"].pop()

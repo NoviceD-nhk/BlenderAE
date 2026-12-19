@@ -537,6 +537,10 @@ def copy_object(src):
         if m.type == "NODES" and m.node_group and not m.node_group.get("bae_anchor"):
             m.node_group = m.node_group.copy()
             animation.isolate(m.node_group)
+            if m.node_group.nodes.get("BA.WarpPoints"):
+                from . import warp
+
+                warp.copy_points(m.node_group)
     if clone.active_material and clone.active_material.get("bae"):
         if clone.active_material.node_tree.nodes.get("BA.ArtSource"):
             from . import vector_art
@@ -669,7 +673,19 @@ def delete(scene, row):
     if owned and obj:
         collections = list(obj.users_collection)
         if len(collections) == 1 and collections[0].get("bae_objects") and len(obj.users_scene) == 1:
+            from . import warp
+
+            warps = [
+                m.node_group
+                for m in obj.modifiers
+                if m.type == "NODES" and m.node_group and m.node_group.nodes.get("BA.WarpPoints")
+            ]
             bpy.data.objects.remove(obj, do_unlink=True)
+            for tree in warps:
+                if not tree.users:
+                    helper = warp.data_object(tree)
+                    bpy.data.node_groups.remove(tree)
+                    warp.release(helper)
         else:
             for c in collections:
                 if c in list(scene.collection.children) and c.get("bae_objects") and c.users == 1:

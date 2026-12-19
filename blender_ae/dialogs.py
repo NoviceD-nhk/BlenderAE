@@ -588,7 +588,55 @@ class BAE_OT_controller(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class BAE_OT_mesh_options(bpy.types.Operator):
+    bl_idname = "bae.mesh_options"
+    bl_label = "变形设置"
+    bl_options = {"UNDO"}
+    uid: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    modifier: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    rows: IntProperty(name="行数", min=1, max=31, default=4, options={"SKIP_SAVE"})
+    columns: IntProperty(name="列数", min=1, max=31, default=4, options={"SKIP_SAVE"})
+    quality: IntProperty(name="品质", min=2, max=7, default=5, options={"SKIP_SAVE"})
+
+    def find(self, ctx):
+        row = ctx.scene.bae.layers.get(self.uid)
+        return row.obj.modifiers.get(self.modifier) if row and row.obj and not row.locked else None
+
+    def invoke(self, ctx, event):
+        mod = self.find(ctx)
+        if not mod:
+            return {"CANCELLED"}
+        t = mod.node_group
+        self.has_mesh = bool(t.get("bae_grid"))
+        if self.has_mesh:
+            self.columns, self.rows = t["bae_grid"]
+        self.quality = t.get("bae_quality", 5)
+        return ctx.window_manager.invoke_props_dialog(self, width=320, title=mod.name, confirm_text="确定")
+
+    def draw(self, ctx):
+        if self.has_mesh:
+            self.layout.prop(self, "rows")
+            self.layout.prop(self, "columns")
+            self.layout.label(text="更改行列数会按原关键帧重新取样并线性插值")
+        self.layout.prop(self, "quality", slider=True)
+
+    def execute(self, ctx):
+        from . import warp
+
+        mod = self.find(ctx)
+        if not mod:
+            return {"CANCELLED"}
+        try:
+            warp.resize(mod, self.columns, self.rows, self.quality)
+        except ValueError as exc:
+            self.report({"WARNING"}, str(exc))
+            return {"CANCELLED"}
+        finish(ctx, sync=False)
+        return {"FINISHED"}
+
+
 CLASSES = [
+    BAE_OT_mesh_options,
     BAE_OT_controller,
     BAE_OT_color,
     BAE_OT_start,

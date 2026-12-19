@@ -236,6 +236,40 @@ def check_layer_effects(s):
     assert p.tool == ""
     print("OK corner handles", flush=True)
     yield from gesture(hit(("fxop", "m:" + mod.name, "delete"), "LEFT"))
+    for code, x, y, dest in [("E07.00", -2.6 / 3, 1.6, (-0.72, 0.76)), ("E07.21", 0, 0, (0.48, 0.6))]:
+        from blender_ae import warp
+
+        if code == "E07.21":
+            checker = materials.add(card.obj, "CHECK")
+            checker.inputs["混合"].default_value = 0.32
+            checker.inputs["缩放"].default_value = 16
+
+        p.query = "贝塞尔曲线变形" if code == "E07.00" else "网格变形"
+        workspace.redraw()
+        yield 0.31
+        yield from gesture(hit(("effect", code), "RIGHT"), hit(("bar", uid)))
+        m = next(materials.modifiers(card.obj))
+        tag, ch = list(materials.mod_controls(m))[1]
+        yield from gesture(hit(("clock", uid, tag), "LEFT"))
+        s.frame_set(45)
+        yield 0.24
+        yield from gesture(view(x, y), view(*dest))
+        assert max(abs(a - b) for a, b in zip(ch.values(), dest)) < 0.04, (code, ch.values(), dest)
+        assert len(ch.times()) == 2, (code, ch.times())
+        yield from gesture(view(*dest), view(-0.4, -0.7), escape=True)
+        assert max(abs(a - b) for a, b in zip(ch.values(), dest)) < 0.04, (code, ch.values(), dest)
+        if code == "E07.21":
+            tan = warp.channel(m, 62)
+            yield from gesture(view(dest[0] + 5.2 / 12, dest[1]), view(1.0, 0.1))
+            assert abs(tan.values()[1] + 0.5) < 0.04, tan.values()
+            yield 0.3
+            bpy.ops.screen.screenshot(filepath=str(WORK / "grid.png"))
+            materials.change(card.obj, checker["bae_fx"], "delete")
+        assert not paint.errors, paint.errors
+        yield from press("RET", view(0, 0))
+        yield from gesture(hit(("fxop", "m:" + m.name, "delete"), "LEFT"))
+        s.frame_set(30)
+        print("OK warp overlay", code, flush=True)
     p.query = "投影"
     workspace.redraw()
     yield 0.3

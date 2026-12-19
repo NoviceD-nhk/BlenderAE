@@ -559,6 +559,10 @@ def mod_controls(m):
                         if kind == "VALUE":
                             ch.step = 0.5
                     yield f"mod:{m.name}:{s.identifier}", ch
+        if m.node_group.get("bae_grid"):
+            from . import warp
+
+            yield from warp.controls(m)
     if m.type == "CLOTH":
         yield (
             f"mod:{m.name}:mass",
@@ -664,7 +668,11 @@ def change(obj, uid, action):
 
                 text_motion.cleanup(obj)
             if group and group.get("bae_layerfx") and not group.users:
+                from . import warp
+
+                helper = warp.data_object(group)
                 bpy.data.node_groups.remove(group)
+                warp.release(helper)
             layerfx.adjust_mesh(obj)
             return
         stack.remove(n)

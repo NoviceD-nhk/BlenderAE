@@ -7,8 +7,13 @@ from . import animation, deform, materials
 from .deform import Graph, new_socket
 from .shaderfx import Shader
 
-CORNERS = {"CORNER_PIN", "POWER_PIN"}
-NAMES = {"CORNER_PIN": "边角定位", "POWER_PIN": "CC Power Pin"}
+CORNERS = {"CORNER_PIN", "POWER_PIN", "BEZIER_WARP", "MESH_WARP"}
+NAMES = {
+    "CORNER_PIN": "边角定位",
+    "POWER_PIN": "CC Power Pin",
+    "BEZIER_WARP": "贝塞尔曲线变形",
+    "MESH_WARP": "网格变形",
+}
 
 
 class LayerGraph(Shader):
@@ -84,9 +89,13 @@ def adjust_mesh(obj):
         elif kind_of(m) in CORNERS:
             sub = t.nodes.get("BA.Subdivide")
             if sub:
-                sub.inputs["Level"].default_value = (
-                    0 if have_grid else (5 if len(obj.data.vertices) <= 4 else 3)
-                )
+                detail = t.nodes.get("BA.GridDetail")
+                if detail:
+                    detail.integer = 0 if have_grid else t.get("bae_quality", 5)
+                else:
+                    sub.inputs["Level"].default_value = (
+                        0 if have_grid else (5 if len(obj.data.vertices) <= 4 else 3)
+                    )
             have_grid |= m.show_viewport
 
 
@@ -141,7 +150,7 @@ def warp(g, w, h, power):
 
 def add_corner(obj, kind):
     if obj.type != "MESH" or "bae_size" not in obj:
-        raise ValueError("边角定位需要图片、视频、纯色、平面形状或独立画面预合成")
+        raise ValueError(NAMES[kind] + "需要图片、视频、纯色、平面形状或独立画面预合成")
     w, h = deform.bounds(obj)
     if min(w, h) <= 1e-8:
         raise ValueError("图层尺寸为零")
@@ -150,11 +159,20 @@ def add_corner(obj, kind):
         sub = g.geo("SubdivideMesh")
         sub.name = "BA.Subdivide"
         g.wire(g.geometry, sub.inputs[0])
-        dest = warp(g, w, h, kind == "POWER_PIN")
+        if kind in {"BEZIER_WARP", "MESH_WARP"}:
+            from . import warp as surface_warp
+
+            dest = surface_warp.surface(g, w, h, sub, kind)
+        else:
+            dest = warp(g, w, h, kind == "POWER_PIN")
         mod = g.put(obj, g.set_position(sub.outputs[0], dest))
     except Exception:
         if not g.t.users:
+            from . import warp as surface_warp
+
+            auxiliary = surface_warp.data_object(g.t)
             bpy.data.node_groups.remove(g.t)
+            surface_warp.release(auxiliary)
         raise
     pivot, _ = animation.anchor_info(obj)
     if pivot:

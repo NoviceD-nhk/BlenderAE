@@ -87,6 +87,9 @@ def _run(ctx, cmd):
         expressions.bind(s, row, args[1])
         finish(ctx, sync=False)
         return OK
+    if op == "mesh_options":
+        bpy.ops.bae.mesh_options("INVOKE_DEFAULT", uid=args[0], modifier=args[1])
+        return UI
     if op == "color":
         bpy.ops.bae.color("INVOKE_DEFAULT", uid=args[0], tag=args[1])
         return UI
@@ -524,7 +527,9 @@ def _run(ctx, cmd):
             else:
                 p.tab = "FX"
             p.inspector_scroll = 0
-            if catalog.FX.get(kind, kind) in {"POWER_PIN", "CORNER_PIN"} and r.kind != "ADJUST":
+            from . import layerfx
+
+            if catalog.FX.get(kind, kind) in layerfx.CORNERS and r.kind != "ADJUST":
                 from . import point_tools
 
                 point_tools.activate(s, "CORNER", item.name)

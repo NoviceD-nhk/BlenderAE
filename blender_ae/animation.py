@@ -44,6 +44,13 @@ def owners(obj):
         yield obj.data
         if getattr(obj.data, "shape_keys", None):
             yield obj.data.shape_keys
+    for m in obj.modifiers:
+        if m.type == "NODES" and m.node_group and m.node_group.nodes.get("BA.WarpPoints"):
+            from . import warp
+
+            source = warp.data_object(m.node_group)
+            if source:
+                yield source.data
     seen = set()
     for slot in obj.material_slots:
         m = slot.material
@@ -295,6 +302,14 @@ def channels(row):
 
 
 def resolve(row, tag):
+    if tag.startswith("warp:"):
+        from . import warp
+
+        key, number = tag[5:].rsplit(":", 1)
+        m = row.obj.modifiers.get(key)
+        if m and m.type == "NODES" and m.node_group and m.node_group.get("bae_grid"):
+            return warp.channel(m, int(number))
+        return None
     if tag.startswith("rig:"):
         from .physics import rig_controls
 

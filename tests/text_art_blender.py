@@ -60,4 +60,22 @@ for code in ("P21.12", "P21.13", "P23.14", "P23.08", "P15.29"):
     b = p.render(11 if code == "P23.14" else 17)
     assert np.abs(b - a).mean() > 0.001
     remove(m)
+for i in range(12):
+    code = f"P19.{i:02d}"
+    m = add(code)
+    a = p.render(14)
+    b = p.render(27)
+    amount = np.abs(a - b).mean()
+    print("graphics", code, amount, flush=True)
+    assert amount > 0.00001, code
+    controls = {h.label: h for _, h in materials.mod_controls(m)}
+    controls["保留原文"].set(0, 1)
+    c = p.render(27)
+    # The source lettering keeps its original pivots, line breaks and ink.
+    solid = original[..., 3] > 0.995
+    assert c[solid, 3].mean() > 0.99 and abs(c[solid, :3] - original[solid, :3]).mean() < 0.012, code
+    if i == 7:
+        assert b[solid, 3].mean() < 0.95
+        assert ((c[..., 3] > 0.2) & (original[..., 3] < 0.01)).sum() > 10
+    remove(m)
 p.finish("text_art")

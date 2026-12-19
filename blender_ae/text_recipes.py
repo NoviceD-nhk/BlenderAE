@@ -232,3 +232,8 @@ add("23.12 08.55", "style", style="shadow", opaque=True, weight=0.14)
 add("23.14 08.57", "style", style="sonar", opaque=True, weight=0.06, span=0.36)
 add("23.15 08.58", "rotate", style="spin_flash", letters=True, rz=1080, weight=0.09)
 add("23.16 08.64", "style", style="word_flash", unit="word", opaque=True, span=0.47)
+
+for i in range(12):
+    add(f"19.{i:02}", "graphic", graphic=i)
+for alias, i in {2: 0, 27: 5, 63: 10}.items():
+    add(f"08.{alias:02}", "graphic", graphic=i)

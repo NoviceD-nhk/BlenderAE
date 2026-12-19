@@ -239,11 +239,11 @@ class Glyph(LayerGraph):
         n.inputs["Local Space"].default_value = kind != "TranslateInstances"
         return n.outputs[0]
 
-    def decode(self, data, distance, amount):
+    def decode(self, data, distance, amount, symbol=None):
         # Use a short shared bank of replacement glyphs. Pick a reference at
         # each original pivot without reflowing the source string or losing
         # the per-letter timing attributes of an earlier animator.
-        chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        chars = symbol or "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
         alphabet = self.geo("StringToCurves")
         alphabet.name = "BA.Alphabet"
         alphabet.inputs["String"].default_value = chars
@@ -255,7 +255,11 @@ class Glyph(LayerGraph):
             self.wire(source, joined.inputs[0])
         bank = self.set_position(joined.outputs[0], self.combine(0, 0, 0))
         index = self.geo("InputIndex").outputs[0]
-        offset = self.op("ROUND", self.mul(self.parameter("字符偏移", amount, 0, 500), distance))
+        offset = (
+            distance
+            if symbol
+            else self.op("ROUND", self.mul(self.parameter("字符偏移", amount, 0, 500), distance))
+        )
         other = self.op("MODULO", self.add(self.mul(index, 7), offset), len(chars))
         choose = self.mul(named(self, VISIBLE), self.op("GREATER_THAN", offset, 0))
         ref = self.switch("INT", choose, index, self.add(size.outputs["Instance Count"], other))
@@ -276,6 +280,10 @@ class Glyph(LayerGraph):
         p = self.parameter
         progress = self.mul(0.01, p("进度", 0, 0, 100))
         idx, rank, count = self.ordering(spec)
+        if pattern == "graphic":
+            from . import text_graphics
+
+            return text_graphics.graphic(self, self.geometry, spec["graphic"], idx, rank, progress)
         out = pattern == "out" or pattern.endswith("_out")
         moving = pattern in {"wave", "pulse", "swing", "orbit", "hop", "jitter", "helix", "rotate"}
         if pattern == "type" or spec.get("sequence"):

@@ -1,374 +1,468 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import os
+
 import bpy
-from bpy.props import (BoolProperty, CollectionProperty, FloatProperty, FloatVectorProperty,
-                       IntProperty, StringProperty, EnumProperty)
-from . import engine, model, materials, workspace, blending
-from .timing import rate, Span
+from bpy.props import (
+    BoolProperty,
+    CollectionProperty,
+    EnumProperty,
+    FloatProperty,
+    FloatVectorProperty,
+    IntProperty,
+    StringProperty,
+)
+
+from . import blending, engine, materials, model, workspace
+from .timing import Span, rate
 
 
 def finish(ctx, *, sync=True):
-    scene=ctx.scene
+    scene = ctx.scene
     for row in scene.bae.layers:
         if row.remap and row.source:
             from . import compositions
-            compositions.retime(scene,row)
-    scene.frame_set(scene.frame_current,subframe=scene.frame_subframe)
+
+            compositions.retime(scene, row)
+    scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
     if sync:
         model.sync_view(scene)
     workspace.redraw(ctx)
 
 
 class BAE_OT_start(bpy.types.Operator):
-    bl_idname='bae.start'
-    bl_label='打开 Blender AE'
-    bl_description='进入独立的中文图层动画工作区'
-    mode: EnumProperty(name="打开方式",items=[
-        ('NEW','新建空白合成','保留当前场景，创建独立的主合成'),
-        ('CURRENT','使用当前场景','在现有场景为物体建立时间轴，保留原生材质和相机')])
+    bl_idname = "bae.start"
+    bl_label = "打开 Blender AE"
+    bl_description = "进入独立的中文图层动画工作区"
+    mode: EnumProperty(
+        name="打开方式",
+        items=[
+            ("NEW", "新建空白合成", "保留当前场景，创建独立的主合成"),
+            ("CURRENT", "使用当前场景", "在现有场景为物体建立时间轴，保留原生材质和相机"),
+        ],
+    )
 
-    def invoke(self,ctx,event):
+    def invoke(self, ctx, event):
         if ctx.scene.bae.version:
             return self.execute(ctx)
-        return ctx.window_manager.invoke_props_dialog(self,width=350,title="打开 Blender AE")
+        return ctx.window_manager.invoke_props_dialog(self, width=350, title="打开 Blender AE")
 
-    def execute(self,ctx):
-        if ctx.mode!='OBJECT':
-            self.report({'WARNING'},'请先退出编辑模式')
-            return {'CANCELLED'}
+    def execute(self, ctx):
+        if ctx.mode != "OBJECT":
+            self.report({"WARNING"}, "请先退出编辑模式")
+            return {"CANCELLED"}
         if not ctx.scene.bae.version:
-            if self.mode=='CURRENT':
+            if self.mode == "CURRENT":
                 engine.adopt(ctx.scene)
             else:
-                ctx.window.scene=engine.new_scene()
+                ctx.window.scene = engine.new_scene()
         workspace.start(ctx)
-        return {'FINISHED'}
+        return {"FINISHED"}
 
 
 class BAE_OT_load(bpy.types.Operator):
-    bl_idname='bae.load'
-    bl_label='导入到图层时间轴'
-    bl_description='从当前帧开始导入媒体，每个素材占一行'
-    bl_options={'UNDO'}
-    directory: StringProperty(subtype='DIR_PATH',options={'SKIP_SAVE','HIDDEN'})
-    files: CollectionProperty(type=bpy.types.OperatorFileListElement,options={'SKIP_SAVE','HIDDEN'})
-    filepath: StringProperty(subtype='FILE_PATH',options={'SKIP_SAVE'})
-    filter_glob: StringProperty(default=';'.join('*'+s for s in engine.EXTS.split(';')),options={'HIDDEN'})
+    bl_idname = "bae.load"
+    bl_label = "导入到图层时间轴"
+    bl_description = "从当前帧开始导入媒体，每个素材占一行"
+    bl_options = {"UNDO"}
+    directory: StringProperty(subtype="DIR_PATH", options={"SKIP_SAVE", "HIDDEN"})
+    files: CollectionProperty(type=bpy.types.OperatorFileListElement, options={"SKIP_SAVE", "HIDDEN"})
+    filepath: StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
+    filter_glob: StringProperty(
+        default=";".join("*" + s for s in engine.EXTS.split(";")), options={"HIDDEN"}
+    )
 
-    def invoke(self,ctx,event):
+    def invoke(self, ctx, event):
         if self.files or self.filepath:
             return self.execute(ctx)
         ctx.window_manager.fileselect_add(self)
-        return {'RUNNING_MODAL'}
+        return {"RUNNING_MODAL"}
 
-    def execute(self,ctx):
-        files=[os.path.join(self.directory,f.name) for f in self.files] or [self.filepath]
-        successes=0
+    def execute(self, ctx):
+        files = [os.path.join(self.directory, f.name) for f in self.files] or [self.filepath]
+        successes = 0
         for path in files:
             try:
-                engine.load(ctx.scene,path)
-                successes+=1
+                engine.load(ctx.scene, path)
+                successes += 1
             except (ValueError, RuntimeError, OSError, EOFError) as exc:
-                msg=str(exc) if isinstance(exc,ValueError) else "无法读取该素材或格式不受支持"
-                self.report({'WARNING'},os.path.basename(path)+"  "+msg)
+                msg = str(exc) if isinstance(exc, ValueError) else "无法读取该素材或格式不受支持"
+                self.report({"WARNING"}, os.path.basename(path) + "  " + msg)
         if not successes:
-            return {'CANCELLED'}
-        p=ctx.scene.bae
-        p.tab,p.scroll,p.inspector_scroll='PROJECT',0,0
+            return {"CANCELLED"}
+        p = ctx.scene.bae
+        p.tab, p.scroll, p.inspector_scroll = "PROJECT", 0, 0
         finish(ctx)
-        return {'FINISHED'}
+        return {"FINISHED"}
 
 
 class BAE_FH_media(bpy.types.FileHandler):
-    bl_idname='BAE_FH_media'
-    bl_label='导入为图层'
-    bl_import_operator='bae.load'
-    bl_file_extensions=engine.EXTS
+    bl_idname = "BAE_FH_media"
+    bl_label = "导入为图层"
+    bl_import_operator = "bae.load"
+    bl_file_extensions = engine.EXTS
 
     @classmethod
-    def poll_drop(cls,ctx):
-        return workspace.here(ctx) and ctx.area and workspace.role(ctx.area) in ('TIME','LEFT')
+    def poll_drop(cls, ctx):
+        return workspace.here(ctx) and ctx.area and workspace.role(ctx.area) in ("TIME", "LEFT")
 
 
-FORMS={'SOLID':'纯色层','TEXT':'文字图层','NULL':'空对象','ADJUST':'调整图层（全画面）',
-       'CAMERA':'摄像机','LIGHT':'灯光','GEOMETRY':'几何节点图层', **engine.SHAPES}
+FORMS = {
+    "SOLID": "纯色层",
+    "TEXT": "文字图层",
+    "NULL": "空对象",
+    "ADJUST": "调整图层（全画面）",
+    "CAMERA": "摄像机",
+    "LIGHT": "灯光",
+    "GEOMETRY": "几何节点图层",
+    **engine.SHAPES,
+}
 
 
 class BAE_OT_create(bpy.types.Operator):
-    bl_idname='bae.create'
-    bl_label='新建图层'
-    bl_options={'UNDO'}
-    form: StringProperty(options={'SKIP_SAVE'},default='SOLID')
-    title: StringProperty(name='名称',options={'SKIP_SAVE'})
-    body: StringProperty(name='文字内容',default='文字',options={'SKIP_SAVE'})
-    color: FloatVectorProperty(name='颜色',subtype='COLOR',default=(.16,.42,.88),min=0,max=1,size=3)
-    width: FloatProperty(name='宽度',min=.001,max=10000,default=2,unit='LENGTH')
-    height: FloatProperty(name='高度',min=.001,max=10000,default=2,unit='LENGTH')
+    bl_idname = "bae.create"
+    bl_label = "新建图层"
+    bl_options = {"UNDO"}
+    form: StringProperty(options={"SKIP_SAVE"}, default="SOLID")
+    title: StringProperty(name="名称", options={"SKIP_SAVE"})
+    body: StringProperty(name="文字内容", default="文字", options={"SKIP_SAVE"})
+    color: FloatVectorProperty(
+        name="颜色", subtype="COLOR", default=(0.16, 0.42, 0.88), min=0, max=1, size=3
+    )
+    width: FloatProperty(name="宽度", min=0.001, max=10000, default=2, unit="LENGTH")
+    height: FloatProperty(name="高度", min=0.001, max=10000, default=2, unit="LENGTH")
 
-    def invoke(self,ctx,event):
-        self.title=FORMS.get(self.form,'图层')
-        if self.form=='SOLID':
-            self.width=ctx.scene.bae.width
-            self.height=self.width*engine.aspect(ctx.scene)
-        if self.form in {'SOLID','TEXT','RECT','ELLIPSE','STAR','TRIANGLE'}:
-            return ctx.window_manager.invoke_props_dialog(self,width=340,title='新建'+self.title)
+    def invoke(self, ctx, event):
+        self.title = FORMS.get(self.form, "图层")
+        if self.form == "SOLID":
+            self.width = ctx.scene.bae.width
+            self.height = self.width * engine.aspect(ctx.scene)
+        if self.form in {"SOLID", "TEXT", "RECT", "ELLIPSE", "STAR", "TRIANGLE"}:
+            return ctx.window_manager.invoke_props_dialog(self, width=340, title="新建" + self.title)
         return self.execute(ctx)
 
-    def draw(self,ctx):
-        u=self.layout
-        u.use_property_split=True
-        u.prop(self,'title')
-        if self.form=='TEXT':
-            u.prop(self,'body')
+    def draw(self, ctx):
+        u = self.layout
+        u.use_property_split = True
+        u.prop(self, "title")
+        if self.form == "TEXT":
+            u.prop(self, "body")
         else:
-            u.prop(self,'width')
-            u.prop(self,'height')
-        u.prop(self,'color')
+            u.prop(self, "width")
+            u.prop(self, "height")
+        u.prop(self, "color")
 
-    def execute(self,ctx):
-        r=engine.create(ctx.scene,self.form,self.title or None,color=(*self.color,1),
-                        size=(self.width,self.height),text=self.body)
-        ctx.scene.bae.scroll=0
-        if self.form=='CAMERA':
+    def execute(self, ctx):
+        engine.create(
+            ctx.scene,
+            self.form,
+            self.title or None,
+            color=(*self.color, 1),
+            size=(self.width, self.height),
+            text=self.body,
+        )
+        ctx.scene.bae.scroll = 0
+        if self.form == "CAMERA":
             workspace.refresh_camera(ctx)
         finish(ctx)
-        return {'FINISHED'}
+        return {"FINISHED"}
 
 
 class BAE_MT_shapes(bpy.types.Menu):
-    bl_idname='BAE_MT_shapes'
-    bl_label='形状图层'
+    bl_idname = "BAE_MT_shapes"
+    bl_label = "形状图层"
 
-    def draw(self,ctx):
-        u=self.layout
-        u.operator_context='INVOKE_DEFAULT'
-        for i,(key,title) in enumerate(engine.SHAPES.items()):
-            if i in (0,4):
+    def draw(self, ctx):
+        u = self.layout
+        u.operator_context = "INVOKE_DEFAULT"
+        for i, (key, title) in enumerate(engine.SHAPES.items()):
+            if i in (0, 4):
                 if i:
                     u.separator()
-                u.label(text='立体形状' if i else '平面形状')
-            u.operator('bae.create',text=title).form=key
+                u.label(text="立体形状" if i else "平面形状")
+            u.operator("bae.create", text=title).form = key
 
 
 class BAE_MT_fields(bpy.types.Menu):
-    bl_idname='BAE_MT_fields'
-    bl_label='力场图层'
+    bl_idname = "BAE_MT_fields"
+    bl_label = "力场图层"
 
-    def draw(self,ctx):
+    def draw(self, ctx):
         from .physics import FIELDS
-        for key,label in FIELDS.items():
-            self.layout.operator('bae.create',text=label).form=key
+
+        for key, label in FIELDS.items():
+            self.layout.operator("bae.create", text=label).form = key
 
 
 class BAE_MT_new(bpy.types.Menu):
-    bl_idname='BAE_MT_new'
-    bl_label='新建图层'
+    bl_idname = "BAE_MT_new"
+    bl_label = "新建图层"
 
-    def draw(self,ctx):
-        u=self.layout
-        u.operator_context='INVOKE_DEFAULT'
-        u.menu('BAE_MT_shapes')
-        u.menu('BAE_MT_fields')
-        for key in ('SOLID','TEXT','ADJUST','NULL','CAMERA','LIGHT','GEOMETRY'):
-            if key=='NULL':
+    def draw(self, ctx):
+        u = self.layout
+        u.operator_context = "INVOKE_DEFAULT"
+        u.menu("BAE_MT_shapes")
+        u.menu("BAE_MT_fields")
+        for key in ("SOLID", "TEXT", "ADJUST", "NULL", "CAMERA", "LIGHT", "GEOMETRY"):
+            if key == "NULL":
                 u.separator()
-            u.operator('bae.create',text=FORMS[key]).form=key
+            u.operator("bae.create", text=FORMS[key]).form = key
         u.separator()
-        u.operator('bae.load',text='导入素材…')
+        u.operator("bae.load", text="导入素材…")
 
 
-TITLES={'settings':'合成设置','new_comp':'新建合成','layer_settings':'图层设置',
-        'search':'搜索','goto':'转到时间','stretch':'时间伸缩','nest':'预合成','help':'快捷键与操作'}
+TITLES = {
+    "settings": "合成设置",
+    "new_comp": "新建合成",
+    "layer_settings": "图层设置",
+    "search": "搜索",
+    "goto": "转到时间",
+    "stretch": "时间伸缩",
+    "nest": "预合成",
+    "help": "快捷键与操作",
+}
 
 
 class BAE_OT_dialog(bpy.types.Operator):
-    bl_idname='bae.dialog'
-    bl_label='图层与合成'
-    bl_options={'UNDO'}
-    kind: StringProperty(options={'HIDDEN','SKIP_SAVE'})
-    uid: StringProperty(options={'HIDDEN','SKIP_SAVE'})
-    title: StringProperty(name='名称',options={'SKIP_SAVE'})
-    width: IntProperty(name='宽度',min=4,max=16384,default=1920)
-    height: IntProperty(name='高度',min=4,max=16384,default=1080)
-    duration: IntProperty(name='持续帧数',min=2,max=1048574,default=300)
-    fps: IntProperty(name='每秒帧数',min=1,max=240,default=30)
-    pos: IntProperty(name="帧",min=-1048574,max=1048574)
-    percent: FloatProperty(name='伸缩比例',subtype='PERCENTAGE',min=1,max=10000,default=100)
-    color: FloatVectorProperty(name='颜色',size=3,subtype='COLOR',min=0,max=1)
-    parent: StringProperty(name='父级',options={'SKIP_SAVE'})
-    blend: EnumProperty(name='混合模式',items=blending.MODES)
-    matte_source: StringProperty(name='遮罩来源',options={'SKIP_SAVE'})
-    matte_mode: EnumProperty(name='轨道遮罩',items=blending.MATTES)
-    body: StringProperty(name='文字内容',options={'SKIP_SAVE'})
-    start: IntProperty(name='入点')
-    end: IntProperty(name='出点（不含）')
-    extend: BoolProperty(name="同步调整铺满合成的静态图层",default=True)
-    engine: EnumProperty(name='渲染引擎',items=[('BLENDER_EEVEE','EEVEE 实时渲染',''),('CYCLES','Cycles 路径追踪','')])
-    transparent: BoolProperty(name='透明背景',default=True)
+    bl_idname = "bae.dialog"
+    bl_label = "图层与合成"
+    bl_options = {"UNDO"}
+    kind: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
+    uid: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
+    title: StringProperty(name="名称", options={"SKIP_SAVE"})
+    width: IntProperty(name="宽度", min=4, max=16384, default=1920)
+    height: IntProperty(name="高度", min=4, max=16384, default=1080)
+    duration: IntProperty(name="持续帧数", min=2, max=1048574, default=300)
+    fps: IntProperty(name="每秒帧数", min=1, max=240, default=30)
+    pos: IntProperty(name="帧", min=-1048574, max=1048574)
+    percent: FloatProperty(name="伸缩比例", subtype="PERCENTAGE", min=1, max=10000, default=100)
+    color: FloatVectorProperty(name="颜色", size=3, subtype="COLOR", min=0, max=1)
+    parent: StringProperty(name="父级", options={"SKIP_SAVE"})
+    blend: EnumProperty(name="混合模式", items=blending.MODES)
+    matte_source: StringProperty(name="遮罩来源", options={"SKIP_SAVE"})
+    matte_mode: EnumProperty(name="轨道遮罩", items=blending.MATTES)
+    body: StringProperty(name="文字内容", options={"SKIP_SAVE"})
+    start: IntProperty(name="入点")
+    end: IntProperty(name="出点（不含）")
+    extend: BoolProperty(name="同步调整铺满合成的静态图层", default=True)
+    engine: EnumProperty(
+        name="渲染引擎", items=[("BLENDER_EEVEE", "EEVEE 实时渲染", ""), ("CYCLES", "Cycles 路径追踪", "")]
+    )
+    transparent: BoolProperty(name="透明背景", default=True)
 
-    def invoke(self,ctx,event):
-        s=ctx.scene
-        r=s.bae.layers.get(self.uid)
-        self.title=s.name
-        self.width=s.render.resolution_x
-        self.height=s.render.resolution_y
-        self.fps=round(rate(s))
-        self.duration=s.frame_end+1-s.frame_start
-        self.transparent=s.render.film_transparent
-        self.engine=s.render.engine if s.render.engine=='CYCLES' else 'BLENDER_EEVEE'
-        self.pos=s.frame_current
-        if self.kind=='new_comp':
-            self.title="合成"
-        elif self.kind=='search':
-            self.title=s.bae.query
-        elif self.kind=='nest':
-            self.title="预合成"
+    def invoke(self, ctx, event):
+        s = ctx.scene
+        r = s.bae.layers.get(self.uid)
+        self.title = s.name
+        self.width = s.render.resolution_x
+        self.height = s.render.resolution_y
+        self.fps = round(rate(s))
+        self.duration = s.frame_end + 1 - s.frame_start
+        self.transparent = s.render.film_transparent
+        self.engine = s.render.engine if s.render.engine == "CYCLES" else "BLENDER_EEVEE"
+        self.pos = s.frame_current
+        if self.kind == "new_comp":
+            self.title = "合成"
+        elif self.kind == "search":
+            self.title = s.bae.query
+        elif self.kind == "nest":
+            self.title = "预合成"
         elif r and r.obj:
-            self.percent=r.stretch
-            self.title=r.title
-            self.start,self.end=r.first,r.end
-            self.color=r.obj.color[:3]
-            self.parent=r.obj.parent.name if r.obj.parent else ""
-            self.blend,self.matte_mode=r.blend,r.matte_mode
-            src=s.bae.layers.get(r.matte_id)
-            self.matte_source=src.obj.name if src and src.obj else ""
-            if r.obj.type=='FONT':
-                self.body=r.obj.data.body
-        return ctx.window_manager.invoke_props_dialog(self,width=410,title=TITLES[self.kind],
-                confirm_text='确定' if self.kind!='help' else '关闭')
+            self.percent = r.stretch
+            self.title = r.title
+            self.start, self.end = r.first, r.end
+            self.color = r.obj.color[:3]
+            self.parent = r.obj.parent.name if r.obj.parent else ""
+            self.blend, self.matte_mode = r.blend, r.matte_mode
+            src = s.bae.layers.get(r.matte_id)
+            self.matte_source = src.obj.name if src and src.obj else ""
+            if r.obj.type == "FONT":
+                self.body = r.obj.data.body
+        return ctx.window_manager.invoke_props_dialog(
+            self, width=410, title=TITLES[self.kind], confirm_text="确定" if self.kind != "help" else "关闭"
+        )
 
-    def draw(self,ctx):
-        u=self.layout
-        s=ctx.scene
-        r=s.bae.layers.get(self.uid)
-        u.use_property_split=True
-        if self.kind in {'settings','new_comp'}:
-            for k in ('title','width','height','fps','duration','engine','transparent'):
-                u.prop(self,k)
-            u.label(text=f"时长   {self.duration/self.fps:.3f} 秒")
-            if self.kind=='settings':
-                u.prop(self,'extend')
-        elif self.kind=='stretch':
-            u.prop(self,'percent',slider=False)
-            u.label(text=f"以入点为基准，伸缩后为 {max(1,round((self.end-self.start)*self.percent/r.stretch))} 帧")
-        elif self.kind=='layer_settings' and r and r.obj:
-            u.prop(self,'title')
-            if r.obj.type=='FONT':
-                u.prop(self,'body')
-            if r.kind in {'TEXT','SOLID','MESH','SHAPE','GEOMETRY'} and materials.tree_for(r.obj):
-                u.prop(self,'color')
-            if r.kind!='SOUND':
-                u.prop_search(self,'parent',s,'objects')
-            if materials.tree_for(r.obj) and r.kind not in {'COMP','ADJUST'}:
-                u.prop(self,'blend')
-                u.prop(self,'matte_mode')
-                if self.matte_mode!='NONE':
-                    u.prop_search(self,'matte_source',s,'objects')
-            u.prop(self,'start')
-            u.prop(self,'end')
-            u.prop(self,'percent')
+    def draw(self, ctx):
+        u = self.layout
+        s = ctx.scene
+        r = s.bae.layers.get(self.uid)
+        u.use_property_split = True
+        if self.kind in {"settings", "new_comp"}:
+            for k in ("title", "width", "height", "fps", "duration", "engine", "transparent"):
+                u.prop(self, k)
+            u.label(text=f"时长   {self.duration / self.fps:.3f} 秒")
+            if self.kind == "settings":
+                u.prop(self, "extend")
+        elif self.kind == "stretch":
+            u.prop(self, "percent", slider=False)
+            u.label(
+                text=f"以入点为基准，伸缩后为 {max(1, round((self.end - self.start) * self.percent / r.stretch))} 帧"
+            )
+        elif self.kind == "layer_settings" and r and r.obj:
+            u.prop(self, "title")
+            if r.obj.type == "FONT":
+                u.prop(self, "body")
+            if r.kind in {"TEXT", "SOLID", "MESH", "SHAPE", "GEOMETRY"} and materials.tree_for(r.obj):
+                u.prop(self, "color")
+            if r.kind != "SOUND":
+                u.prop_search(self, "parent", s, "objects")
+            if materials.tree_for(r.obj) and r.kind not in {"COMP", "ADJUST"}:
+                u.prop(self, "blend")
+                u.prop(self, "matte_mode")
+                if self.matte_mode != "NONE":
+                    u.prop_search(self, "matte_source", s, "objects")
+            u.prop(self, "start")
+            u.prop(self, "end")
+            u.prop(self, "percent")
             if r.path:
-                u.label(text='来源  '+bpy.path.display_name_from_filepath(r.path))
-        elif self.kind=='search':
-            u.activate_init=True
-            u.prop(self,'title',text="关键词")
-        elif self.kind=='goto':
-            u.activate_init=True
-            u.prop(self,'pos')
-        elif self.kind=='nest':
-            u.prop(self,'title')
+                u.label(text="来源  " + bpy.path.display_name_from_filepath(r.path))
+        elif self.kind == "search":
+            u.activate_init = True
+            u.prop(self, "title", text="关键词")
+        elif self.kind == "goto":
+            u.activate_init = True
+            u.prop(self, "pos")
+        elif self.kind == "nest":
+            u.prop(self, "title")
             from . import flat
-            u.label(text='独立画面，可直接打图钉' if flat.eligible(model.selection(s)) else '共享三维空间，保留外部相机和灯光')
-        elif self.kind=='help':
-            u.use_property_split=False
-            for k,val in [('空格','播放或暂停'),('P / S / R / A / T','位置、缩放、旋转、锚点、不透明度'),
-                 ('按住 Shift 加属性键','同时展开多个属性'),('U / E','动画属性 / 效果参数'),
-                 ('单击数值 / 左右拖动','输入 / 连续调节，按住 Shift 微调'),
-                 ('秒表 / 单击轴名','整组动画 / 单轴动画'),('菱形 / F9','添加或删除关键帧 / 缓动'),
-                 ('Ctrl + D / Ctrl + Shift + D','复制 / 分割图层'),('Ctrl + Shift + C','预合成'),
-                 ('Alt + [ / ]','将入点或末帧裁剪到当前帧'),('B / N','工作区起点 / 终点'),
-                 ('Ctrl + 滚轮 / 中键拖动','缩放或平移时间轴'),('中键拖动预览 / 小键盘 0','环绕观察 / 摄像机视图'),
-                 ('~','最大化或还原鼠标下的区域'),('Esc','取消当前操作')]:
-                row=u.row()
-                col=row.split(factor=.39)
+
+            u.label(
+                text="独立画面，可直接打图钉"
+                if flat.eligible(model.selection(s))
+                else "共享三维空间，保留外部相机和灯光"
+            )
+        elif self.kind == "help":
+            u.use_property_split = False
+            for k, val in [
+                ("空格", "播放或暂停"),
+                ("P / S / R / A / T", "位置、缩放、旋转、锚点、不透明度"),
+                ("按住 Shift 加属性键", "同时展开多个属性"),
+                ("U / E", "动画属性 / 效果参数"),
+                ("M / Ctrl + Alt + M", "蒙版参数 / 启用或关闭时间重映射"),
+                ("单击数值 / 左右拖动", "输入 / 连续调节，按住 Shift 微调"),
+                ("秒表 / 单击轴名", "整组动画 / 单轴动画"),
+                ("菱形 / F9", "添加或删除关键帧 / 缓动"),
+                ("Ctrl + D / Ctrl + Shift + D", "复制 / 分割图层"),
+                ("Ctrl + Shift + C", "预合成"),
+                ("Alt + [ / ]", "将入点或末帧裁剪到当前帧"),
+                ("B / N", "工作区起点 / 终点"),
+                ("Ctrl + 滚轮 / 中键拖动", "缩放或平移时间轴"),
+                ("中键拖动预览 / 小键盘 0", "环绕观察 / 摄像机视图"),
+                ("~", "最大化或还原鼠标下的区域"),
+                ("Esc", "取消当前操作"),
+            ]:
+                row = u.row()
+                col = row.split(factor=0.39)
                 col.label(text=k)
                 col.label(text=val)
 
-    def execute(self,ctx):
-        s=ctx.scene
-        r=s.bae.layers.get(self.uid)
+    def execute(self, ctx):
+        s = ctx.scene
+        r = s.bae.layers.get(self.uid)
         try:
-            if self.kind=='help':
-                return {'CANCELLED'}
-            if self.kind in {'settings','new_comp'}:
-                if self.kind=='new_comp':
-                    s=engine.new_scene(self.title or '合成', width=self.width,height=self.height,
-                                       duration=self.duration,fps=self.fps)
-                    ctx.window.scene=s
+            if self.kind == "help":
+                return {"CANCELLED"}
+            if self.kind in {"settings", "new_comp"}:
+                if self.kind == "new_comp":
+                    s = engine.new_scene(
+                        self.title or "合成",
+                        width=self.width,
+                        height=self.height,
+                        duration=self.duration,
+                        fps=self.fps,
+                    )
+                    ctx.window.scene = s
                 else:
-                    old_end=s.frame_end+1
-                    if self.fps!=round(rate(s)) and any(x.sound or x.kind=='MOVIE' for x in s.bae.layers):
+                    old_end = s.frame_end + 1
+                    if self.fps != round(rate(s)) and any(
+                        x.sound or x.kind == "MOVIE" for x in s.bae.layers
+                    ):
                         raise ValueError("请在导入音视频之前设置合成帧率")
-                    s.name=self.title or s.name
-                    s.render.resolution_x,s.render.resolution_y=self.width,self.height
-                    if self.fps!=round(rate(s)):
-                        s.render.fps,s.render.fps_base=self.fps,1
-                    s.frame_end=s.frame_start+self.duration-1
+                    s.name = self.title or s.name
+                    s.render.resolution_x, s.render.resolution_y = self.width, self.height
+                    if self.fps != round(rate(s)):
+                        s.render.fps, s.render.fps_base = self.fps, 1
+                    s.frame_end = s.frame_start + self.duration - 1
                     if self.extend:
                         for layer in s.bae.layers:
-                            if layer.end==old_end and not layer.media_length and layer.first<s.frame_end+1:
-                                layer.end=s.frame_end+1
+                            if (
+                                layer.end == old_end
+                                and not layer.media_length
+                                and layer.first < s.frame_end + 1
+                            ):
+                                layer.end = s.frame_end + 1
                     engine.refresh(s)
-                if s.render.engine!=self.engine:
-                    s.render.engine=self.engine
-                s.render.film_transparent=self.transparent
+                if s.render.engine != self.engine:
+                    s.render.engine = self.engine
+                s.render.film_transparent = self.transparent
                 workspace.refresh_camera(ctx)
-            elif self.kind in {'layer_settings','stretch'} and r and r.obj:
+            elif self.kind in {"layer_settings", "stretch"} and r and r.obj:
                 if r.locked:
-                    raise ValueError('图层已锁定')
-                old=Span.read(r)
-                if self.kind=='layer_settings':
-                    new=Span(self.start,self.end,old.origin,old.stretch)
-                    bounds=new.bounds(r.media_length)
-                    if not r.remap and bounds and (new.first<bounds[0] or new.end>bounds[1]):
-                        raise ValueError('超出素材时长，请调整入点或出点')
-                    original=r.obj.parent.name if r.obj.parent else ''
-                    source=next((a for a in s.bae.layers if a.obj and a.obj.name==self.matte_source),None)
-                    update_matte=(self.matte_mode!=r.matte_mode or (self.matte_mode!='NONE' and (not source or source.name!=r.matte_id)))
+                    raise ValueError("图层已锁定")
+                old = Span.read(r)
+                if self.kind == "layer_settings":
+                    new = Span(self.start, self.end, old.origin, old.stretch)
+                    bounds = new.bounds(r.media_length)
+                    if not r.remap and bounds and (new.first < bounds[0] or new.end > bounds[1]):
+                        raise ValueError("超出素材时长，请调整入点或出点")
+                    original = r.obj.parent.name if r.obj.parent else ""
+                    source = next(
+                        (a for a in s.bae.layers if a.obj and a.obj.name == self.matte_source), None
+                    )
+                    update_matte = self.matte_mode != r.matte_mode or (
+                        self.matte_mode != "NONE" and (not source or source.name != r.matte_id)
+                    )
                     if update_matte:
-                        blending.validate(s,r,source,self.matte_mode)
-                    if self.blend!='NORMAL' and s.render.engine!='BLENDER_EEVEE' and r.obj.active_material.get('lit'):
-                        raise ValueError('立体模型的实时混合模式需要 EEVEE')
-                    if original!=self.parent:
-                        parent=next((a for a in s.bae.layers if a.obj and a.obj.name==self.parent),None)
+                        blending.validate(s, r, source, self.matte_mode)
+                    if (
+                        self.blend != "NORMAL"
+                        and s.render.engine != "BLENDER_EEVEE"
+                        and r.obj.active_material.get("lit")
+                    ):
+                        raise ValueError("立体模型的实时混合模式需要 EEVEE")
+                    if original != self.parent:
+                        parent = next(
+                            (a for a in s.bae.layers if a.obj and a.obj.name == self.parent), None
+                        )
                         if self.parent and not parent:
                             raise ValueError("父级必须是当前合成中的图层")
-                        engine.set_parent(r,parent)
-                    r.obj.name=self.title or r.obj.name
-                    if r.obj.type=='FONT':
-                        r.obj.data.body=self.body
-                    if r.kind in {'TEXT','SOLID','MESH','SHAPE','GEOMETRY'} and materials.tree_for(r.obj):
-                        r.obj.color=(*self.color,r.obj.color[3])
-                    if self.blend!=r.blend:
-                        blending.set_blend(r.obj,self.blend)
-                        r.blend=self.blend
+                        engine.set_parent(r, parent)
+                    r.obj.name = self.title or r.obj.name
+                    if r.obj.type == "FONT":
+                        r.obj.data.body = self.body
+                    if r.kind in {"TEXT", "SOLID", "MESH", "SHAPE", "GEOMETRY"} and materials.tree_for(
+                        r.obj
+                    ):
+                        r.obj.color = (*self.color, r.obj.color[3])
+                    if self.blend != r.blend:
+                        blending.set_blend(r.obj, self.blend)
+                        r.blend = self.blend
                     if update_matte:
-                        blending.set_matte(s,r,source,self.matte_mode)
-                    engine.change_span(s,r,new)
-                engine.change_span(s,r,Span.read(r).retime(self.percent))
-            elif self.kind=='search':
-                s.bae.query=self.title.strip()
-                s.bae.library_scroll=0
-            elif self.kind=='goto':
+                        blending.set_matte(s, r, source, self.matte_mode)
+                    engine.change_span(s, r, new)
+                engine.change_span(s, r, Span.read(r).retime(self.percent))
+            elif self.kind == "search":
+                s.bae.query = self.title.strip()
+                s.bae.library_scroll = 0
+            elif self.kind == "goto":
                 s.frame_set(self.pos)
-            elif self.kind=='nest':
+            elif self.kind == "nest":
                 from . import compositions
-                compositions.nest(s,self.title or '预合成')
-        except (ValueError,RuntimeError) as exc:
-            self.report({'WARNING'},str(exc))
-            return {'CANCELLED'}
+
+                compositions.nest(s, self.title or "预合成")
+        except (ValueError, RuntimeError) as exc:
+            self.report({"WARNING"}, str(exc))
+            return {"CANCELLED"}
         finish(ctx)
-        return {'FINISHED'}
+        return {"FINISHED"}
 
 
-CLASSES=[BAE_OT_start,BAE_OT_load,BAE_FH_media,BAE_OT_create,BAE_MT_shapes,BAE_MT_fields,BAE_MT_new,BAE_OT_dialog]
+CLASSES = [
+    BAE_OT_start,
+    BAE_OT_load,
+    BAE_FH_media,
+    BAE_OT_create,
+    BAE_MT_shapes,
+    BAE_MT_fields,
+    BAE_MT_new,
+    BAE_OT_dialog,
+]

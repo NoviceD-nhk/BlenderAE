@@ -1,35 +1,48 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Small, editable shader groups. The public float sockets are the effect controls."""
+
 import hashlib
+
 import bpy
+
 from .animation import Channel
+from .language import label as tr
 from .model import unique
 
 # id: (category, display name, compact graphical symbol)
 LIBRARY = {
-    'NOISE': ('生成', '分形杂色', 'noise'), 'FINE': ('生成', '分形杂色 · 细颗粒', 'grain'),
-    'CLOUD': ('生成', '分形杂色 · 云雾', 'cloud'), 'CHECK': ('生成', '棋盘格', 'grid'),
-    'BRIGHT': ('颜色校正', '亮度和对比度', 'sun'), 'HUE': ('颜色校正', '色相和饱和度', 'hue'),
-    'GAMMA': ('颜色校正', '伽马', 'curve'), 'INVERT': ('颜色校正', '反相', 'invert'),
-    'MONO': ('颜色校正', '黑白', 'mono'), 'CUSTOM': ('自制', '添加自制效果', 'plus'),
-    'BEVEL': ('修改器', '倒角', 'bevel'), 'SOLIDIFY': ('修改器', '实体化', 'box'),
-    'ARRAY': ('修改器', '阵列', 'array'), 'SUBSURF': ('修改器', '细分曲面', 'ball'),
-    'WIREFRAME': ('修改器', '线框', 'grid'), 'NODES': ('修改器', '几何节点', 'nodes'),
-    'RIGID': ('物理模拟','主动刚体','ball'), 'STATIC': ('物理模拟','固定碰撞体','box'),
-    'CLOTH': ('物理模拟','布料','grid'),
+    "NOISE": ("生成", "分形杂色", "noise"),
+    "FINE": ("生成", "分形杂色 · 细颗粒", "grain"),
+    "CLOUD": ("生成", "分形杂色 · 云雾", "cloud"),
+    "CHECK": ("生成", "棋盘格", "grid"),
+    "BRIGHT": ("颜色校正", "亮度和对比度", "sun"),
+    "HUE": ("颜色校正", "色相和饱和度", "hue"),
+    "GAMMA": ("颜色校正", "伽马", "curve"),
+    "INVERT": ("颜色校正", "反相", "invert"),
+    "MONO": ("颜色校正", "黑白", "mono"),
+    "CUSTOM": ("自制", "添加自制效果", "plus"),
+    "BEVEL": ("修改器", "倒角", "bevel"),
+    "SOLIDIFY": ("修改器", "实体化", "box"),
+    "ARRAY": ("修改器", "阵列", "array"),
+    "SUBSURF": ("修改器", "细分曲面", "ball"),
+    "WIREFRAME": ("修改器", "线框", "grid"),
+    "NODES": ("修改器", "几何节点", "nodes"),
+    "RIGID": ("物理模拟", "主动刚体", "ball"),
+    "STATIC": ("物理模拟", "固定碰撞体", "box"),
+    "CLOTH": ("物理模拟", "布料", "grid"),
 }
 MODS = {
-    'BEVEL': [('width', '宽度', .01, 0, 100), ('segments', '段数', .2, 1, 100)],
-    'SOLIDIFY': [('thickness', '厚度', .01, -100, 100)],
-    'ARRAY': [('count', '数量', .15, 1, 1000)],
-    'SUBSURF': [('levels', '视口细分', .1, 0, 6), ('render_levels', '渲染细分', .1, 0, 6)],
-    'WIREFRAME': [('thickness', '厚度', .005, 0, 100)],
-    'NODES': [],
-    'CLOTH': [],
+    "BEVEL": [("width", "宽度", 0.01, 0, 100), ("segments", "段数", 0.2, 1, 100)],
+    "SOLIDIFY": [("thickness", "厚度", 0.01, -100, 100)],
+    "ARRAY": [("count", "数量", 0.15, 1, 1000)],
+    "SUBSURF": [("levels", "视口细分", 0.1, 0, 6), ("render_levels", "渲染细分", 0.1, 0, 6)],
+    "WIREFRAME": [("thickness", "厚度", 0.005, 0, 100)],
+    "NODES": [],
+    "CLOTH": [],
 }
 
 
-def node(tree, kind, x, y=0, key=''):
+def node(tree, kind, x, y=0, key=""):
     n = tree.nodes.new(kind)
     n.location = (x, y)
     if key:
@@ -38,22 +51,22 @@ def node(tree, kind, x, y=0, key=''):
 
 
 def geometry_group(name, anchor=False):
-    tree = bpy.data.node_groups.new(name, 'GeometryNodeTree')
-    tree.interface.new_socket(name='Geometry', in_out='INPUT', socket_type='NodeSocketGeometry')
-    tree.interface.new_socket(name='Geometry', in_out='OUTPUT', socket_type='NodeSocketGeometry')
-    src = node(tree, 'NodeGroupInput', -460)
-    out = node(tree, 'NodeGroupOutput', 250)
+    tree = bpy.data.node_groups.new(name, "GeometryNodeTree")
+    tree.interface.new_socket(name="几何数据", in_out="INPUT", socket_type="NodeSocketGeometry")
+    tree.interface.new_socket(name="几何数据", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    src = node(tree, "NodeGroupInput", -460)
+    out = node(tree, "NodeGroupOutput", 250)
     if anchor:
-        p = tree.interface.new_socket(name='锚点', in_out='INPUT', socket_type='NodeSocketVector')
-        p.subtype = 'TRANSLATION'
-        tree['bae_anchor'] = p.identifier
-        neg = node(tree, 'ShaderNodeVectorMath', -260, -150)
-        neg.operation = 'SCALE'
+        p = tree.interface.new_socket(name="锚点", in_out="INPUT", socket_type="NodeSocketVector")
+        p.subtype = "TRANSLATION"
+        tree["bae_anchor"] = p.identifier
+        neg = node(tree, "ShaderNodeVectorMath", -260, -150)
+        neg.operation = "SCALE"
         neg.inputs[3].default_value = -1
-        shift = node(tree, 'GeometryNodeSetPosition', 0)
+        shift = node(tree, "GeometryNodeSetPosition", 0)
         tree.links.new(src.outputs[0], shift.inputs[0])
         tree.links.new(src.outputs[1], neg.inputs[0])
-        tree.links.new(neg.outputs[0], shift.inputs['Offset'])
+        tree.links.new(neg.outputs[0], shift.inputs["Offset"])
         tree.links.new(shift.outputs[0], out.inputs[0])
     else:
         tree.links.new(src.outputs[0], out.inputs[0])
@@ -63,46 +76,46 @@ def geometry_group(name, anchor=False):
 def add_anchor(obj):
     tree = next((g for g in bpy.data.node_groups if g.get("bae_anchor") and g.library is None), None)
     if not tree:
-        tree = geometry_group('BA · 锚点平移', True)
-    m = obj.modifiers.new('BA · 锚点', 'NODES')
+        tree = geometry_group("BA · 锚点平移", True)
+    m = obj.modifiers.new("BA · 锚点", "NODES")
     m.node_group = tree
     m.show_expanded = False
     return m
 
 
 def create(obj, image=None, lit=False):
-    m = bpy.data.materials.new(obj.name + ' · 材质')
+    m = bpy.data.materials.new(obj.name + " · 材质")
     if not m.node_tree:
         m.use_nodes = True
-    m['bae'] = True
-    m['lit'] = lit
-    m.surface_render_method = 'DITHERED'
+    m["bae"] = True
+    m["lit"] = lit
+    m.surface_render_method = "DITHERED"
     if not lit:
         m.use_transparent_shadow = False
         obj.visible_shadow = False
     t = m.node_tree
     t.nodes.clear()
     link = t.links.new
-    info = node(t, 'ShaderNodeObjectInfo', -920, -180, "Info")
+    info = node(t, "ShaderNodeObjectInfo", -920, -180, "Info")
     if image:
-        src = node(t, 'ShaderNodeTexImage', -920, 210, "Image")
+        src = node(t, "ShaderNodeTexImage", -920, 210, "Image")
         src.image = image
-        src.extension = 'CLIP'
-        mult = node(t, 'ShaderNodeMath', -440, -310, 'Multiply')
-        mult.operation = 'MULTIPLY'
-        link(info.outputs['Alpha'], mult.inputs[0])
-        link(src.outputs['Alpha'], mult.inputs[1])
+        src.extension = "CLIP"
+        mult = node(t, "ShaderNodeMath", -440, -310, "Multiply")
+        mult.operation = "MULTIPLY"
+        link(info.outputs["Alpha"], mult.inputs[0])
+        link(src.outputs["Alpha"], mult.inputs[1])
         alpha = mult.outputs[0]
     else:
         src = info
-        alpha = info.outputs['Alpha']
-    out = node(t, 'ShaderNodeOutputMaterial', 520, 70)
-    trans = node(t, 'ShaderNodeBsdfTransparent', 30, 240)
-    shader = node(t, 'ShaderNodeBsdfPrincipled' if lit else 'ShaderNodeEmission', 0, 20, 'Surface')
+        alpha = info.outputs["Alpha"]
+    out = node(t, "ShaderNodeOutputMaterial", 520, 70)
+    trans = node(t, "ShaderNodeBsdfTransparent", 30, 240)
+    shader = node(t, "ShaderNodeBsdfPrincipled" if lit else "ShaderNodeEmission", 0, 20, "Surface")
     if lit:
-        shader.inputs['Roughness'].default_value = .32
-    mix = node(t, 'ShaderNodeMixShader', 315, 70, 'Opacity')
-    link(src.outputs['Color'], shader.inputs[0])
+        shader.inputs["Roughness"].default_value = 0.32
+    mix = node(t, "ShaderNodeMixShader", 315, 70, "Opacity")
+    link(src.outputs["Color"], shader.inputs[0])
     link(alpha, mix.inputs[0])
     link(trans.outputs[0], mix.inputs[1])
     link(shader.outputs[0], mix.inputs[2])
@@ -112,61 +125,73 @@ def create(obj, image=None, lit=False):
 
 
 def fingerprint(tree):
-    structure = [(n.bl_idname, n.name, getattr(n, 'operation', '')) for n in tree.nodes]
-    structure.extend((l.from_node.name, l.from_socket.identifier, l.to_node.name, l.to_socket.identifier)
-                     for l in tree.links)
+    structure = [(n.bl_idname, n.name, getattr(n, "operation", "")) for n in tree.nodes]
+    structure.extend(
+        (l.from_node.name, l.from_socket.identifier, l.to_node.name, l.to_socket.identifier)
+        for l in tree.links
+    )
     return hashlib.sha1(repr(structure).encode()).hexdigest()
 
 
 def group(kind):
-    name = LIBRARY[kind][1] if kind != 'CUSTOM' else "自制效果"
-    t = bpy.data.node_groups.new(name, 'ShaderNodeTree')
-    t.interface.new_socket(name='颜色', in_out='INPUT', socket_type='NodeSocketColor')
-    t.interface.new_socket(name='颜色', in_out='OUTPUT', socket_type='NodeSocketColor')
-    left = node(t, 'NodeGroupInput', -550, 140)
-    right = node(t, 'NodeGroupOutput', 390, 140)
+    name = LIBRARY[kind][1] if kind != "CUSTOM" else "自制效果"
+    t = bpy.data.node_groups.new(name, "ShaderNodeTree")
+    t.interface.new_socket(name="颜色", in_out="INPUT", socket_type="NodeSocketColor")
+    t.interface.new_socket(name="颜色", in_out="OUTPUT", socket_type="NodeSocketColor")
+    left = node(t, "NodeGroupInput", -550, 140)
+    right = node(t, "NodeGroupOutput", 390, 140)
     link = t.links.new
     ref = left.outputs[0]
 
     def parameter(label, dest, value, low, high):
-        socket = t.interface.new_socket(name=label, in_out='INPUT', socket_type='NodeSocketFloat')
+        socket = t.interface.new_socket(name=label, in_out="INPUT", socket_type="NodeSocketFloat")
         socket.min_value, socket.max_value, socket.default_value = low, high, value
         link(left.outputs.get(label), dest)
 
-    if kind in {'NOISE', 'CLOUD', 'FINE', 'CHECK'}:
-        uv = node(t, 'ShaderNodeTexCoord', -550, -250)
-        item = node(t, 'ShaderNodeTexChecker' if kind == 'CHECK' else 'ShaderNodeTexNoise', -265)
-        link(uv.outputs['UV'], item.inputs['Vector'])
-        if kind != 'CHECK':
-            item.noise_dimensions = '4D'
-            scale, detail = {'NOISE': (7, 4), 'FINE': (85, 2), 'CLOUD': (2.1, 7)}[kind]
-            parameter('缩放', item.inputs['Scale'], scale, .01, 1000)
-            parameter('细节', item.inputs['Detail'], detail, 0, 15)
-            parameter('粗糙度', item.inputs['Roughness'], .6, 0, 1)
-            parameter('演化', item.inputs['W'], 0, -10000, 10000)
-            parameter('扭曲', item.inputs['Distortion'], 0, 0, 500)
+    if kind in {"NOISE", "CLOUD", "FINE", "CHECK"}:
+        uv = node(t, "ShaderNodeTexCoord", -550, -250)
+        item = node(t, "ShaderNodeTexChecker" if kind == "CHECK" else "ShaderNodeTexNoise", -265)
+        link(uv.outputs["UV"], item.inputs["Vector"])
+        if kind != "CHECK":
+            item.noise_dimensions = "4D"
+            scale, detail = {"NOISE": (7, 4), "FINE": (85, 2), "CLOUD": (2.1, 7)}[kind]
+            parameter("缩放", item.inputs["Scale"], scale, 0.01, 1000)
+            parameter("细节", item.inputs["Detail"], detail, 0, 15)
+            parameter("粗糙度", item.inputs["Roughness"], 0.6, 0, 1)
+            parameter("演化", item.inputs["W"], 0, -10000, 10000)
+            parameter("扭曲", item.inputs["Distortion"], 0, 0, 500)
         else:
-            parameter('缩放', item.inputs['Scale'], 12, .01, 1000)
-        mix = node(t, 'ShaderNodeMixRGB', 75, 140)
+            parameter("缩放", item.inputs["Scale"], 12, 0.01, 1000)
+        mix = node(t, "ShaderNodeMixRGB", 75, 140)
         link(ref, mix.inputs[1])
         link(item.outputs[0], mix.inputs[2])
-        parameter('混合', mix.inputs[0], 1, 0, 1)
+        parameter("混合", mix.inputs[0], 1, 0, 1)
         ref = mix.outputs[0]
-    elif kind != 'CUSTOM':
+    elif kind != "CUSTOM":
         ntype, params = {
-            'BRIGHT': ('ShaderNodeBrightContrast', [('亮度','Brightness',.1,-2,2),('对比度','Contrast',.1,-1,2)]),
-            'HUE': ('ShaderNodeHueSaturation', [('色相','Hue',.58,0,1),('饱和度','Saturation',1,0,2),('明度','Value',1,0,2)]),
-            'GAMMA': ('ShaderNodeGamma', [('伽马','Gamma',1.4,.01,10)]),
-            'INVERT': ('ShaderNodeInvert', [('强度','Factor',1,0,1)]),
-            'MONO': ('ShaderNodeHueSaturation', [('饱和度','Saturation',0,0,2)]),
+            "BRIGHT": (
+                "ShaderNodeBrightContrast",
+                [("亮度", "Brightness", 0.1, -2, 2), ("对比度", "Contrast", 0.1, -1, 2)],
+            ),
+            "HUE": (
+                "ShaderNodeHueSaturation",
+                [
+                    ("色相", "Hue", 0.58, 0, 1),
+                    ("饱和度", "Saturation", 1, 0, 2),
+                    ("明度", "Value", 1, 0, 2),
+                ],
+            ),
+            "GAMMA": ("ShaderNodeGamma", [("伽马", "Gamma", 1.4, 0.01, 10)]),
+            "INVERT": ("ShaderNodeInvert", [("强度", "Factor", 1, 0, 1)]),
+            "MONO": ("ShaderNodeHueSaturation", [("饱和度", "Saturation", 0, 0, 2)]),
         }[kind]
         fx = node(t, ntype, -15, 120)
-        link(ref, fx.inputs['Color'])
+        link(ref, fx.inputs["Color"])
         for label, socket, value, low, high in params:
             parameter(label, fx.inputs[socket], value, low, high)
         ref = fx.outputs[0]
     link(ref, right.inputs[0])
-    t['bae_original'] = fingerprint(t)
+    t["bae_original"] = fingerprint(t)
     for n in t.nodes:
         n.select = False
     return t
@@ -175,57 +200,64 @@ def group(kind):
 def tree_for(obj):
     if obj and obj.get("bae_adjust_tree"):
         from . import adjustment
+
         return adjustment.tree(obj)
     m = obj.active_material if obj else None
-    return m.node_tree if m and m.get('bae') else None
+    return m.node_tree if m and m.get("bae") else None
 
 
 def effects(obj):
     t = tree_for(obj)
     if not t:
         return []
-    return sorted((n for n in t.nodes if n.get('bae_fx') and getattr(n, 'node_tree', None)),
-                  key=lambda n: n.get('order', 0))
+    return sorted(
+        (n for n in t.nodes if n.get("bae_fx") and getattr(n, "node_tree", None)),
+        key=lambda n: n.get("order", 0),
+    )
 
 
 def rewire(obj, stack):
     if obj.get("bae_adjust_tree"):
         from . import adjustment
-        return adjustment.rewire(obj,stack)
+
+        return adjustment.rewire(obj, stack)
     t = tree_for(obj)
     src = t.nodes.get("BA.Flat") or t.nodes.get("BA.Image") or t.nodes.get("BA.Info")
     dest = t.nodes.get("BA.Surface")
     if not src or not dest:
         raise ValueError("材质主链已更改，保留原有接线")
-    color = src.outputs[0] if src.name=='BA.Flat' else src.outputs['Color']
+    color = src.outputs[0] if src.name == "BA.Flat" else src.outputs["Color"]
     src.location.x = -920 - len(stack) * 230
     for i, n in enumerate(stack):
-        n['order'] = i
-        n.location = (-210 - (len(stack)-i-1)*230, 40)
+        n["order"] = i
+        n.location = (-210 - (len(stack) - i - 1) * 230, 40)
         t.links.new(color, n.inputs[0])
         color = n.outputs[0]
     t.links.new(color, dest.inputs[0])
-    mode=obj.active_material.get("bae_blend","NORMAL")
-    if mode!='NORMAL':
+    mode = obj.active_material.get("bae_blend", "NORMAL")
+    if mode != "NORMAL":
         from . import blending
-        blending.set_blend(obj,mode)
+
+        blending.set_blend(obj, mode)
 
 
 def add(obj, kind):
     if obj and obj.get("bae_adjust_tree"):
         from . import adjustment
-        return adjustment.add(obj,kind)
-    if not obj or obj.type not in {'MESH', 'CURVE', 'FONT'}:
+
+        return adjustment.add(obj, kind)
+    if not obj or obj.type not in {"MESH", "CURVE", "FONT"}:
         raise ValueError("请先选择画面图层")
-    if kind in {'RIGID','STATIC','CLOTH'}:
+    if kind in {"RIGID", "STATIC", "CLOTH"}:
         from . import physics
-        return physics.cloth(obj) if kind=='CLOTH' else physics.rigid(obj,kind)
+
+        return physics.cloth(obj) if kind == "CLOTH" else physics.rigid(obj, kind)
     if kind in MODS:
         m = obj.modifiers.new(LIBRARY[kind][1], kind)
-        if kind == 'NODES':
+        if kind == "NODES":
             m.node_group = geometry_group("几何节点 · " + obj.name)
-        if kind == 'BEVEL':
-            m.width, m.segments = .08, 3
+        if kind == "BEVEL":
+            m.width, m.segments = 0.08, 3
         return m
     t = tree_for(obj)
     if not t:
@@ -235,11 +267,11 @@ def add(obj, kind):
     if not t.nodes.get("BA.Surface") or not (t.nodes.get("BA.Image") or t.nodes.get("BA.Info")):
         raise ValueError("原生材质已改动，请在材质编辑器中添加")
     stack = effects(obj)
-    n = node(t, 'ShaderNodeGroup', -220, 0)
+    n = node(t, "ShaderNodeGroup", -220, 0)
     n.node_tree = group(kind)
-    n.label = n.node_tree.name.split('.')[0]
-    n['bae_fx'] = unique()
-    n['kind'] = kind
+    n.label = n.node_tree.name.split(".")[0]
+    n["bae_fx"] = unique()
+    n["kind"] = kind
     n.width = 190
     rewire(obj, stack + [n])
     return n
@@ -250,45 +282,74 @@ def edited(n):
 
 
 def fx_controls(n):
-    uid = n['bae_fx']
+    uid = n["bae_fx"]
     for i, socket in enumerate(n.inputs):
-        if socket.type == 'VALUE' and not socket.is_linked and socket.enabled:
-            interface = next((s for s in n.node_tree.interface.items_tree if s.identifier == socket.identifier), None)
-            low, high = getattr(interface, 'min_value', -1e5), getattr(interface, 'max_value', 1e5)
-            step = .005 if high <= 10 else .05
-            yield f"fx:{uid}:{socket.identifier}", Channel(socket, 'default_value', socket.name,
-                                                        step=step, lower=low, upper=high)
+        if socket.type == "VALUE" and not socket.is_linked and socket.enabled:
+            interface = next(
+                (s for s in n.node_tree.interface.items_tree if s.identifier == socket.identifier), None
+            )
+            low, high = getattr(interface, "min_value", -1e5), getattr(interface, "max_value", 1e5)
+            step = 0.005 if high <= 10 else 0.05
+            yield (
+                f"fx:{uid}:{socket.identifier}",
+                Channel(socket, "default_value", tr(socket.name), step=step, lower=low, upper=high),
+            )
     if edited(n):
         for inner in n.node_tree.nodes:
-            if inner.bl_idname in {'NodeGroupInput','NodeGroupOutput'}:
+            if inner.bl_idname in {"NodeGroupInput", "NodeGroupOutput"}:
                 continue
             for s in inner.inputs:
-                if s.type == 'VALUE' and s.enabled and not s.is_linked and not s.hide_value and not s.hide:
-                    yield f"fx:{uid}:{inner.name}:{s.identifier}", Channel(s,'default_value',
-                        f"{inner.label or inner.bl_label} · {s.name}", step=.01)
+                if s.type == "VALUE" and s.enabled and not s.is_linked and not s.hide_value and not s.hide:
+                    yield (
+                        f"fx:{uid}:{inner.name}:{s.identifier}",
+                        Channel(
+                            s,
+                            "default_value",
+                            f"{inner.label or tr(inner.bl_label)} · {tr(s.name)}",
+                            step=0.01,
+                        ),
+                    )
 
 
 def modifiers(obj):
     if obj:
         for m in obj.modifiers:
-            if m.type == 'NODES' and m.node_group and (m.node_group.get("bae_anchor") or m.node_group.get("bae_pins")):
+            if (
+                m.type == "NODES"
+                and m.node_group
+                and (m.node_group.get("bae_anchor") or m.node_group.get("bae_pins"))
+            ):
                 continue
             if m.type in MODS:
                 yield m
 
 
 def mod_controls(m):
-    if m.type=='CLOTH':
-        yield f"mod:{m.name}:mass",Channel(m.settings,'mass','顶点质量',step=.01,unit='kg',lower=.001)
-        yield f"mod:{m.name}:air",Channel(m.settings,'air_damping','空气阻力',step=.01,lower=0,upper=10)
-        yield f"mod:{m.name}:time",Channel(m.settings,'time_scale','模拟速度',step=.01,lower=0,upper=10)
+    if m.type == "CLOTH":
+        yield (
+            f"mod:{m.name}:mass",
+            Channel(m.settings, "mass", "顶点质量", step=0.01, unit="kg", lower=0.001),
+        )
+        yield (
+            f"mod:{m.name}:air",
+            Channel(m.settings, "air_damping", "空气阻力", step=0.01, lower=0, upper=10),
+        )
+        yield (
+            f"mod:{m.name}:time",
+            Channel(m.settings, "time_scale", "模拟速度", step=0.01, lower=0, upper=10),
+        )
     for attr, name, step, low, high in MODS[m.type]:
-        yield f"mod:{m.name}:{attr}", Channel(m, attr, name, step=step, lower=low,
-                                            upper=high, integer=isinstance(getattr(m, attr), int))
+        yield (
+            f"mod:{m.name}:{attr}",
+            Channel(
+                m, attr, name, step=step, lower=low, upper=high, integer=isinstance(getattr(m, attr), int)
+            ),
+        )
 
 
 def controls(obj):
     from .physics import rig_controls
+
     yield from rig_controls(obj)
     for m in modifiers(obj):
         yield from mod_controls(m)
@@ -298,28 +359,30 @@ def controls(obj):
 
 def change(obj, uid, action):
     from .animation import bag, isolate
-    if uid=='rig' and obj.rigid_body:
-        if action=='delete':
+
+    if uid == "rig" and obj.rigid_body:
+        if action == "delete":
             from .physics import rigid
-            rigid(obj,'REMOVE')
-        elif action=='toggle':
-            obj.rigid_body.enabled=not obj.rigid_body.enabled
+
+            rigid(obj, "REMOVE")
+        elif action == "toggle":
+            obj.rigid_body.enabled = not obj.rigid_body.enabled
         return
     mods = list(modifiers(obj))
-    is_mod = uid.startswith('m:')
+    is_mod = uid.startswith("m:")
     stack = mods if is_mod else effects(obj)
-    i = next((i for i,n in enumerate(stack) if (n.name == uid[2:] if is_mod else n['bae_fx'] == uid)), -1)
+    i = next((i for i, n in enumerate(stack) if (n.name == uid[2:] if is_mod else n["bae_fx"] == uid)), -1)
     if i < 0:
         return
     n = stack[i]
-    if action == 'toggle':
+    if action == "toggle":
         if is_mod:
             n.show_viewport = n.show_render = not n.show_viewport
         else:
             n.mute = not n.mute
         return
-    if action == 'delete':
-        owner, prefix = n.id_data, n.path_from_id() + '.'
+    if action == "delete":
+        owner, prefix = n.id_data, n.path_from_id() + "."
         isolate(owner)
         b = bag(owner)
         if b:
@@ -332,7 +395,7 @@ def change(obj, uid, action):
         stack.remove(n)
         tree_for(obj).nodes.remove(n)
     else:
-        j = i + (1 if action == 'down' else -1)
+        j = i + (1 if action == "down" else -1)
         if not 0 <= j < len(stack):
             return
         if is_mod:

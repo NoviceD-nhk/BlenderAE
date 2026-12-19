@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Native 5.3 action slots only. Never access another object's slot by index."""
+
 import math
 from dataclasses import dataclass
-import bpy
+
 from bpy_extras.anim_utils import animdata_get_channelbag_for_assigned_slot
 
 EPSILON = 0.0001
@@ -32,7 +33,8 @@ def owners(obj):
     yield obj
     if obj.get("bae_adjust_tree"):
         from . import adjustment
-        t=adjustment.tree(obj)
+
+        t = adjustment.tree(obj)
         if t:
             yield t
             for n in t.nodes:
@@ -40,7 +42,7 @@ def owners(obj):
                     yield n.node_tree
     if obj.data and obj.data.users == 1:
         yield obj.data
-        if getattr(obj.data, 'shape_keys', None):
+        if getattr(obj.data, "shape_keys", None):
             yield obj.data.shape_keys
     seen = set()
     for slot in obj.material_slots:
@@ -82,8 +84,8 @@ def transform_keys(obj, pivot, scale=1.0, delta=0.0):
 
 def anchor_info(obj):
     for m in obj.modifiers:
-        if m.type == 'NODES' and m.node_group and m.node_group.get('bae_anchor'):
-            return m, m.node_group['bae_anchor']
+        if m.type == "NODES" and m.node_group and m.node_group.get("bae_anchor"):
+            return m, m.node_group["bae_anchor"]
     return None, None
 
 
@@ -94,7 +96,7 @@ class Channel:
     label: str
     indices: tuple = (0,)
     factor: float = 1.0
-    step: float = .01
+    step: float = 0.01
     unit: str = ""
     lower: float = -1e6
     upper: float = 1e6
@@ -109,7 +111,7 @@ class Channel:
     @property
     def path(self):
         if self.custom:
-            prefix = '' if self.holder == self.owner else self.holder.path_from_id()
+            prefix = "" if self.holder == self.owner else self.holder.path_from_id()
             return prefix + '["' + self.attr + '"]'
         return self.holder.path_from_id(self.attr)
 
@@ -138,20 +140,27 @@ class Channel:
         b = bag(self.owner)
         if not b:
             return []
-        return [fc for fc in b.fcurves if fc.data_path == self.path and
-                fc.array_index in self.indices and (index is None or fc.array_index == index)]
+        return [
+            fc
+            for fc in b.fcurves
+            if fc.data_path == self.path
+            and fc.array_index in self.indices
+            and (index is None or fc.array_index == index)
+        ]
 
     def times(self):
         return sorted({round(k.co.x, 4) for f in self.fcurves() for k in f.keyframe_points})
 
     def insert(self, frame, index=None):
         isolate(self.owner)
+        # Replacing a key must keep the user's easing or hold setting.
+        existing = {fc.array_index: pt.interpolation for fc, pt in self.keys_at(frame)}
         for i in self.indices if index is None else [index]:
             self.owner.keyframe_insert(data_path=self.path, index=i if self.indexed else -1, frame=frame)
         for fc in self.fcurves(index):
             for k in fc.keyframe_points:
                 if abs(k.co.x - frame) < EPSILON:
-                    k.interpolation = 'LINEAR'
+                    k.interpolation = existing.get(fc.array_index, "LINEAR")
             fc.update()
 
     def auto(self, frame, index):
@@ -179,8 +188,9 @@ class Channel:
             self.insert(frame, index)
 
     def keys_at(self, t):
-        return [(fc, pt) for fc in self.fcurves() for pt in fc.keyframe_points
-                if abs(t - pt.co.x) < EPSILON]
+        return [
+            (fc, pt) for fc in self.fcurves() for pt in fc.keyframe_points if abs(t - pt.co.x) < EPSILON
+        ]
 
     def delete(self, t):
         isolate(self.owner)
@@ -213,8 +223,8 @@ class Channel:
         isolate(self.owner)
         for fc, pt in self.keys_at(time):
             pt.interpolation = interpolation
-            if interpolation == 'BEZIER':
-                pt.handle_left_type = pt.handle_right_type = 'AUTO_CLAMPED'
+            if interpolation == "BEZIER":
+                pt.handle_left_type = pt.handle_right_type = "AUTO_CLAMPED"
             fc.update()
         self.owner.update_tag()
 
@@ -223,43 +233,48 @@ def channels(row):
     obj = row.obj if row else None
     if not obj:
         return {}
-    if row.kind == 'SOUND':
+    if row.kind == "SOUND":
         return {"T": Channel(obj, "color", "音量", (3,), 100, 0.5, "%", 0, 100, True)}
-    if row.kind == 'ADJUST':
-        return {"T": Channel(obj,"color","不透明度",(3,),100,.5,"%",0,100,True)}
+    if row.kind == "ADJUST":
+        return {"T": Channel(obj, "color", "不透明度", (3,), 100, 0.5, "%", 0, 100, True)}
     xyz = (0, 1, 2)
     result = {}
     mod, key = anchor_info(obj)
     if mod:
         socket = getattr(mod.properties.inputs, key, None)
         if socket:
-            result["A"] = Channel(socket, "value", "锚点", xyz, 1, .01, "m", indexed=True)
-    result["P"] = Channel(obj, "location", "位置", xyz, 1, .01, "m", indexed=True)
-    if obj.rotation_mode not in {'QUATERNION', 'AXIS_ANGLE'}:
-        result["R"] = Channel(obj, "rotation_euler", "旋转", xyz, 180 / math.pi, .5, "°", indexed=True)
-    result["S"] = Channel(obj, "scale", "缩放", xyz, 100, .5, "%", indexed=True)
-    if row.kind=='FIELD' and obj.field:
-        result["T"]=Channel(obj.field,'strength','力场强度',step=.1)
-    elif row.kind == 'LIGHT':
+            result["A"] = Channel(socket, "value", "锚点", xyz, 1, 0.01, "m", indexed=True)
+    result["P"] = Channel(obj, "location", "位置", xyz, 1, 0.01, "m", indexed=True)
+    if obj.rotation_mode not in {"QUATERNION", "AXIS_ANGLE"}:
+        result["R"] = Channel(obj, "rotation_euler", "旋转", xyz, 180 / math.pi, 0.5, "°", indexed=True)
+    result["S"] = Channel(obj, "scale", "缩放", xyz, 100, 0.5, "%", indexed=True)
+    if row.kind == "FIELD" and obj.field:
+        result["T"] = Channel(obj.field, "strength", "力场强度", step=0.1)
+    elif row.kind == "LIGHT":
         result["T"] = Channel(obj.data, "energy", "功率", step=2, unit="W", lower=0)
-    elif row.kind == 'CAMERA':
-        result["T"] = Channel(obj.data, "lens", "焦距", step=.25, unit="mm", lower=1)
-    elif row.kind not in {'NULL', 'COMP', 'FIELD'} and obj.active_material and obj.active_material.get("bae"):
-        result["T"] = Channel(obj, "color", "不透明度", (3,), 100, .5, "%", 0, 100, True)
+    elif row.kind == "CAMERA":
+        result["T"] = Channel(obj.data, "lens", "焦距", step=0.25, unit="mm", lower=1)
+    elif (
+        row.kind not in {"NULL", "COMP", "FIELD"} and obj.active_material and obj.active_material.get("bae")
+    ):
+        result["T"] = Channel(obj, "color", "不透明度", (3,), 100, 0.5, "%", 0, 100, True)
     if row.remap:
-        result['M'] = Channel(obj, 'bae_seconds', '时间重映射', step=.01, unit='s', lower=0, custom=True)
-    if obj.type=='MESH':
+        result["M"] = Channel(obj, "bae_seconds", "时间重映射", step=0.01, unit="s", lower=0, custom=True)
+    if obj.type == "MESH":
         from . import deform
+
         result.update(deform.pin_channels(obj))
         result.update(deform.mask_channels(obj))
     return result
 
 
 def resolve(row, tag):
-    if tag.startswith('rig:'):
+    if tag.startswith("rig:"):
         from .physics import rig_controls
+
         return dict(rig_controls(row.obj)).get(tag)
     if tag.startswith(("fx:", "mod:")):
         from .materials import controls
+
         return dict(controls(row.obj)).get(tag)
     return channels(row).get(tag)

@@ -1,20 +1,37 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Serializable composition state. Layer.name is a stable ID, never a list index."""
+
 import uuid
+
 import bpy
-from bpy.props import (BoolProperty, CollectionProperty, FloatProperty, IntProperty,
-                       PointerProperty, StringProperty)
+from bpy.props import (
+    BoolProperty,
+    CollectionProperty,
+    FloatProperty,
+    IntProperty,
+    PointerProperty,
+    StringProperty,
+)
 
 # Order doubles as the colour key in the timeline.
 LABELS = {
-    "IMAGE": ("图像", "b49ade"), "MOVIE": ("视频", "a28bdd"), "PSD": ("PSD", "56c7bc"),
-    "SOUND": ("音频", "84c399"), "SOLID": ("纯色层", "d08077"), "TEXT": ("文字", "e89b87"),
-    "SHAPE": ("形状", "79c1cb"), "MESH": ("模型", "80b1e2"), "LIGHT": ("灯光", "edc171"),
-    "CAMERA": ("摄像机", "9faadb"), "NULL": ("空对象", "df807c"),
-    "COMP": ("预合成", "8397ec"), "OBJECT": ("物体", "8cb9df"),
+    "IMAGE": ("图像", "b49ade"),
+    "MOVIE": ("视频", "a28bdd"),
+    "PSD": ("PSD", "56c7bc"),
+    "SOUND": ("音频", "84c399"),
+    "SOLID": ("纯色层", "d08077"),
+    "TEXT": ("文字", "e89b87"),
+    "SHAPE": ("形状", "79c1cb"),
+    "MESH": ("模型", "80b1e2"),
+    "LIGHT": ("灯光", "edc171"),
+    "CAMERA": ("摄像机", "9faadb"),
+    "NULL": ("空对象", "df807c"),
+    "COMP": ("预合成", "8397ec"),
+    "OBJECT": ("物体", "8cb9df"),
     "FLAT": ("预合成", "8397ec"),
     "ADJUST": ("调整层", "e5a0d0"),
-    "FIELD": ("力场", "fbab78"), "GEOMETRY": ("几何节点", "86c991"),
+    "FIELD": ("力场", "fbab78"),
+    "GEOMETRY": ("几何节点", "86c991"),
 }
 CARDS = {"IMAGE", "MOVIE", "SOLID", "SHAPE", "PSD", "TEXT", "FLAT"}
 
@@ -23,7 +40,7 @@ class BAELayer(bpy.types.PropertyGroup):
     obj: PointerProperty(type=bpy.types.Object)
     source: PointerProperty(type=bpy.types.Scene)
     kind: StringProperty(default="OBJECT")
-    path: StringProperty(subtype='FILE_PATH')
+    path: StringProperty(subtype="FILE_PATH")
     label: StringProperty()
     sound: StringProperty()
     media_length: FloatProperty(default=0)
@@ -44,8 +61,8 @@ class BAELayer(bpy.types.PropertyGroup):
     initial_render_hide: BoolProperty()
     initial_lock: BoolProperty()
     remap: BoolProperty()
-    blend: StringProperty(default='NORMAL')
-    matte_mode: StringProperty(default='NONE')
+    blend: StringProperty(default="NORMAL")
+    matte_mode: StringProperty(default="NONE")
     matte_id: StringProperty()
     original_layer_id: StringProperty()
 
@@ -73,13 +90,13 @@ class BAEProject(bpy.types.PropertyGroup):
     view_start: FloatProperty()
     scroll: IntProperty(min=0)
     split: FloatProperty(default=0.35, min=0.23, max=0.68)
-    tab: StringProperty(default='PROJECT')
+    tab: StringProperty(default="PROJECT")
     inspector_scroll: IntProperty(min=0)
     library_scroll: IntProperty(min=0)
     query: StringProperty()
     folded: StringProperty()
     show_help: BoolProperty(default=False)
-    tool: StringProperty(default='',options={'SKIP_SAVE'})
+    tool: StringProperty(default="", options={"SKIP_SAVE"})
 
 
 def active(scene):
@@ -116,7 +133,7 @@ def select(scene, row, *, toggle=False, extend=False, sync=True):
 
 
 def sync_view(scene):
-    if bpy.context.scene != scene or bpy.context.mode != 'OBJECT':
+    if bpy.context.scene != scene or bpy.context.mode != "OBJECT":
         return
     vl = bpy.context.view_layer
     current = active(scene)

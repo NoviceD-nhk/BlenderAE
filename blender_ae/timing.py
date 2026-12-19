@@ -4,8 +4,9 @@
 All intervals are [start, end). A trim never changes the source origin. Keep
 subframes until sampling discrete media or quantizing a mouse gesture.
 """
+
 from dataclasses import dataclass
-from math import floor, ceil, isfinite
+from math import ceil, floor, isfinite
 
 
 def nearest(v):
@@ -62,8 +63,12 @@ class Span:
 
     def retime(self, percent):
         k = percent / self.stretch
-        return Span(self.first, self.first + max(1, nearest((self.end - self.first) * k)),
-                    self.first + (self.origin - self.first) * k, percent)
+        return Span(
+            self.first,
+            self.first + max(1, nearest((self.end - self.first) * k)),
+            self.first + (self.origin - self.first) * k,
+            percent,
+        )
 
     def bounds(self, duration):
         if duration <= 0:
@@ -74,5 +79,7 @@ class Span:
 def ticks(px_frame, fps):
     """Minor time labels are spaced at least 72 screen pixels apart."""
     fps = max(1, round(fps))
-    steps = sorted({1, 2, 5, 10, 15, *[s * fps for s in (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600)]})
+    steps = sorted(
+        {1, 2, 5, 10, 15, *[s * fps for s in (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600)]}
+    )
     return next((n for n in steps if n * px_frame >= 72), steps[-1])

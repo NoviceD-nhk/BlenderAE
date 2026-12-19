@@ -1,0 +1,73 @@
+[CmdletBinding()]
+param([string]$Executable, [switch]$SkipUI, [switch]$Capture)
+
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Blender.ps1"
+$blender = Get-BlenderAEExecutable -Executable $Executable
+$root = (Resolve-Path -LiteralPath (Split-Path -Path $PSScriptRoot -Parent)).Path
+$base = Join-Path $root '.work'
+$null = New-Item -ItemType Directory -Force -Path $base
+$work = (New-Item -ItemType Directory -Path (Join-Path $base ('verify-' + [guid]::NewGuid().ToString('N')))).FullName
+$env:BAE_TEST_DIR = $work
+$env:BLENDER_USER_RESOURCES = Join-Path $work 'profile'
+$env:BLENDER_USER_CONFIG = Join-Path $work 'profile\config'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+$env:TEMP = $work
+$env:TMP = $work
+$null = New-Item -ItemType Directory -Force -Path $env:BLENDER_USER_CONFIG
+Push-Location -LiteralPath $root
+
+function Invoke-BlenderAECheck {
+    param([string]$Name, [string]$Expected, [switch]$Interactive)
+    Write-Host "检查 $Name"
+    $stdout = Join-Path $work "$Name.log"
+    $stderr = Join-Path $work "$Name.err"
+    $options = @('--factory-startup','--disable-autoexec','--python-exit-code','1','-t','6')
+    if ($Interactive) {
+        $options += @('--no-window-focus','--window-geometry','65','55','1510','930','--enable-event-simulate')
+    } else {
+        $options += '-b'
+    }
+    $options += @('-P',"tests/${Name}_blender.py")
+    $proc = Start-Process -FilePath $blender -ArgumentList $options -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+    if (-not $proc.WaitForExit(180000)) {
+        # Only stop the isolated test process we just launched.
+        $proc.Kill()
+        $proc.WaitForExit()
+        throw "验证超时 $Name"
+    }
+    $proc.WaitForExit()
+    $log = [string](Get-Content -LiteralPath $stdout -Raw) + [string](Get-Content -LiteralPath $stderr -Raw)
+    if ($proc.ExitCode -ne 0 -or -not $log.Contains($Expected) -or $log.Contains('Traceback (most recent call last)')) {
+        Write-Host $log
+        throw "检查未通过 $Name"
+    }
+    Write-Host "通过 $Name"
+}
+
+try {
+    & "$PSScriptRoot\Build-BlenderAE.ps1" -Executable $blender
+    python -B -m unittest discover -s tests -p 'test_*.py' -v
+    if ($LASTEXITCODE -ne 0) { throw '时间换算未通过' }
+    foreach ($name in @('core','nesting','media','deform','blending','adjustment','physics')) {
+        $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
+        Invoke-BlenderAECheck -Name $name -Expected $expected
+    }
+    if (-not $SkipUI) {
+        Invoke-BlenderAECheck -Name 'workspace' -Expected 'WORKSPACE PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'demo' -Expected 'DEMO PASS' -Interactive
+        if ($Capture) {
+            $null = New-Item -ItemType Directory -Force -Path "$root\docs"
+            Copy-Item -LiteralPath "$work\demo.png" -Destination "$root\docs\工作区.png" -Force
+        }
+    }
+    Invoke-BlenderAECheck -Name 'install' -Expected 'ZIP INSTALL PASS'
+    Write-Host 'Blender AE 验证全部通过'
+} finally {
+    Pop-Location
+    $absolute = (Resolve-Path -LiteralPath $work).Path
+    if ((Split-Path -Path $absolute -Parent) -eq $base -and (Split-Path -Path $absolute -Leaf) -match '^verify-[a-f0-9]{32}$') {
+        Remove-Item -LiteralPath $absolute -Recurse -Force
+    }
+    if (-not (Get-ChildItem -LiteralPath $base -Force)) { Remove-Item -LiteralPath $base }
+}

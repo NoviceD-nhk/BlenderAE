@@ -5,299 +5,306 @@ A source is an editable scene. A parent occurrence owns native evaluated objects
 using a separate NLA strip time F-curve per action. Geometry is shared unless it
 needs animated data, a per-occurrence material or a movie offset.
 """
-import math
-import bpy
-from . import animation, engine, model, workspace, canvas
-from .timing import Span, rate, nearest
 
-TAG="bae_proxy"
+import math
+
+import bpy
+
+from . import animation, canvas, engine, model, workspace
+from .timing import Span, nearest, rate
+
+TAG = "bae_proxy"
 
 
 def sample(scene, row, t):
     """Parent frame -> local source frame, without prematurely rounding time."""
-    seconds = Span.read(row).source(t)/rate(scene)
+    seconds = Span.read(row).source(t) / rate(scene)
     if row.remap:
-        fc=animation.channels(row)['M'].fcurves()
-        seconds=fc[0].evaluate(t) if fc else row.obj.get('bae_seconds',0.0)
-    return row.source.frame_start+seconds*rate(row.source)
+        fc = animation.channels(row)["M"].fcurves()
+        seconds = fc[0].evaluate(t) if fc else row.obj.get("bae_seconds", 0.0)
+    return row.source.frame_start + seconds * rate(row.source)
 
 
-def local_time(path,t):
-    for parent,row in path:
-        t=sample(parent,row,t)
+def local_time(path, t):
+    for parent, row in path:
+        t = sample(parent, row, t)
     return t
 
 
-def native_time_curve(owner,path):
-    data=owner.animation_data
+def native_time_curve(owner, path):
+    data = owner.animation_data
     if not data or not data.action or not data.action_slot:
         return
-    act,slot=data.action,data.action_slot
-    data.action=None
-    data.use_nla=True
-    track=data.nla_tracks.new()
-    track.name='合成时间'
-    strip=track.strips.new('源动画',0,act)
-    strip.action_slot=slot
-    strip.frame_start=-1000000
-    strip.frame_end=1000000
-    strip.use_animated_time=True
-    write_time(strip,path)
+    act, slot = data.action, data.action_slot
+    data.action = None
+    data.use_nla = True
+    track = data.nla_tracks.new()
+    track.name = "合成时间"
+    strip = track.strips.new("源动画", 0, act)
+    strip.action_slot = slot
+    strip.frame_start = -1000000
+    strip.frame_end = 1000000
+    strip.use_animated_time = True
+    write_time(strip, path)
 
 
-def write_time(strip,path):
-    root_scene,root=path[0]
-    fc=next((f for f in strip.fcurves if f.data_path=='strip_time'),None)
+def write_time(strip, path):
+    root_scene, root = path[0]
+    fc = next((f for f in strip.fcurves if f.data_path == "strip_time"), None)
     if not fc:
-        strip.strip_time=0
-        strip.keyframe_insert(data_path='strip_time',frame=0)
-        fc=strip.fcurves.find("strip_time")
+        strip.strip_time = 0
+        strip.keyframe_insert(data_path="strip_time", frame=0)
+        fc = strip.fcurves.find("strip_time")
     if not fc:
-        raise RuntimeError('无法建立合成时间曲线')
+        raise RuntimeError("无法建立合成时间曲线")
     # Linear stretch only requires two points. A remap is sampled in the small
     # visible interval, never as rendered frames or a geometry cache.
-    if any(r.remap for _,r in path):
-        a=max(root.first,root_scene.frame_start)
-        b=min(root.end,root_scene.frame_end+1)
-        frames=range(a,max(a+2,b+1))
+    if any(r.remap for _, r in path):
+        a = max(root.first, root_scene.frame_start)
+        b = min(root.end, root_scene.frame_end + 1)
+        frames = range(a, max(a + 2, b + 1))
     else:
-        frames=(root.first,root.end)
-    points=fc.keyframe_points
+        frames = (root.first, root.end)
+    points = fc.keyframe_points
     points.clear()
     points.add(len(frames))
-    vals=[]
+    vals = []
     for frame in frames:
-        vals.extend((frame,local_time(path,frame)))
-    points.foreach_set('co',vals)
+        vals.extend((frame, local_time(path, frame)))
+    points.foreach_set("co", vals)
     for pt in points:
-        pt.interpolation='LINEAR'
-    fc.extrapolation='LINEAR'
+        pt.interpolation = "LINEAR"
+    fc.extrapolation = "LINEAR"
     fc.update()
 
 
-def driver_clock(driver,path):
+def driver_clock(driver, path):
     engine.clear_variables(driver)
-    expr='frame'
-    for i,(sc,r) in enumerate(path):
+    expr = "frame"
+    for i, (sc, r) in enumerate(path):
         if r.remap:
-            v=driver.variables.new()
-            v.name=f"t{i}"
-            v.type='SINGLE_PROP'
-            v.targets[0].id=r.obj
-            v.targets[0].data_path='["bae_seconds"]'
-            expr=f"({v.name}*{rate(r.source):.9g}+{r.source.frame_start})"
+            v = driver.variables.new()
+            v.name = f"t{i}"
+            v.type = "SINGLE_PROP"
+            v.targets[0].id = r.obj
+            v.targets[0].data_path = '["bae_seconds"]'
+            expr = f"({v.name}*{rate(r.source):.9g}+{r.source.frame_start})"
         else:
-            scale=rate(r.source)/rate(sc)*100/r.stretch
-            expr=f"(({expr}-{r.origin:.9g})*{scale:.10g}+{r.source.frame_start})"
+            scale = rate(r.source) / rate(sc) * 100 / r.stretch
+            expr = f"(({expr}-{r.origin:.9g})*{scale:.10g}+{r.source.frame_start})"
     return expr
 
 
-def permitted(scene,row):
-    return row.enabled and (row.solo or not any(r.solo and r.kind!='CAMERA' for r in scene.bae.layers))
+def permitted(scene, row):
+    return row.enabled and (row.solo or not any(r.solo and r.kind != "CAMERA" for r in scene.bae.layers))
 
 
-def visible_driver(obj,path,sc,child):
-    segments=path+[(sc,child)]
-    for attr in ('hide_render','hide_viewport'):
-        d=engine.driver_for(obj,attr) or obj.driver_add(attr)
-        driver=d.driver
+def visible_driver(obj, path, sc, child):
+    segments = path + [(sc, child)]
+    for attr in ("hide_render", "hide_viewport"):
+        d = engine.driver_for(obj, attr) or obj.driver_add(attr)
+        driver = d.driver
         engine.clear_variables(driver)
         # Flatten affine time maps so deep nesting keeps a small expression.
-        checks=[]
-        symbol='frame'
-        a,b=1.,0.
-        low,high=-1e12,1e12
-        for i,(parent,row) in enumerate(segments):
-            if not permitted(parent,row):
-                checks=['True']
+        checks = []
+        symbol = "frame"
+        a, b = 1.0, 0.0
+        low, high = -1e12, 1e12
+        for i, (parent, row) in enumerate(segments):
+            if not permitted(parent, row):
+                checks = ["True"]
                 break
-            low=max(low,(row.first-b)/a)
-            high=min(high,(row.end-b)/a)
-            if i==len(segments)-1 or row.remap:
+            low = max(low, (row.first - b) / a)
+            high = min(high, (row.end - b) / a)
+            if i == len(segments) - 1 or row.remap:
                 checks.append(f"({symbol}<{low:.10g} or {symbol}>={high:.10g})")
-                if i==len(segments)-1:
+                if i == len(segments) - 1:
                     break
-                v=driver.variables.new()
-                v.name=f'src{i}'
-                v.type='SINGLE_PROP'
-                v.targets[0].id=row.obj
-                v.targets[0].data_path='["bae_seconds"]'
-                symbol=v.name
-                a,b=rate(row.source),row.source.frame_start
-                low,high=-1e12,1e12
+                v = driver.variables.new()
+                v.name = f"src{i}"
+                v.type = "SINGLE_PROP"
+                v.targets[0].id = row.obj
+                v.targets[0].data_path = '["bae_seconds"]'
+                symbol = v.name
+                a, b = rate(row.source), row.source.frame_start
+                low, high = -1e12, 1e12
             else:
-                scale=rate(row.source)/rate(parent)*100/row.stretch
-                a,b=a*scale,(b-row.origin)*scale+row.source.frame_start
-        driver.expression=' or '.join(checks)
+                scale = rate(row.source) / rate(parent) * 100 / row.stretch
+                a, b = a * scale, (b - row.origin) * scale + row.source.frame_start
+        driver.expression = " or ".join(checks)
         obj.update_tag()
 
 
-def copy_materials(src,obj,path):
-    seen=set()
+def copy_materials(src, obj, path):
+    seen = set()
     for slot in obj.material_slots:
-        mat=slot.material
+        mat = slot.material
         if not mat or mat in seen:
             continue
         seen.add(mat)
-        if not (mat.animation_data or (mat.node_tree and mat.node_tree.animation_data)
-                or any(n.node_tree.animation_data for n in materials_effects(mat))
-                or src.kind=='MOVIE'):
+        if not (
+            mat.animation_data
+            or (mat.node_tree and mat.node_tree.animation_data)
+            or any(n.node_tree.animation_data for n in materials_effects(mat))
+            or src.kind == "MOVIE"
+        ):
             continue
-        m=mat.copy()
-        m['bae_instance']=True
-        slot.link='OBJECT'
-        slot.material=m
-        native_time_curve(m,path)
+        m = mat.copy()
+        m["bae_instance"] = True
+        slot.link = "OBJECT"
+        slot.material = m
+        native_time_curve(m, path)
         if m.node_tree:
-            native_time_curve(m.node_tree,path)
+            native_time_curve(m.node_tree, path)
             for n in materials_effects(m):
                 if n.node_tree.animation_data:
-                    n.node_tree=n.node_tree.copy()
-                    n.node_tree['bae_instance']=True
-                    native_time_curve(n.node_tree,path)
+                    n.node_tree = n.node_tree.copy()
+                    n.node_tree["bae_instance"] = True
+                    native_time_curve(n.node_tree, path)
 
 
 def materials_effects(mat):
     if mat.node_tree:
-        yield from (n for n in mat.node_tree.nodes if n.get('bae_fx') and n.node_tree)
+        yield from (n for n in mat.node_tree.nodes if n.get("bae_fx") and n.node_tree)
 
 
-def proxy_objects(scene,uid):
-    return [o for o in scene.objects if o.get(TAG)==uid]
+def proxy_objects(scene, uid):
+    return [o for o in scene.objects if o.get(TAG) == uid]
 
 
-def remove_proxies(scene,uid):
-    mats=set()
-    groups=set()
-    for obj in proxy_objects(scene,uid):
-        if len(obj.users_scene)!=1:
+def remove_proxies(scene, uid):
+    mats = set()
+    groups = set()
+    for obj in proxy_objects(scene, uid):
+        if len(obj.users_scene) != 1:
             continue
         for slot in obj.material_slots:
-            if slot.material and slot.material.get('bae_instance'):
+            if slot.material and slot.material.get("bae_instance"):
                 mats.add(slot.material)
-        strip=scene.sequence_editor and scene.sequence_editor.strips.get(obj.get("bae_strip",""))
+        strip = scene.sequence_editor and scene.sequence_editor.strips.get(obj.get("bae_strip", ""))
         if strip:
             scene.sequence_editor.strips.remove(strip)
-        data=obj.data if obj.data and obj.data.get("bae_instance") else None
-        bpy.data.objects.remove(obj,do_unlink=True)
-        if data and data.users==0:
+        data = obj.data if obj.data and obj.data.get("bae_instance") else None
+        bpy.data.objects.remove(obj, do_unlink=True)
+        if data and data.users == 0:
             bpy.data.batch_remove(ids=(data,))
     for m in mats:
-        if m.users==0:
-            groups.update(n.node_tree for n in materials_effects(m) if n.node_tree.get('bae_instance'))
+        if m.users == 0:
+            groups.update(n.node_tree for n in materials_effects(m) if n.node_tree.get("bae_instance"))
             bpy.data.materials.remove(m)
     for tree in groups:
-        if tree.users==0:
+        if tree.users == 0:
             bpy.data.node_groups.remove(tree)
 
 
-def update_media(scene,path,child,obj):
-    if child.kind=='MOVIE' and obj.active_material:
-        t=obj.active_material.node_tree
-        n=t.nodes.get("BA.Image") if t else None
+def update_media(scene, path, child, obj):
+    if child.kind == "MOVIE" and obj.active_material:
+        t = obj.active_material.node_tree
+        n = t.nodes.get("BA.Image") if t else None
         if n:
-            u=n.image_user
-            d=u.driver_add('frame_offset').driver
-            value=driver_clock(d,path)
-            scale=child.media_fps/rate(path[-1][1].source)*100/child.stretch
-            value=f"({value}-{child.origin:.9g})*{scale:.9g}"
+            u = n.image_user
+            d = u.driver_add("frame_offset").driver
+            value = driver_clock(d, path)
+            scale = child.media_fps / rate(path[-1][1].source) * 100 / child.stretch
+            value = f"({value}-{child.origin:.9g})*{scale:.9g}"
             if child.remap:
-                engine.bind(d,obj,'["bae_seconds"]','seconds')
-                value=f"seconds*{child.media_fps:.9g}"
-            d.expression=f"max(0,min({u.frame_duration-1},floor({value}+.00001)))-(floor(frame)%{u.frame_duration})"
+                engine.bind(d, obj, '["bae_seconds"]', "seconds")
+                value = f"seconds*{child.media_fps:.9g}"
+            d.expression = f"max(0,min({u.frame_duration - 1},floor({value}+.00001)))-(floor(frame)%{u.frame_duration})"
     if not child.sound:
         return
-    strip=scene.sequence_editor and scene.sequence_editor.strips.get(obj.get('bae_strip',''))
+    strip = scene.sequence_editor and scene.sequence_editor.strips.get(obj.get("bae_strip", ""))
     if not strip:
         return
-    if any(r.remap or not permitted(sc,r) for sc,r in path) or child.remap:
-        strip.mute=True
+    if any(r.remap or not permitted(sc, r) for sc, r in path) or child.remap:
+        strip.mute = True
         return
-    low,high=-1e8,1e8
-    scale,offset=1,0
-    for sc,row in path:
-        low,high=max(low,(row.first-offset)/scale),min(high,(row.end-offset)/scale)
-        k=rate(row.source)/rate(sc)*100/row.stretch
-        scale,offset=scale*k,(offset-row.origin)*k+row.source.frame_start
-    low=max(low,(child.first-offset)/scale)
-    high=min(high,(child.end-offset)/scale)
-    strip.mute=high<=low or not permitted(path[-1][1].source,child)
+    low, high = -1e8, 1e8
+    scale, offset = 1, 0
+    for sc, row in path:
+        low, high = max(low, (row.first - offset) / scale), min(high, (row.end - offset) / scale)
+        k = rate(row.source) / rate(sc) * 100 / row.stretch
+        scale, offset = scale * k, (offset - row.origin) * k + row.source.frame_start
+    low = max(low, (child.first - offset) / scale)
+    high = min(high, (child.end - offset) / scale)
+    strip.mute = high <= low or not permitted(path[-1][1].source, child)
     if strip.mute:
         return
-    origin=nearest((child.origin-offset)/scale)
+    origin = nearest((child.origin - offset) / scale)
     strip.retiming_keys.reset()
-    strip.content_start=origin
-    strip.left_handle=origin
-    strip.right_handle=origin+strip.content_duration
-    dur=nearest(child.media_length*child.stretch/100/scale)
-    if dur!=strip.content_duration and dur>1:
+    strip.content_start = origin
+    strip.left_handle = origin
+    strip.right_handle = origin + strip.content_duration
+    dur = nearest(child.media_length * child.stretch / 100 / scale)
+    if dur != strip.content_duration and dur > 1:
         strip.retiming_keys.add(timeline_frame=origin)
-        if len(strip.retiming_keys)>1:
-            strip.retiming_keys[-1].timeline_frame=origin+dur
-    strip.right_handle=nearest(high)
-    strip.left_handle=nearest(low)
-    if child.kind=='SOUND':
-        driver=strip.driver_add('volume').driver
-        engine.bind(driver,obj,'color[3]','gain')
-        driver.expression='gain'
+        if len(strip.retiming_keys) > 1:
+            strip.retiming_keys[-1].timeline_frame = origin + dur
+    strip.right_handle = nearest(high)
+    strip.left_handle = nearest(low)
+    if child.kind == "SOUND":
+        driver = strip.driver_add("volume").driver
+        engine.bind(driver, obj, "color[3]", "gain")
+        driver.expression = "gain"
 
 
 def spawn(scene, parent, path, collection):
-    src=path[-1][1].source
-    pairs={}
+    src = path[-1][1].source
+    pairs = {}
     for child in src.bae.layers:
-        if not child.obj or child.kind=='CAMERA':
+        if not child.obj or child.kind == "CAMERA":
             continue
-        obj=child.obj.copy()
-        obj.name='· '+child.title
+        obj = child.obj.copy()
+        obj.name = "· " + child.title
         collection.objects.link(obj)
-        obj[TAG]=path[0][1].name
-        obj["bae_route"]='/'.join([r.name for _,r in path[1:]]+[child.name])
-        obj.hide_select=True
+        obj[TAG] = path[0][1].name
+        obj["bae_route"] = "/".join([r.name for _, r in path[1:]] + [child.name])
+        obj.hide_select = True
         if obj.data and obj.data.animation_data:
-            obj.data=obj.data.copy()
-            obj.data['bae_instance']=True
-            native_time_curve(obj.data,path)
-        native_time_curve(obj,path)
-        copy_materials(child,obj,path)
-        visible_driver(obj,path,src,child)
+            obj.data = obj.data.copy()
+            obj.data["bae_instance"] = True
+            native_time_curve(obj.data, path)
+        native_time_curve(obj, path)
+        copy_materials(child, obj, path)
+        visible_driver(obj, path, src, child)
         if child.sound:
-            strip=engine.attach_audio(scene,obj,bpy.path.abspath(child.path),0)
-            obj['bae_strip']=strip.name
-        update_media(scene,path,child,obj)
-        pairs[child.obj]=obj
+            strip = engine.attach_audio(scene, obj, bpy.path.abspath(child.path), 0)
+            obj["bae_strip"] = strip.name
+        update_media(scene, path, child, obj)
+        pairs[child.obj] = obj
         if child.source:
-            spawn(scene,obj,path+[(src,child)],collection)
-    for orig,proxy in pairs.items():
-        proxy.parent=pairs.get(orig.parent,parent)
+            spawn(scene, obj, path + [(src, child)], collection)
+    for orig, proxy in pairs.items():
+        proxy.parent = pairs.get(orig.parent, parent)
         if orig.parent not in pairs:
             proxy.matrix_parent_inverse.identity()
         for constraint in proxy.constraints:
-            if getattr(constraint,"target",None) in pairs:
-                constraint.target=pairs[constraint.target]
+            if getattr(constraint, "target", None) in pairs:
+                constraint.target = pairs[constraint.target]
 
 
-def rebuild(scene,row):
-    if row.kind=='FLAT':
+def rebuild(scene, row):
+    if row.kind == "FLAT":
         from . import flat
+
         if flat.eligible(row.source.bae.layers):
-            flat.rebuild(scene,row)
+            flat.rebuild(scene, row)
             return
-        row.kind='COMP'
-        canvas.status['text']='内部已有立体或复杂图层，已启用共享三维空间'
-        engine.set_range(row,False)
-    remove_proxies(scene,row.name)
+        row.kind = "COMP"
+        canvas.status["text"] = "内部已有立体或复杂图层，已启用共享三维空间"
+        engine.set_range(row, False)
+    remove_proxies(scene, row.name)
     if row.source and row.obj:
-        spawn(scene,row.obj,[(scene,row)],engine.container(scene))
+        spawn(scene, row.obj, [(scene, row)], engine.container(scene))
 
 
 def owners(obj):
     yield obj
-    if obj.data and obj.data.get('bae_instance'):
+    if obj.data and obj.data.get("bae_instance"):
         yield obj.data
     for slot in obj.material_slots:
-        m=slot.material
-        if m and m.get('bae_instance'):
+        m = slot.material
+        if m and m.get("bae_instance"):
             yield m
             if m.node_tree:
                 yield m.node_tree
@@ -306,171 +313,186 @@ def owners(obj):
                         yield n.node_tree
 
 
-def retime(scene,row,*,timing=True):
+def retime(scene, row, *, timing=True):
     if not row.source or not row.obj:
         return
-    if row.kind=='FLAT':
+    if row.kind == "FLAT":
         if timing:
             from . import flat
-            flat.retime(scene,row)
+
+            flat.retime(scene, row)
         return
-    proxies=proxy_objects(scene,row.name)
+    proxies = proxy_objects(scene, row.name)
     if not proxies:
-        rebuild(scene,row)
+        rebuild(scene, row)
         return
     for obj in proxies:
-        path=[(scene,row)]
-        src=row.source
-        route=obj["bae_route"].split('/')
+        path = [(scene, row)]
+        src = row.source
+        route = obj["bae_route"].split("/")
         for name in route[:-1]:
-            source_row=src.bae.layers[name]
-            path.append((src,source_row))
-            src=source_row.source
-        child=src.bae.layers.get(route[-1])
+            source_row = src.bae.layers[name]
+            path.append((src, source_row))
+            src = source_row.source
+        child = src.bae.layers.get(route[-1])
         if not child:
-            rebuild(scene,row)
+            rebuild(scene, row)
             return
         if timing:
             for owner in owners(obj):
-                ad=owner.animation_data
+                ad = owner.animation_data
                 if ad and ad.nla_tracks:
-                    track=ad.nla_tracks.get('合成时间')
+                    track = ad.nla_tracks.get("合成时间")
                     if track and track.strips:
-                        write_time(track.strips[0],path)
-        visible_driver(obj,path,src,child)
-        update_media(scene,path,child,obj)
+                        write_time(track.strips[0], path)
+        visible_driver(obj, path, src, child)
+        update_media(scene, path, child, obj)
 
 
-def nest(scene,title):
-    selected=model.selection(scene)
+def nest(scene, title):
+    selected = model.selection(scene)
     if not selected or any(not r.obj or r.locked for r in selected):
-        raise ValueError('请先选择可编辑图层')
-    objects={r.obj for r in selected}
+        raise ValueError("请先选择可编辑图层")
+    objects = {r.obj for r in selected}
     from . import physics
+
     if any(physics.is_simulated(o) for o in objects):
-        raise ValueError('请先把物理模拟转换为普通关键帧，再预合成')
-    if any(r.kind=='ADJUST' for r in selected):
-        raise ValueError('全画面调整层需留在当前合成顶部')
-    ids={r.name for r in selected}
+        raise ValueError("请先把物理模拟转换为普通关键帧，再预合成")
+    if any(r.kind == "ADJUST" for r in selected):
+        raise ValueError("全画面调整层需留在当前合成顶部")
+    ids = {r.name for r in selected}
     if any(r.matte_id and ((r.name in ids) != (r.matte_id in ids)) for r in scene.bae.layers):
-        raise ValueError('请把遮罩源和使用它的图层一起预合成')
+        raise ValueError("请把遮罩源和使用它的图层一起预合成")
     if any(r.matte_id for r in selected):
-        raise ValueError('当前版本请先预合成，再设置轨道遮罩')
-    if any(r.kind=='CAMERA' for r in selected):
-        raise ValueError('共享三维空间时请将摄像机留在主合成')
-    if any(not r.managed or len(r.obj.users_scene)>1 for r in selected):
-        raise ValueError('原生场景物体请先复制为独立图层，再预合成')
+        raise ValueError("当前版本请先预合成，再设置轨道遮罩")
+    if any(r.kind == "CAMERA" for r in selected):
+        raise ValueError("共享三维空间时请将摄像机留在主合成")
+    if any(not r.managed or len(r.obj.users_scene) > 1 for r in selected):
+        raise ValueError("原生场景物体请先复制为独立图层，再预合成")
     if any(r.obj.parent and r.obj.parent not in objects for r in selected) or any(
-            r.obj and r.obj not in objects and r.obj.parent in objects for r in scene.bae.layers):
-        raise ValueError('请把存在父子关系的图层一起预合成')
+        r.obj and r.obj not in objects and r.obj.parent in objects for r in scene.bae.layers
+    ):
+        raise ValueError("请把存在父子关系的图层一起预合成")
     for r in selected:
         if r.obj.animation_data and r.obj.animation_data.nla_tracks:
-            raise ValueError('已有多轨动画的物体需要先整理为单个动作')
-    rows=scene.bae.layers
-    index=rows.find(selected[0].name)
-    first,end=min(r.first for r in selected),max(r.end for r in selected)
-    src=engine.new_scene(title,camera=False,width=scene.render.resolution_x,
-                         height=scene.render.resolution_y,fps=scene.render.fps,duration=max(2,end-first))
-    src.render.fps_base=scene.render.fps_base
-    src.bae.width=scene.bae.width
-    src.bae.is_source=True
-    src.world=scene.world
-    src.render.engine=scene.render.engine
-    src.view_settings.view_transform=scene.view_settings.view_transform
-    target=engine.container(src)
+            raise ValueError("已有多轨动画的物体需要先整理为单个动作")
+    rows = scene.bae.layers
+    index = rows.find(selected[0].name)
+    first, end = min(r.first for r in selected), max(r.end for r in selected)
+    src = engine.new_scene(
+        title,
+        camera=False,
+        width=scene.render.resolution_x,
+        height=scene.render.resolution_y,
+        fps=scene.render.fps,
+        duration=max(2, end - first),
+    )
+    src.render.fps_base = scene.render.fps_base
+    src.bae.width = scene.bae.width
+    src.bae.is_source = True
+    src.world = scene.world
+    src.render.engine = scene.render.engine
+    src.view_settings.view_transform = scene.view_settings.view_transform
+    target = engine.container(src)
     # Camera is an editing aid and never leaks out into a parent occurrence.
     if scene.camera:
-        camera=scene.camera.copy()
-        camera.name='内部观察摄像机'
+        camera = scene.camera.copy()
+        camera.name = "内部观察摄像机"
         camera.animation_data_clear()
-        camera.parent=None
-        camera.matrix_world=scene.camera.matrix_world
-        camera["bae_helper"]=True
-        camera.hide_select=True
+        camera.parent = None
+        camera.matrix_world = scene.camera.matrix_world
+        camera["bae_helper"] = True
+        camera.hide_select = True
         target.objects.link(camera)
-        src.camera=camera
-    ids=[r.name for r in selected]
+        src.camera = camera
+    ids = [r.name for r in selected]
     for uid in ids:
-        original=rows[uid]
+        original = rows[uid]
         if original.source:
-            remove_proxies(scene,uid)
-        inner=src.bae.layers.add()
+            remove_proxies(scene, uid)
+        inner = src.bae.layers.add()
         for key in original.bl_rna.properties.keys():
-            if key not in {'rna_type'}:
-                setattr(inner,key,getattr(original,key))
-        inner.name=uid
-        obj=inner.obj
+            if key not in {"rna_type"}:
+                setattr(inner, key, getattr(original, key))
+        inner.name = uid
+        obj = inner.obj
         target.objects.link(obj)
         for c in list(obj.users_collection):
-            if c!=target and c in list(scene.collection.children) and c.get("bae_objects"):
+            if c != target and c in list(scene.collection.children) and c.get("bae_objects"):
                 c.objects.unlink(obj)
-        inner.selected=False
+        inner.selected = False
         if inner.sound:
-            strip=engine.sound_strip(scene,original)
+            strip = engine.sound_strip(scene, original)
             if strip:
-                strip.driver_remove('volume')
+                strip.driver_remove("volume")
                 scene.sequence_editor.strips.remove(strip)
-            inner.sound=engine.attach_audio(src,obj,bpy.path.abspath(inner.path),nearest(inner.origin-first)).name
-        engine.change_span(src,inner,Span.read(inner).shift(-first))
+            inner.sound = engine.attach_audio(
+                src, obj, bpy.path.abspath(inner.path), nearest(inner.origin - first)
+            ).name
+        engine.change_span(src, inner, Span.read(inner).shift(-first))
         if not first:
-            engine.update_media(src,inner)
+            engine.update_media(src, inner)
         rows.remove(rows.find(uid))
-    src.bae.layers[0].selected=True
-    src.bae.focus=src.bae.layers[0].name
+    src.bae.layers[0].selected = True
+    src.bae.focus = src.bae.layers[0].name
     engine.refresh(src)
     from . import flat
-    use_plane=flat.eligible(src.bae.layers)
-    w=src.bae.width
-    h=w*engine.aspect(src)
-    obj=bpy.data.objects.new(title,engine.flat_mesh(title,w,h) if use_plane else None)
+
+    use_plane = flat.eligible(src.bae.layers)
+    w = src.bae.width
+    h = w * engine.aspect(src)
+    obj = bpy.data.objects.new(title, engine.flat_mesh(title, w, h) if use_plane else None)
     if use_plane:
         from . import materials
+
         materials.add_anchor(obj)
         materials.create(obj)
-        obj['bae_size']=(w,h)
-    obj.empty_display_size=.5
+        obj["bae_size"] = (w, h)
+    obj.empty_display_size = 0.5
     engine.container(scene).objects.link(obj)
-    row=engine.add_row(scene,obj,'FLAT' if use_plane else 'COMP',first=first,duration=end-first,index=index)
-    row.source=src
-    row.media_length=end-first
+    row = engine.add_row(
+        scene, obj, "FLAT" if use_plane else "COMP", first=first, duration=end - first, index=index
+    )
+    row.source = src
+    row.media_length = end - first
     if use_plane:
-        flat.rebuild(scene,row)
+        flat.rebuild(scene, row)
     engine.refresh(scene)
     return row
 
 
-def enter(ctx,row):
+def enter(ctx, row):
     if not row.source:
         return
-    s=ctx.scene
-    source=row.source
-    local=sample(s,row,s.frame_current_final)
-    source.bae.nav_parent=s.name
-    source.bae.nav_time=s.frame_current
-    source.bae.nav_layer=row.name
+    s = ctx.scene
+    source = row.source
+    local = sample(s, row, s.frame_current_final)
+    source.bae.nav_parent = s.name
+    source.bae.nav_time = s.frame_current
+    source.bae.nav_layer = row.name
     canvas.key_selection.clear()
-    ctx.window.scene=source
-    t=max(source.frame_start,min(source.frame_end,local))
-    source.frame_set(math.floor(t),subframe=t%1)
+    ctx.window.scene = source
+    t = max(source.frame_start, min(source.frame_end, local))
+    source.frame_set(math.floor(t), subframe=t % 1)
     workspace.refresh_camera(ctx)
 
 
 def back(ctx):
-    src=ctx.scene
-    p=src.bae
-    parent=bpy.data.scenes.get(p.nav_parent)
+    src = ctx.scene
+    p = src.bae
+    parent = bpy.data.scenes.get(p.nav_parent)
     if not parent or not parent.bae.layers.get(p.nav_layer):
-        parent=next((s for s in bpy.data.scenes if any(r.source==src for r in s.bae.layers)),None)
+        parent = next((s for s in bpy.data.scenes if any(r.source == src for r in s.bae.layers)), None)
     if not parent:
         raise ValueError("当前预合成没有上级合成")
     for s in bpy.data.scenes:
         if not s.bae.version:
             continue
         for row in s.bae.layers:
-            if row.source==src:
-                row.media_length=(src.frame_end+1-src.frame_start)*rate(s)/rate(src)
-                rebuild(s,row)
+            if row.source == src:
+                row.media_length = (src.frame_end + 1 - src.frame_start) * rate(s) / rate(src)
+                rebuild(s, row)
     canvas.key_selection.clear()
-    ctx.window.scene=parent
+    ctx.window.scene = parent
     parent.frame_set(p.nav_time)
     workspace.refresh_camera(ctx)

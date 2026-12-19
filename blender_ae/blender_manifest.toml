@@ -2,7 +2,7 @@ schema_version = "1.0.0"
 id = "blender_ae"
 version = "0.1.0"
 name = "Blender AE"
-tagline = "Animate media and objects together in a layer timeline"
+tagline = "在中文图层时间轴中一起编辑图像、视频、声音和三维物体"
 maintainer = "Blender AE Project"
 type = "add-on"
 tags = ["Animation", "User Interface", "Import-Export"]
@@ -10,6 +10,6 @@ blender_version_min = "5.3.0"
 blender_version_max = "5.4.0"
 license = ["SPDX:GPL-3.0-or-later"]
 [permissions]
-files = "Read user-selected media and project files"
+files = "读取用户选择的素材和工程文件"
 [build]
 paths_exclude_pattern = ["__pycache__/", "*.pyc", ".*", "*.zip"]

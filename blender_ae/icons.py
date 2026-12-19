@@ -213,6 +213,12 @@ def init():
         cells[name] = ((i % 16) / 16, (i // 16) * 27 / 540, ((i % 16) + 1) / 16, ((i // 16) + 1) * 27 / 540)
     rgba = np.ones((540, 432, 4), dtype=np.float32)
     rgba[:270, :, 3] = masks.astype(np.float32) / 255.0
+    names, data = Path(__file__).with_name("vectors.dat").read_bytes().split(b"\n", 1)
+    tiles = np.frombuffer(zlib.decompress(data), dtype=np.uint8).reshape((-1, 20, 20, 4))
+    for i, code in enumerate(names.decode("ascii").split()):
+        x, y = 4 + (i % 16) * 27, 413 + (i // 16) * 27
+        rgba[y : y + 20, x : x + 20, :] = tiles[i].astype(np.float32) / 255
+        cells[code] = ((x + 0.5) / 432, (y + 0.5) / 540, (x + 19.5) / 432, (y + 19.5) / 540)
     for i, (name, image) in enumerate(thumbnails(np)):
         x = (i % 6) * 68 + 4
         y = (i // 6) * 44 + 274

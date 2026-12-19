@@ -146,6 +146,11 @@ class Source(Shader):
                 coords[node] = uv
         info = self.make("ObjectInfo")
         color, alpha = info.outputs["Color"], 1.0
+        art = self.mat.nodes.get("BA.ArtColor")
+        if art:
+            attr = self.make("Attribute")
+            attr.attribute_name = art.attribute_name
+            color = self.mix(attr.outputs["Alpha"], color, attr.outputs["Color"])
         pic = self.mat.nodes.get("BA.Image")
         flat = self.mat.nodes.get("BA.Flat")
         if flat:

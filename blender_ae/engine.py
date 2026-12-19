@@ -538,6 +538,10 @@ def copy_object(src):
             m.node_group = m.node_group.copy()
             animation.isolate(m.node_group)
     if clone.active_material and clone.active_material.get("bae"):
+        if clone.active_material.node_tree.nodes.get("BA.ArtSource"):
+            from . import vector_art
+
+            vector_art.sync_material(clone)
         if clone.type == "FONT":
             from . import text_motion
 

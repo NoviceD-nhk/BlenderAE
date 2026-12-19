@@ -142,6 +142,27 @@ def run():
     yield from gesture(hit(("fxop", "au:" + au["id"], "delete"), "LEFT"))
     assert not r.sound and not paint.errors, paint.errors
     print("OK audio controls", flush=True)
+    for key in [r.name for r in p.layers if r.kind != "CAMERA"]:
+        engine.delete(s, p.layers[key])
+    bg = engine.create(s, "SOLID", "背景", color=(0.014, 0.032, 0.055, 1))
+    model.select(s, None, sync=False)
+    p.query = "形状"
+    p.library_scroll = 0
+    p.scroll = 0
+    workspace.redraw()
+    yield 0.5
+    assert hit(("effect", "P09.02"), "RIGHT")
+    assert commands._run(C, ("add", "P09.02")) == commands.OK
+    r = model.active(s)
+    assert r.kind == "SHAPE"
+    r.obj.scale = (2.31, 2.31, 1)
+    r.obj.location.z = 0.02
+    s.frame_set(30)
+    workspace.redraw()
+    yield 1.2
+    assert not paint.errors, paint.errors
+    bpy.ops.screen.screenshot(filepath=str(WORK / "clock.png"))
+    print("OK shape previews", flush=True)
     print("STARTUP PASS", flush=True)
 
 

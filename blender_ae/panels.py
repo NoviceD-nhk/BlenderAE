@@ -261,6 +261,8 @@ def draw_right(c, ctx):
                 kind = catalog.FX.get(key, key)
                 if area:
                     c.icon(26, cy, icons.node(key), tint, 13.5)
+                elif key in catalog.VECTORS:
+                    c.icon(30, cy, key, "ffffff", 15)
                 elif kind in SAMPLES:
                     c.sample(30, cy, kind)
                 elif symbol == "SHADERFX":
@@ -454,6 +456,8 @@ def inspector(c, ctx, r):
         kind = "图层效果" if effect else ("物理模拟" if m.type == "CLOTH" else "修改器")
         if effect == "TEXT_MOTION":
             kind = "文字动画"
+        if effect == "VECTOR_ART":
+            kind = "形状内容"
         items.append(
             (
                 kind,

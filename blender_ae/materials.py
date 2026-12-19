@@ -227,6 +227,8 @@ def rewire(obj, stack):
     if not src or not dest:
         raise ValueError("材质主链已更改，保留原有接线")
     color = src.outputs[0] if src.name == "BA.Flat" else src.outputs["Color"]
+    if t.nodes.get("BA.ArtSource"):
+        color = t.nodes["BA.ArtSource"].outputs[0]
     alpha = None
     if t.get("bae_alpha_chain") or any(n.node_tree.get("bae_alpha") for n in stack):
         # Use the mask as a source for neighbourhood samples. Matte and
@@ -532,6 +534,13 @@ def mod_controls(m):
                     if m.node_group.get("bae_layerfx") and kind == "VECTOR":
                         ch.indices = (0, 1)
                         ch.unit = "m"
+                    if m.node_group.get("bae_layerfx") == "VECTOR_ART":
+                        if s.name in {"进度", "大小"} or s.name.startswith("数据 "):
+                            ch.unit, ch.step = "%", 0.5
+                        elif s.name == "旋转":
+                            ch.unit, ch.step = "°", 0.5
+                        elif s.name == "时间（秒）":
+                            ch.unit, ch.step = "s", 1
                     if m.node_group.get("bae_layerfx") == "TEXT_MOTION":
                         if s.name == "进度" or "缩放" in s.name:
                             ch.unit, ch.step = "%", 0.5
@@ -634,9 +643,14 @@ def change(obj, uid, action):
             group = n.node_group if n.type == "NODES" else None
             shadow = layerfx.kind_of(n) in layerfx.SHADOWS
             text = layerfx.kind_of(n) == "TEXT_MOTION"
+            art = layerfx.kind_of(n) == "VECTOR_ART"
             obj.modifiers.remove(n)
             if shadow:
                 layerfx.shadow_material(obj)
+            elif art:
+                from . import vector_art
+
+                vector_art.sync_material(obj)
             elif text:
                 from . import text_motion
 

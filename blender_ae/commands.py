@@ -445,6 +445,13 @@ def _run(ctx, cmd):
         model.select(s, None)
         canvas.key_selection.clear()
     elif op in {"add", "custom", "fxop", "nodes", "material", "remap"}:
+        if op == "add" and args[0] in catalog.VECTORS:
+            catalog.apply(s, r, args[0])
+            p.tab = "FX"
+            p.inspector_scroll = 0
+            canvas.key_selection.clear()
+            finish(ctx)
+            return OK
         if not r or not r.obj or r.locked:
             raise ValueError("请先选择一个未锁定的图层")
         if op == "remap":

@@ -14,6 +14,7 @@ def rectangular(obj):
         and "bae_size" in obj
         and len(obj.data.vertices) == 4
         and bool(obj.data.uv_layers.active)
+        and not any(layerfx.kind_of(m) == "VECTOR_ART" for m in obj.modifiers)
     )
 
 

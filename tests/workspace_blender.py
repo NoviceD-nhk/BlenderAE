@@ -23,6 +23,20 @@ ctx.preferences.view.use_translate_interface = True
 ctx.preferences.view.use_translate_tooltips = True
 ctx.preferences.view.use_translate_reports = True
 ctx.preferences.view.use_translate_new_dataname = True
+for ws in bpy.data.workspaces:
+    ws.name = {
+        "Layout": "布局",
+        "Modeling": "建模",
+        "Sculpting": "雕刻",
+        "UV Editing": "UV 编辑",
+        "Texture Paint": "纹理绘制",
+        "Shading": "着色",
+        "Animation": "动画",
+        "Rendering": "渲染",
+        "Compositing": "合成",
+        "Geometry Nodes": "几何节点",
+        "Scripting": "脚本",
+    }.get(ws.name, ws.name)
 s = engine.new_scene()
 ctx.window.scene = s
 engine.create(s, "SOLID", "底色", color=(0.035, 0.045, 0.10, 1)).obj.location.z = -2

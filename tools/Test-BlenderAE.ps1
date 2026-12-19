@@ -59,6 +59,8 @@ try {
         if ($Capture) {
             $null = New-Item -ItemType Directory -Force -Path "$root\docs"
             Copy-Item -LiteralPath "$work\demo.png" -Destination "$root\docs\工作区.png" -Force
+            Copy-Item -LiteralPath "$work\nodes.png" -Destination "$root\docs\节点编辑.png" -Force
+            Copy-Item -LiteralPath "$work\edited.png" -Destination "$root\docs\效果控件.png" -Force
         }
     }
     Invoke-BlenderAECheck -Name 'install' -Expected 'ZIP INSTALL PASS'

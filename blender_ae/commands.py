@@ -139,11 +139,14 @@ def _run(ctx, cmd):
     elif op == "clear":
         p.query = ""
         p.library_scroll = 0
-    elif op == "fold":
+    elif op in {"fold", "stack_fold"}:
         parts = set(p.folded.split("|"))
         parts.symmetric_difference_update(args)
         p.folded = "|".join(sorted(parts))
-        p.library_scroll = 0
+        if op == "fold":
+            p.library_scroll = 0
+        else:
+            p.inspector_scroll = 0
     elif op == "camera_view":
         workspace.refresh_camera(ctx)
     elif op in {"tool", "pin", "pen"}:
@@ -162,6 +165,13 @@ def _run(ctx, cmd):
         row.expanded = "" if row.expanded else "APRSTIV" + ("M" if row.remap else "")
     elif op == "step":
         s.frame_set(t + args[0])
+    elif op in {"first", "last"}:
+        start, end = (
+            (s.frame_preview_start, s.frame_preview_end)
+            if s.use_preview_range
+            else (s.frame_start, s.frame_end)
+        )
+        s.frame_set(start if op == "first" else end)
     elif op == "play":
         bpy.ops.screen.animation_play()
     elif op == "zoom":

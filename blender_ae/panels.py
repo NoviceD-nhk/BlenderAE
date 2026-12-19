@@ -1,61 +1,73 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Project, effects palette and layer inspector panels."""
+"""Blender-style project tree, effects library and stack controls."""
 
 import bpy
 
 from . import canvas as ui
-from . import materials, model, workspace
-from .canvas import BLUE, BORDER, DIM, FIELD, GOLD, LINE, PANEL, PICK, TEXT, TOP
+from . import icons, materials, model, workspace
+from .canvas import (
+    ACCENT,
+    BLUE,
+    BORDER,
+    CARD,
+    DIM,
+    FIELD,
+    GOLD,
+    LINE,
+    PANEL,
+    PICK,
+    QUIET,
+    TEXT,
+    TOP,
+)
 from .timeline import color_field, num, value_field
 from .timing import clock, rate
 
-
-def icon(c, x, y, key):
-    c.rect(x, y, 26, 18, "17191e")
-    if key in ("noise", "grain", "cloud", "grid"):
-        import math
-
-        k = {"noise": 2.35, "grain": 7.85, "cloud": 0.4, "grid": 1}[key]
-        for i in range(10):
-            for j in range(6):
-                h = math.sin((i + 0.5) * k + math.cos((j + 1) * k + i * k * 0.54)) * math.cos(j * k * 1.5)
-                l = (200 if (i + j) % 2 else 55) if key == "grid" else int(132 + 105 * h)
-                c.rect(x + i * 2.6, y + j * 3, 2.6, 3, f"{l:02x}" * 3)
-    elif key in ("hue", "sun", "mono", "invert", "curve"):
-        for i in range(8):
-            p = 7 - i if key == "invert" else (i * i / 7 if key == "curve" else i)
-            color = f"{int(28 + 30 * p):02x}" * 3
-            if key == "hue":
-                color = ("e3696d", "eca55e", "e2d671", "7ac47c", "50c5c2", "4e94ce", "876be0", "ce71ba")[i]
-            c.rect(x + i * 3.25, y, 3.25, 18, color)
-        if key == "sun":
-            c.dot(x + 13, y + 9, 5, "f6f1bf")
-    elif key == "plus":
-        c.rect(x + 7, y + 8, 12, 2, BLUE)
-        c.rect(x + 12, y + 3, 2, 12, BLUE)
-    elif key == "nodes":
-        for i, j in [(4, 4), (10, 9), (17, 3)]:
-            c.stroke(x + i, y + j, 5, 6, "90cf9b")
-        c.line(x + 9, y + 7, x + 10, y + 11, DIM)
-        c.line(x + 15, y + 11, x + 17, y + 7, DIM)
-    elif key == "ball":
-        c.dot(x + 13, y + 9, 7, "5680a6")
-        c.dot(x + 12, y + 8, 5, "8bb6dc")
-        c.dot(x + 10, y + 7, 2, "c3e3ef")
-    elif key == "array":
-        for i in range(3):
-            c.rect(x + 3 + i * 7, y + 5, 5, 8, "98bde8")
-    else:
-        c.polygon(((x + 5, y + 5), (x + 12, y + 2), (x + 21, y + 5), (x + 14, y + 8)), "c2e0ff")
-        c.polygon(((x + 5, y + 5), (x + 14, y + 8), (x + 14, y + 16), (x + 5, y + 13)), "87acce")
-        c.polygon(((x + 14, y + 8), (x + 21, y + 5), (x + 21, y + 13), (x + 14, y + 16)), "567199")
+SAMPLES = {
+    "NOISE",
+    "CLOUD",
+    "FINE",
+    "CHECK",
+    "BRIGHT",
+    "HUE",
+    "GAMMA",
+    "MONO",
+    "INVERT",
+    "GLOW",
+    "BLUR",
+    "BLOOM",
+    "EXPOSURE",
+}
+CATEGORY_COLORS = {
+    "输入": "df8296",
+    "输出": "df8296",
+    "颜色": "dbcb79",
+    "颜色校正": "dbcb79",
+    "着色器": "8fc779",
+    "几何": "70ceb1",
+    "网格": "70ceb1",
+    "纹理": "e7a568",
+    "矢量": "9aacf6",
+    "转换器": "83b7df",
+    "组": "adce76",
+    "生成": "e7a568",
+    "修改器": "83a9f5",
+    "物理模拟": "d19cea",
+    "自制": "91cc7e",
+}
+LARGE = 26
 
 
-def header(c, title):
-    c.rect(0, 0, c.width, 31, TOP)
-    c.label(12, 15, title, TEXT, 12, c.width - 24)
-    c.rect(12, 28, 77, 2, BLUE)
-    c.rect(0, 30, c.width, 1, BORDER)
+def header(c):
+    c.rect(0, 0, c.width, LARGE, TOP)
+    c.rect(0, LARGE - 0.66, c.width, 0.66, BORDER)
+
+
+def row_bg(c, y, h, cmd, selected=False, side=4):
+    hot = c.hover == cmd
+    if selected or hot:
+        c.rounded(side, y, c.width - 2 * side, h, PICK if selected else "4a4a4a", 3)
+    c.hit(side, y, c.width - 2 * side, h, *cmd)
 
 
 def draw_right(c, ctx):
@@ -63,217 +75,352 @@ def draw_right(c, ctx):
     w, h = c.width, c.height
     c.rect(0, 0, w, h, PANEL)
     area = workspace.node_area(ctx)
+    item = model.active(ctx.scene)
     if area:
         from .nodes import library
 
         entries = library(area.spaces.active)
-        title = "添加节点"
-    elif model.active(ctx.scene) and model.active(ctx.scene).kind == "ADJUST":
+        title = {"GeometryNodeTree": "几何节点", "CompositorNodeTree": "合成节点"}.get(
+            area.spaces.active.tree_type, "着色器节点"
+        )
+        glyph = "NODETREE"
+    elif item and item.kind == "ADJUST":
         from .adjustment import PRESETS
 
         entries = PRESETS
         title = "调整层效果"
+        glyph = "SEQ_STRIP_MODIFIER"
     else:
         entries = materials.LIBRARY
         title = "效果和预设"
-    header(c, title)
-    c.rect(9, 40, w - 18, 23, FIELD)
-    c.dot(21, 50, 4.8, DIM)
-    c.dot(21, 50, 3.6, FIELD)
-    c.line(24, 53, 28, 57, DIM, 1.5)
+        glyph = "SHADERFX"
+    header(c)
+    c.icon(14, 12.5, glyph, ui.DATA if area else ui.MODIFIER, 16)
+    c.label(28, 12.5, title, TEXT, 10.8, w - 73)
+    if area:
+        c.iconbtn(w - 25, 3, 20, 19, "BACK", "leave_nodes", bg=FIELD)
+    else:
+        c.iconbtn(w - 27, 3, 21, 19, "ADD", "custom", bg=FIELD)
+    c.rounded(7, 31, w - 14, 20, BORDER if c.hover != ("search",) else LINE, 4.5)
+    c.rounded(7.7, 31.7, w - 15.4, 18.6, FIELD, 4)
+    c.icon(18, 41, "VIEWZOOM", DIM, 14)
     c.label(
-        34, 51, p.query or ("搜索节点" if area else "搜索效果或预设"), TEXT if p.query else DIM, 11, w - 69
+        30,
+        41,
+        p.query or ("搜索节点" if area else "搜索效果或预设"),
+        TEXT if p.query else QUIET,
+        10.6,
+        w - 58,
     )
-    c.hit(9, 40, w - 18, 23, "search")
+    c.hit(7, 31, w - 14, 20, "search")
     if p.query:
-        c.btn(w - 29, 40, 20, 22, "×", "clear", bg=None)
-    c.top = 70
-    c.bottom = h - 26
-    y = c.top - p.library_scroll
+        c.iconbtn(w - 28, 31, 19, 20, "X", "clear", size=13)
     groups = {}
+    query = p.query.casefold()
     for key, (cat, name, symbol) in entries.items():
-        if p.query.casefold() not in (cat + name + key).casefold():
+        if query not in (cat + name + key).casefold():
             continue
         groups.setdefault(cat, []).append((key, name, symbol))
+    c.top, c.bottom = 56, h - 20
+    folded = set(p.folded.split("|")) if not query else set()
+    line = 19.5 if area else 21
+    total = sum(24 + (0 if cat in folded else line * len(items) + 4) for cat, items in groups.items())
+    maximum = max(0, total - (c.bottom - c.top))
+    scroll = min(p.library_scroll, maximum)
+    y = c.top - scroll
+    end = w - (9 if maximum else 5)
     for cat, items in groups.items():
-        collapsed = cat in p.folded.split("|") and not p.query
-        if c.top - 11 < y < c.bottom - 9:
-            c.rect(0, y, w, 23, "353639")
-            c.arrow(15, y + 11, not collapsed)
-            c.label(28, y + 11, cat, TEXT, 11, w - 70)
-            c.label(w - 16, y + 11, str(len(items)), DIM, 10, align="RIGHT")
-            c.hit(0, y, w, 23, "fold", cat)
-        y += 23
-        if collapsed:
-            continue
-        for key, name, symbol in items:
-            if c.top - 4 <= y < c.bottom - 12:
-                if ui.drag.get("item") == key:
-                    c.rect(0, y, w, 28, PICK)
-                icon(c, 25, y + 5, symbol)
-                c.label(61, y + 14, name, TEXT, 11.2, w - 73)
-                c.hit(6, y, w - 12, 28, "node" if area else "effect", key)
-            y += 28
+        closed = cat in folded
+        tint = CATEGORY_COLORS.get(cat, ui.MODIFIER if area else DIM)
+        if y + 20 >= c.top and y < c.bottom:
+            c.rounded(4, y, end - 4, 20, LINE if c.hover == ("fold", cat) else CARD, 3.7)
+            c.arrow(14, y + 10, not closed, TEXT)
+            c.label(26, y + 10, cat, TEXT, 10.5, end - 60)
+            c.label(end - 8, y + 10, str(len(items)), DIM, 9.7, align="RIGHT")
+            c.hit(4, y, end - 4, 20, "fold", cat)
+        y += 20
+        if not closed:
+            block = line * len(items)
+            c.rounded(5, y, end - 6, block + 3, "262626", 3)
+            y += 1.5
+            for key, name, symbol in items:
+                cy = y + line * 0.5
+                cmd = ("node" if area else "effect", key)
+                if cy >= c.top + 6 and cy <= c.bottom - 6:
+                    if ui.drag.get("item") == key or c.hover == cmd:
+                        c.rounded(
+                            6, y, end - 8, line, ACCENT if ui.drag.get("item") == key else "454545", 2.5
+                        )
+                    if area:
+                        c.icon(23, cy, icons.node(key), tint, 15)
+                    elif key in SAMPLES:
+                        c.sample(24, cy, key)
+                    else:
+                        c.icon(
+                            24,
+                            cy,
+                            icons.EFFECT.get(key, symbol if symbol.isupper() else "SHADERFX"),
+                            tint,
+                            15.5,
+                        )
+                    start = 39 if area else 43
+                    c.label(start, cy, name, TEXT, 10.4, end - start - 6)
+                    c.hit(5, y, end - 5, line, *cmd)
+                y += line
+            y += 2.5
+        y += 4
     if not groups:
-        c.label(17, 90, "没有匹配的内容", DIM, 11.5)
+        c.label(w / 2, 80, "没有匹配的内容", DIM, 10.6, w - 24, "CENTER")
     c.top, c.bottom = 0, h
-    c.scrollbar(w - 7, 70, h - 96, p.library_scroll, y + p.library_scroll - h + 32)
-    c.rect(0, h - 26, w, 26, TOP)
-    c.rect(0, h - 26, w, 1, BORDER)
-    info = "单击添加，或拖到节点编辑器" if area else "双击添加，或拖到目标图层"
-    c.label(10, h - 13, info, DIM, 10.4, w - 16)
+    c.scrollbar(w - 6, 56, h - 76, scroll, maximum)
+    c.rect(0, h - 19, w, 19, TOP)
+    c.rect(0, h - 19, w, 0.67, BORDER)
+    c.icon(13, h - 9.6, "GRIP_V", DIM, 13)
+    c.label(25, h - 9.5, "单击或拖入节点编辑器" if area else "双击添加，或拖到图层", DIM, 9.6, w - 29)
 
 
 def project(c, ctx):
     s = ctx.scene
     p = s.bae
     w, h = c.width, c.height
-    c.btn(10, 42, (w - 26) / 2, 24, "导入素材", "load", bg="385577")
-    c.btn(16 + (w - 26) / 2, 42, (w - 26) / 2, 24, "新建合成", "new_comp", bg=LINE)
-    c.rect(10, 77, w - 20, 55, "212225")
-    c.rect(19, 89, 41, 26, "434864")
-    c.stroke(19, 89, 41, 26, "9dabe2")
-    c.stroke(26, 93, 27, 17, "9dabe2")
-    c.label(70, 93, s.name, TEXT, 11.4, w - 88)
+    width = (w - 17) / 2
+    c.btn(6, 31, width, 20, "导入素材", "load", icon="IMPORT", bg=LINE)
+    c.btn(11 + width, 31, width, 20, "新建合成", "new_comp", icon="ADD", bg=LINE)
+    c.rounded(5, 57, w - 10, 39, "212121", 3)
+    c.icon(22, 76, "RENDER_RESULT", ui.DATA, 22)
+    c.label(42, 68, s.name, TEXT, 10.8, w - 49)
     c.label(
-        70,
-        111,
-        f"{s.render.resolution_x} × {s.render.resolution_y}  ·  {num(rate(s))} 帧/秒",
+        42,
+        84,
+        f"{s.render.resolution_x} × {s.render.resolution_y}   {num(rate(s))} 帧/秒",
         DIM,
-        10,
-        w - 78,
+        9.3,
+        w - 47,
     )
-    c.hit(10, 77, w - 20, 55, "settings")
-    c.rect(0, 143, w, 23, "36373b")
-    c.label(12, 154, "合成与素材", DIM, 10.6)
-    c.label(w - 15, 154, "类型", DIM, 10.6, align="RIGHT")
-    c.top, c.bottom = 166, h - 28
-    y = c.top - p.inspector_scroll
-    for target in bpy.data.scenes:
-        if not target.bae.version or target.bae.is_source:
-            continue
-        if y >= c.top - 4 and y < h - 34:
-            if target == s:
-                c.rect(0, y, w, 24, PICK)
-            c.stroke(12, y + 7, 13, 10, "a7b2ff")
-            c.label(32, y + 12, target.name, TEXT, 11, w - 104)
-            c.label(w - 14, y + 12, "主合成", DIM, 10, align="RIGHT")
-            c.hit(0, y, w, 24, "project", target.name)
-        y += 24
-    for r in p.layers:
-        if r.kind not in {"IMAGE", "MOVIE", "SOUND", "PSD", "COMP", "FLAT"}:
-            continue
-        if y >= c.top - 4 and y < h - 34:
-            if r.selected:
-                c.rect(0, y, w, 24, PICK)
-            label, color = model.LABELS[r.kind]
-            c.rect(17, y + 7, 10, 10, color)
-            c.label(34, y + 12, r.title, TEXT, 11, w - 100)
-            c.label(w - 14, y + 12, label, DIM, 10, align="RIGHT")
-            c.hit(0, y, w, 24, "asset", r.name)
-        y += 24
+    c.hit(6, 57, w - 12, 39, "settings")
+    c.top, c.bottom = 101, h - 21
+    comps = [sc for sc in bpy.data.scenes if sc.bae.version and not sc.bae.is_source]
+    rows = [("主合成", comps), ("当前合成", list(p.layers))]
+    total = sum(22 + len(r) * 18 for _, r in rows)
+    maximum = max(0, total - (c.bottom - c.top))
+    scroll = min(p.inspector_scroll, maximum)
+    y = c.top - scroll
+    c.rect(0, c.top, w, c.bottom - c.top, TOP)
+    for group, items in rows:
+        c.rect(0, y, w, 20, CARD)
+        c.label(10, y + 10, group, TEXT, 10.3, w - 50)
+        c.label(w - 16, y + 10, str(len(items)), DIM, 9.5, align="RIGHT")
+        y += 21
+        for i, r in enumerate(items):
+            if c.top - 5 < y < c.bottom - 9:
+                if group == "主合成":
+                    name, icon, color, selected, cmd = (
+                        r.name,
+                        "SCENE_DATA",
+                        ui.DATA,
+                        r == s,
+                        ("project", r.name),
+                    )
+                else:
+                    name, icon, color, selected, cmd = (
+                        r.title,
+                        icons.layer(r),
+                        model.LABELS.get(r.kind, model.LABELS["OBJECT"])[1],
+                        r.selected,
+                        ("asset", r.name),
+                    )
+                if i % 2:
+                    c.rect(0, y, w, 18, "ffffff04")
+                row_bg(c, y, 18, cmd, selected, side=2)
+                c.icon(16, y + 9, icon, TEXT if selected else color, 14)
+                c.label(30, y + 8.7, name, TEXT if selected else "d4d4d4", 10.3, w - 58)
+                if group == "主合成":
+                    c.iconbtn(w - 30, y, 19, 18, "SETTINGS", "settings", size=12)
+                else:
+                    c.iconbtn(
+                        w - 30,
+                        y,
+                        19,
+                        18,
+                        "HIDE_OFF" if r.enabled else "HIDE_ON",
+                        "flag",
+                        r.name,
+                        "enabled",
+                        col=DIM,
+                        size=13,
+                    )
+            y += 18
+        y += 1
     c.top, c.bottom = 0, h
-    c.scrollbar(w - 7, 166, h - 194, p.inspector_scroll, y + p.inspector_scroll - h + 28)
-    c.rect(0, h - 28, w, 28, TOP)
-    c.btn(7, h - 24, 83, 20, "合成设置", "settings", bg=None, col=DIM)
-    c.label(w - 12, h - 14, clock(s.frame_end - s.frame_start + 1, rate(s)), DIM, 10.3, align="RIGHT")
+    c.scrollbar(w - 6, 101, h - 122, scroll, maximum)
+    c.rect(0, h - 20, w, 20, TOP)
+    c.rect(0, h - 20, w, 0.7, BORDER)
+    c.btn(4, h - 19, 69, 18, "合成设置", "settings", bg=None, icon="SETTINGS", size=9.7)
+    c.label(w - 9, h - 10, clock(s.frame_end - s.frame_start + 1, rate(s)), DIM, 9.5, align="RIGHT")
 
 
 def inspector(c, ctx, r):
     p = ctx.scene.bae
     w, h = c.width, c.height
     if not r or not r.obj:
-        c.label(14, 59, "请在时间轴中选择图层", DIM, 11, w - 24)
+        c.icon(w / 2, 70, "OUTLINER", DIM, 24)
+        c.label(w / 2, 98, "请在时间轴选择图层", DIM, 10.6, w - 18, "CENTER")
         return
-    obj = r.obj
-    c.label(11, 47, r.title, TEXT, 12, w - 93)
-    c.btn(w - 77, 36, 67, 22, "图层设置", "layer_settings", r.name, col=BLUE, bg=LINE)
-    c.top, c.bottom = 65, h - 29
-    y = c.top - p.inspector_scroll
-    items = [(True, "m:" + m.name, m) for m in materials.modifiers(obj)]
-    items.extend((False, n["bae_fx"], n) for n in materials.effects(obj))
-    if obj.rigid_body:
-        from .physics import rig_controls
+    from .physics import rig_controls
 
-        c.rect(0, y, w, 26, "383a3f")
-        if y >= c.top - 4 and y < c.bottom - 14:
-            c.eye(14, y + 12, obj.rigid_body.enabled, "383a3f")
-            c.hit(4, y, 22, 25, "fxop", "rig", "toggle")
-            c.label(29, y + 12, "主动刚体" if obj.rigid_body.type == "ACTIVE" else "固定碰撞体", TEXT, 11)
-            c.btn(w - 36, y, 25, 23, "×", "fxop", "rig", "delete", bg=None)
-        y += 26
-        for tag, ch in rig_controls(obj):
-            if y >= c.top - 4 and y < c.bottom - 10:
-                c.stopwatch(17, y + 11, bool(ch.fcurves()), PANEL)
-                c.hit(6, y, 23, 22, "clock", r.name, tag)
-                c.label(33, y + 11, ch.label, DIM, 11, w - 110)
-                value_field(c, w - 77, y + 11, 64, r, tag, ch, 0, ch.values()[0], PANEL)
-            y += 22
-    if not items and not obj.rigid_body:
-        c.label(12, 91, "从右侧拖入效果或双击添加", DIM, 11, w - 24)
+    obj = r.obj
+    c.rounded(5, 31, w - 10, 20, FIELD, 3)
+    c.icon(16, 41, icons.layer(r), ui.OBJECT, 14)
+    c.label(29, 41, r.title, TEXT, 10.5, w - 59)
+    c.iconbtn(w - 27, 31, 21, 20, "SETTINGS", "layer_settings", r.name, size=14)
+    c.top, c.bottom = 55, h - 28
+    items = []
+    if obj.rigid_body:
+        rb = obj.rigid_body
+        items.append(
+            (
+                "物理模拟",
+                "rig",
+                "主动刚体" if rb.type == "ACTIVE" else "固定碰撞体",
+                rb.enabled,
+                "RIGID_BODY",
+                False,
+                False,
+                list(rig_controls(obj)),
+            )
+        )
+    for m in materials.modifiers(obj):
+        kind = "物理模拟" if m.type == "CLOTH" else "修改器"
+        items.append(
+            (
+                kind,
+                "m:" + m.name,
+                m.name,
+                m.show_viewport,
+                icons.EFFECT.get(m.type, "MODIFIER"),
+                m.type == "NODES",
+                False,
+                list(materials.mod_controls(m)),
+            )
+        )
+    for n in materials.effects(obj):
+        items.append(
+            (
+                "图层效果",
+                n["bae_fx"],
+                n.label or n.name,
+                not n.mute,
+                icons.EFFECT.get(n.get("kind"), "SHADERFX"),
+                True,
+                materials.edited(n),
+                list(materials.fx_controls(n)),
+            )
+        )
+    if not items:
+        c.label(w / 2, 82, "双击右侧效果或拖入图层", DIM, 10.4, w - 18, "CENTER")
     section = None
-    for mod, uid, fx in items:
-        title = ("物理模拟" if fx.type == "CLOTH" else "修改器") if mod else "图层效果"
+    y = c.top - p.inspector_scroll
+    for title, uid, name, enabled, symbol, nodes, edited, controls in items:
         if section != title:
             section = title
-            c.rect(0, y, w, 23, FIELD)
-            c.label(10, y + 11, title, DIM, 10.8)
-            y += 23
-            if mod and fx.type != "CLOTH":
-                c.label(10, y + 11, "按修改器顺序先处理模型", DIM, 10.1, w - 18)
-                y += 22
-        name = fx.name if mod else fx.label or fx.name
-        shown = fx.show_viewport if mod else not fx.mute
-        c.rect(0, y, w, 25, "383a3f")
-        if y >= c.top - 4 and y < c.bottom - 14:
-            c.eye(14, y + 12, shown, "383a3f")
-            c.hit(4, y, 22, 25, "fxop", uid, "toggle")
-            c.label(29, y + 12, name, TEXT if shown else DIM, 11, w - 117)
-            c.btn(w - 82, y + 1, 22, 23, "↑", "fxop", uid, "up", bg=None)
-            c.btn(w - 59, y + 1, 22, 23, "↓", "fxop", uid, "down", bg=None)
-            c.btn(w - 36, y + 1, 25, 23, "×", "fxop", uid, "delete", bg=None)
-        y += 25
-        if not mod or fx.type == "NODES":
-            c.btn(11, y + 3, 69, 19, "编辑节点", "nodes", uid, bg=LINE, col=BLUE, size=10)
-            if not mod and materials.edited(fx):
-                c.label(89, y + 12, "已编辑", GOLD, 10.6, w - 100)
-            y += 25
-        controls = materials.mod_controls(fx) if mod else materials.fx_controls(fx)
+            c.label(9, y + 9, title, DIM, 9.8, w - 18)
+            c.rect(58, y + 9, w - 70, 0.65, "494949")
+            y += 18
+            if section == "修改器":
+                c.label(9, y + 7, "先处理模型，顺序仅在本组生效", QUIET, 9.1, w - 15)
+                y += 16
+        closed = uid in p.folded.split("|")
+        c.rounded(5, y, w - 13, 20, CARD, 3)
+        c.arrow(14, y + 10, not closed)
+        c.icon(30, y + 10, symbol, ui.MODIFIER if title == "修改器" else ui.DATA, 14)
+        c.label(42, y + 10, name, TEXT if enabled else QUIET, 10.3, w - 122)
+        c.hit(6, y, w - 83, 20, "stack_fold", uid)
+        c.iconbtn(
+            w - 76,
+            y + 1,
+            17,
+            18,
+            "HIDE_OFF" if enabled else "HIDE_ON",
+            "fxop",
+            uid,
+            "toggle",
+            col=TEXT if enabled else DIM,
+            size=13,
+        )
+        if uid != "rig":
+            c.iconbtn(w - 59, y + 1, 16, 18, "TRIA_UP", "fxop", uid, "up", size=12)
+            c.iconbtn(w - 43, y + 1, 16, 18, "TRIA_DOWN", "fxop", uid, "down", size=12)
+        c.iconbtn(w - 27, y + 1, 17, 18, "X", "fxop", uid, "delete", size=12)
+        y += 20
+        if closed:
+            y += 3
+            continue
+        block = sum(39 if len(ch.indices) > 1 and not ch.is_color else 20 for tag, ch in controls) + (
+            22 if nodes else 0
+        )
+        c.rounded(5, y, w - 13, block + 6, "252525", 3)
+        y += 3
+        if nodes:
+            c.btn(11, y, 72, 18, "编辑节点", "nodes", uid, icon="NODETREE", bg=LINE, size=10)
+            if edited:
+                c.label(91, y + 9, "已编辑", GOLD, 9.8, w - 103)
+            y += 22
         for tag, ch in controls:
             vector = len(ch.indices) > 1 and not ch.is_color
-            if y > c.top - 5 and y < c.bottom - 9:
-                c.stopwatch(17, y + 11, bool(ch.fcurves()), PANEL)
-                c.hit(6, y, 23, 22, "clock", r.name, tag)
-                c.label(33, y + 11, ch.label, DIM, 10.8, w - (47 if vector else 113))
+            if y >= c.top - 3 and y < c.bottom - 8:
+                c.iconbtn(
+                    8,
+                    y + 1,
+                    18,
+                    18,
+                    "TIME",
+                    "clock",
+                    r.name,
+                    tag,
+                    col=BLUE if ch.fcurves() else DIM,
+                    size=13,
+                )
+                c.label(29, y + 10, ch.label, TEXT, 9.9, w - (45 if vector else 105))
                 if ch.is_color:
-                    color_field(c, w - 78, y + 11, 60, r, tag, ch)
+                    color_field(c, w - 70, y + 10, 56, r, tag, ch)
                 elif not vector:
-                    value_field(c, w - 77, y + 11, 64, r, tag, ch, 0, ch.values()[0], PANEL)
-            y += 22
+                    value_field(c, w - 70, y + 10, 56, r, tag, ch, 0, ch.values()[0], CARD)
+            y += 20
             if vector:
-                if y > c.top - 5 and y < c.bottom - 9:
-                    span = (w - 41) / len(ch.indices)
+                if y >= c.top - 3 and y < c.bottom - 8:
+                    span = (w - 29) / len(ch.indices)
                     for i, val in zip(ch.indices, ch.values()):
-                        value_field(
-                            c, 30 + i * span, y + 11, span - 4, r, tag, ch, i, val, PANEL, axis=True
-                        )
-                y += 22
-        y += 4
+                        value_field(c, 15 + i * span, y + 9, span - 2, r, tag, ch, i, val, CARD, axis=True)
+                y += 19
+        y += 7
     c.top, c.bottom = 0, h
-    c.scrollbar(w - 7, 65, h - 94, p.inspector_scroll, y + p.inspector_scroll - h + 34)
-    c.rect(0, h - 29, w, 29, TOP)
-    c.btn(9, h - 25, w - 18, 21, "＋ 添加自制效果", "custom", col=BLUE, bg=LINE)
+    c.scrollbar(w - 6, 55, h - 83, p.inspector_scroll, y + p.inspector_scroll - h + 30)
+    c.rect(0, h - 28, w, 28, TOP)
+    c.btn(6, h - 24, w - 12, 20, "添加自制效果", "custom", icon="ADD", bg=LINE)
 
 
 def draw_left(c, ctx):
     p = ctx.scene.bae
-    c.rect(0, 0, c.width, c.height, PANEL)
-    c.rect(0, 0, c.width, 31, TOP)
-    c.rect(0, 30, c.width, 1, BORDER)
-    for x, w, title, tag in ((7, 61, "项目", "PROJECT"), (77, 86, "效果控件", "FX")):
-        c.btn(x, 0, w, 28, title, "tab", tag, col=TEXT if tag == p.tab else DIM, bg=None, size=11.8)
-        if tag == p.tab:
-            c.rect(x + 5, 28, w - 10, 2, BLUE)
+    w = c.width
+    c.rect(0, 0, w, c.height, PANEL)
+    header(c)
+    for x, width, title, tag, glyph in (
+        (5, (w - 12) * 0.41, "项目", "PROJECT", "OUTLINER"),
+        (6 + (w - 12) * 0.41, (w - 12) * 0.59, "效果控件", "FX", "SHADERFX"),
+    ):
+        c.btn(
+            x,
+            3,
+            width,
+            19,
+            title,
+            "tab",
+            tag,
+            icon=glyph,
+            col=TEXT if p.tab == tag else DIM,
+            bg=ACCENT if p.tab == tag else FIELD,
+            size=10.5,
+        )
     if p.tab == "PROJECT":
         project(c, ctx)
     else:

@@ -393,9 +393,17 @@ class BAE_OT_input(bpy.types.Operator):
         p = ctx.scene.bae
         cmd = c.find(x, y)
         ty = event.type
+        if ty == "MOUSEMOVE":
+            if ui.hover.get(c.id) != cmd:
+                ui.hover.clear()
+                ui.hover[c.id] = cmd
+                for area in ctx.screen.areas:
+                    if workspace.role(area):
+                        area.tag_redraw()
+            return {"PASS_THROUGH"}
         if ty in {"WHEELUPMOUSE", "WHEELDOWNMOUSE"}:
             direction = 1 if ty == "WHEELUPMOUSE" else -1
-            if c.role == "TIME" and (event.ctrl or event.alt or (x >= c.track.left and y < 68)):
+            if c.role == "TIME" and (event.ctrl or event.alt or (x >= c.track.left and y < 63)):
                 commands.zoom(ctx, 1.35**direction, x)
             elif event.shift and c.track:
                 n = ctx.scene.frame_end - ctx.scene.frame_start + 1
@@ -532,6 +540,7 @@ def register():
             "NUMPAD_0",
         ]
         if space == "IMAGE_EDITOR":
+            maps.append((km, km.keymap_items.new(op, "MOUSEMOVE", "ANY", any=True, head=True)))
             common += [
                 "LEFTMOUSE",
                 "RIGHTMOUSE",

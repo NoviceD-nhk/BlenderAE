@@ -1,30 +1,38 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """A small GPU canvas with hit rectangles in the same logical units as drawing."""
 
-import os
 from functools import lru_cache
 from math import cos, hypot, sin, tau
-from pathlib import Path
 
 import blf
 import gpu
 from gpu_extras.batch import batch_for_shader
 
-BG = "232426"
-PANEL = "2b2c2f"
-TOP = "303134"
-FIELD = "1c1d20"
-BORDER = "161719"
-LINE = "3f4145"
-TEXT = "e0e1e4"
-DIM = "a6abb2"
-QUIET = "727984"
-BLUE = "62b7ff"
-ACCENT = "2b91ec"
-PICK = "434c5a"
-FOCUS = "424e60"
-KEY = "95cdfa"
-GOLD = "f4bf62"
+from . import icons
+
+# Native Blender 5.3 dark theme in display-referred colors.
+BG = "181818"
+PANEL = "303030"
+TOP = "282828"
+FIELD = "1d1d1d"
+BORDER = "161616"
+LINE = "545454"
+CARD = "3d3d3d"
+TEXT = "e6e6e6"
+DIM = "bcbcbc"
+QUIET = "929292"
+BLUE = "91baff"
+ACCENT = "4772b3"
+PICK = "4772b3"
+FOCUS = "334d80"
+KEY = "e4e4e4"
+GOLD = "ffaf29"
+HOVER = "686868"
+OBJECT = "e19658"
+DATA = "65c9ae"
+MODIFIER = "8faeff"
+SHADING = "e58f98"
+hover = {}
 FONT = 0
 FONT_PATH = ""
 SHADER = None
@@ -36,25 +44,15 @@ typing = {}
 
 
 def init_font():
-    global FONT, FONT_PATH
-    candidates = (
-        os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts/msyh.ttc"),
-        "/System/Library/Fonts/PingFang.ttc",
-        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    )
-    for path in candidates:
-        if Path(path).is_file():
-            font = blf.load(path)
-            if font >= 0:
-                FONT, FONT_PATH = font, path
-                break
+    # Font 0 is Blender's own UI font with its native CJK fallback.
+    text_width.cache_clear()
 
 
 def shutdown():
-    global FONT, FONT_PATH, SHADER
-    if FONT_PATH:
-        blf.unload(FONT_PATH)
-    FONT, FONT_PATH, SHADER = 0, "", None
+    global SHADER
+    icons.shutdown()
+    hover.clear()
+    SHADER = None
     views.clear()
     key_selection.clear()
     drag.clear()
@@ -98,7 +96,9 @@ class Canvas:
     def __init__(self, ctx, role):
         self.role = role
         self.id = ctx.area.as_pointer()
-        self.scale = min(2, max(0.94, ctx.preferences.system.ui_scale * 0.79))
+        self.scale = min(3, max(0.8, ctx.preferences.system.ui_scale))
+        self.hover = hover.get(self.id, ())
+        self.glyphs = []
         self.width = ctx.region.width / self.scale
         self.height = ctx.region.height / self.scale
         self.px_height = ctx.region.height
@@ -164,53 +164,59 @@ class Canvas:
     def diamond(self, x, y, r, color):
         self.polygon(((x - r, y), (x, y - r), (x + r, y), (x, y + r)), color)
 
-    def arrow(self, x, y, down, col=DIM):
-        if down:
-            self.polygon(((x - 4, y - 2), (x + 4, y - 2), (x, y + 3)), col)
-        else:
-            self.polygon(((x - 2, y - 4), (x - 2, y + 4), (x + 3, y)), col)
+    def rounded(self, x, y, w, h, color, radius=3):
+        if h <= 0 or w <= 0 or y >= self.bottom or y + h <= self.top:
+            return
+        # Scanline ends give subpixel rounded corners without an extra shader pass.
+        r = min(radius, h / 2, w / 2)
+        if r <= 0.6:
+            self.rect(x, y, w, h, color)
+            return
+        count = max(1, round(r * self.scale))
+        if h > 2 * r:
+            self.rect(x, y + r, w, h - 2 * r, color)
+        for i in range(count):
+            d = r * (i + 0.5) / count
+            inset = r - (r * r - (r - d) ** 2) ** 0.5
+            self.rect(x + inset, y + i * r / count, w - 2 * inset, r / count, color)
+            self.rect(x + inset, y + h - (i + 1) * r / count, w - 2 * inset, r / count, color)
+
+    def icon(self, x, y, name, col=TEXT, size=15):
+        if not name or y - size * 0.35 < self.top or y + size * 0.35 > self.bottom:
+            return
+        width = max(1, round(size * self.scale * 27 / 24))
+        a = round(x * self.scale - width / 2)
+        b = round(self.px_height - y * self.scale + width / 2)
+        self.glyphs.append((name, a, b, a + width, b - width, rgba(col)))
+
+    def sample(self, x, y, name):
+        if y - 7 < self.top or y + 7 > self.bottom:
+            return
+        a, b = round((x - 11) * self.scale), round(self.px_height - (y - 7) * self.scale)
+        self.rounded(x - 12, y - 8, 24, 16, FIELD, 2)
+        self.glyphs.append(
+            ("sample_" + name, a, b, a + round(22 * self.scale), b - round(14 * self.scale), rgba("ffffff"))
+        )
+
+    def arrow(self, x, y, down, col=TEXT):
+        self.icon(x, y, "DOWNARROW_HLT" if down else "RIGHTARROW", col, 14)
 
     def eye(self, x, y, shown, bg):
-        color = TEXT if shown else QUIET
-        self.polygon(
-            (
-                (x - 7, y),
-                (x - 3, y - 3),
-                (x, y - 4),
-                (x + 3, y - 3),
-                (x + 7, y),
-                (x + 3, y + 3),
-                (x, y + 4),
-                (x - 3, y + 3),
-            ),
-            color,
-        )
-        self.dot(x, y, 2.8, bg)
-        self.dot(x, y, 1.25, color)
-        if not shown:
-            self.line(x - 6, y - 5, x + 6, y + 5, bg, 2.7)
-            self.line(x - 6, y - 5, x + 6, y + 5, color, 1)
+        self.icon(x, y, "HIDE_OFF" if shown else "HIDE_ON", TEXT if shown else QUIET, 14)
 
     def stopwatch(self, x, y, on, bg):
-        c = BLUE if on else DIM
-        self.dot(x, y + 1, 5.2, c)
-        self.dot(x, y + 1, 4, bg)
-        self.rect(x - 2, y - 6.5, 4, 1.5, c)
-        self.rect(x - 0.6, y - 5, 1.2, 1.7, c)
-        self.line(x, y + 1, x + 2, y - 2, c, 1.3)
-        self.line(x + 3, y - 3, x + 5, y - 5, c, 1.6)
-        self.dot(x, y + 1, 1, c)
+        self.icon(x, y, "TIME", BLUE if on else DIM, 14)
 
     def lock(self, x, y, enabled, bg):
-        col = GOLD if enabled else QUIET
-        self.dot(x, y - 2, 3.7, col)
-        self.dot(x, y - 2, 2.3, bg)
-        if not enabled:
-            self.rect(x + 1.5, y - 2, 3, 2, bg)
-        self.rect(x - 4.7, y - 0.5, 9.4, 6, col)
-        self.rect(x - 0.6, y + 1, 1.2, 2.7, bg)
+        self.icon(x, y, "LOCKED" if enabled else "UNLOCKED", GOLD if enabled else DIM, 14)
 
-    def label(self, x, y, value, col=TEXT, size=11.4, limit=None, align="LEFT"):
+    def iconbtn(self, x, y, w, h, name, *cmd, col=TEXT, bg=None, size=15):
+        if bg or self.hover == cmd:
+            self.rounded(x, y, w, h, HOVER if self.hover == cmd else bg, 3)
+        self.icon(x + w * 0.5, y + h * 0.5, name, col, size)
+        self.hit(x, y, w, h, *cmd)
+
+    def label(self, x, y, value, col=TEXT, size=10.8, limit=None, align="LEFT"):
         if y - size * 0.38 < self.top or y + size * 0.39 > self.bottom or not value:
             return
         text = str(value)
@@ -225,10 +231,14 @@ class Canvas:
             (round(left), round(self.px_height - y * self.scale - px * 0.355), text, px, rgba(col))
         )
 
-    def btn(self, x, y, w, h, text, *cmd, col=TEXT, bg=LINE, size=11):
-        if bg:
-            self.rect(x, y, w, h, bg)
-        self.label(x + w * 0.5, y + h * 0.48, text, col, size, w - 5, "CENTER")
+    def btn(self, x, y, w, h, text, *cmd, col=TEXT, bg=LINE, size=10.5, icon=None, icon_col=None):
+        if bg or self.hover == cmd:
+            self.rounded(x, y, w, h, HOVER if self.hover == cmd else bg, 3.4)
+        if icon:
+            self.icon(x + 10, y + h * 0.5, icon, icon_col or col, 14)
+            self.label(x + 20 + (w - 22) * 0.5, y + h * 0.5, text, col, size, w - 22, "CENTER")
+        else:
+            self.label(x + w * 0.5, y + h * 0.5, text, col, size, w - 5, "CENTER")
         self.hit(x, y, w, h, *cmd)
 
     def scrollbar(self, x, y, h, value, maximum):
@@ -236,8 +246,8 @@ class Canvas:
         if maximum > 0:
             length = max(18, h * h / (h + maximum))
             v = y + (h - length) * min(1, value / maximum)
-            self.rect(x, y, 6, h, FIELD)
-            self.rect(x, v, 6, length, "656a70")
+            self.rounded(x + 0.5, y, 5, h, "1b1b1b66", 2.5)
+            self.rounded(x + 0.5, v, 5, length, "767676", 2.5)
             self.hit(x - 4, v, 12, length, "scroll", h - length, maximum)
 
     def finish(self):
@@ -250,6 +260,7 @@ class Canvas:
             if self.vertices:
                 batch = batch_for_shader(SHADER, "TRIS", {"pos": self.vertices, "color": self.colors})
                 batch.draw(SHADER)
+            icons.draw(self.glyphs)
             size = None
             for x, y, t, sz, c in self.texts:
                 if sz != size:
@@ -263,4 +274,6 @@ class Canvas:
         self.vertices = []
         self.texts = []
         self.colors = []
-        views[self.id] = self
+        self.glyphs = []
+        if self.role != "POINTS":
+            views[self.id] = self

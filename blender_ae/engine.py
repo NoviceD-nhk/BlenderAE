@@ -236,6 +236,8 @@ def create(
     else:
         raise ValueError("不支持的图层类型")
     obj = bpy.data.objects.new(name, data)
+    if form in SHAPES:
+        obj["bae_shape"] = form
     container(scene).objects.link(obj)
     obj.color = color
     if kind == "FIELD":

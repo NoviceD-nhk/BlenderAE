@@ -155,7 +155,7 @@ def build_layout(win, previous):
         return max([a for a in areas if a != bottom], key=lambda a: a.width)
 
     w = top.width
-    factor = min(0.24, max(0.185, 275 / max(1, w)))
+    factor = min(0.24, max(0.18, 201 * bpy.context.preferences.system.ui_scale / max(1, w)))
     operate(central(), bpy.ops.screen.area_split, direction="VERTICAL", factor=factor)
     yield 0.05
     operate(central(), bpy.ops.screen.area_split, direction="VERTICAL", factor=1 - factor / (1 - factor))
@@ -247,6 +247,9 @@ def show_nodes(ctx, tree, obj=None):
         if a in list(bpy.context.screen.areas) and a.type == "NODE_EDITOR":
             with bpy.context.temp_override(area=a, region=region(a)):
                 bpy.ops.node.view_all()
+                if len(tree.nodes) <= 9:
+                    for _ in range(3):
+                        bpy.ops.view2d.zoom_in()
 
     later(frame, 0.12)
 

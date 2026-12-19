@@ -120,10 +120,10 @@ def exercise(uid):
     print("NODE COUNT", len(items), flush=True)
     assert len(items) > 35
     assert "ShaderNodeGamma" in items
+    bpy.ops.screen.screenshot(filepath=str(WORK / "nodes.png"))
     nodes.add(C, "ShaderNodeGamma")
     assert materials.edited(fx)
     yield 0.2
-    bpy.ops.screen.screenshot(filepath=str(WORK / "nodes.png"))
     yield from gesture(hit(("leave_nodes",)))
     assert not workspace.node_area(C)
     assert not paint.errors, paint.errors

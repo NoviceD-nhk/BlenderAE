@@ -236,6 +236,10 @@ def channels(row):
         result["T"] = Channel(obj, "color", "不透明度", (3,), 100, .5, "%", 0, 100, True)
     if row.remap:
         result['M'] = Channel(obj, 'bae_seconds', '时间重映射', step=.01, unit='s', lower=0, custom=True)
+    if obj.type=='MESH':
+        from . import deform
+        result.update(deform.pin_channels(obj))
+        result.update(deform.mask_channels(obj))
     return result
 
 

@@ -252,7 +252,7 @@ def fx_controls(n):
 def modifiers(obj):
     if obj:
         for m in obj.modifiers:
-            if m.type == 'NODES' and m.node_group and m.node_group.get("bae_anchor"):
+            if m.type == 'NODES' and m.node_group and (m.node_group.get("bae_anchor") or m.node_group.get("bae_pins")):
                 continue
             if m.type in MODS:
                 yield m

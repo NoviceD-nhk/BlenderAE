@@ -397,6 +397,9 @@ class BAE_OT_input(bpy.types.Operator):
             row=p.layers[cmd[1]]
             if row.locked:
                 return UI
+            if p.tool and p.focus!=row.name:
+                from . import point_tools
+                point_tools.stop(ctx.scene)
             ui.key_selection.clear()
             if kind!='bar' or not row.selected or event.ctrl or event.shift:
                 model.select(ctx.scene,row,toggle=event.ctrl,extend=event.shift)

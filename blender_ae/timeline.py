@@ -59,7 +59,13 @@ def property_rows(r):
         props += list(materials.controls(r.obj))
     if 'U' in r.expanded:
         return [(k,v) for k,v in props if v.fcurves()]
-    return [(k,v) for k,v in props if k in r.expanded or (len(k)>1 and 'E' in r.expanded)]
+    def visible(k):
+        if k.startswith('pin:'):
+            return 'I' in r.expanded
+        if k.startswith('mask:'):
+            return 'V' in r.expanded
+        return k in r.expanded or (len(k)>1 and 'E' in r.expanded)
+    return [(k,v) for k,v in props if visible(k)]
 
 
 def toolbar(c,ctx):
@@ -87,7 +93,11 @@ def toolbar(c,ctx):
             break
         c.btn(x,4,wid,20,label,cmd,bg='3a3d42')
         x+=wid+4
-    if w-x>384:
+    if w-x>340 and not workspace.node_area(ctx):
+        for title,name in [('钢笔蒙版','PEN'),('图钉','PIN')]:
+            c.btn(x,4,64,20,title,'tool',name,bg='296094' if p.tool==name else LINE)
+            x+=68
+    if w-x>409:
         c.label(w-238,14,f"{scene.render.resolution_x} × {scene.render.resolution_y}   ·   {num(rate(scene))} 帧/秒",
                 DIM,10.4,align='RIGHT')
     c.btn(w-221,4,86,20,'摄像机视图','camera_view',bg=None,col=DIM)

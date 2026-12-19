@@ -214,6 +214,8 @@ def create(scene, form, name=None, *, color=(.28,.53,.94,1), size=None,
         if data and obj.type == 'MESH':
             materials.add_anchor(obj)
         materials.create(obj, image=image, lit=kind in {'MESH','GEOMETRY'})
+        if form in {'SOLID','IMAGE','MOVIE','PSD','RECT','ELLIPSE','STAR','TRIANGLE'}:
+            obj['bae_size']=tuple(float(v) for v in size)
         if kind == 'GEOMETRY':
             materials.add(obj, 'NODES')
     r = add_row(scene, obj, kind, first=first, duration=duration)
@@ -443,7 +445,7 @@ def copy_object(src):
             if t:
                 animation.isolate(t)
                 for n in t.nodes:
-                    if n.get('bae_fx') and n.node_tree:
+                    if (n.get('bae_fx') or n.name=='BA.Mask') and n.node_tree:
                         n.node_tree = n.node_tree.copy()
                         animation.isolate(n.node_tree)
     for m in clone.modifiers:

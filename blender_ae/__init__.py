@@ -2,9 +2,9 @@
 """Blender AE extension entry point (Blender 5.3.x)."""
 import bpy
 from bpy.app.handlers import persistent
-from . import model, engine, workspace, paint, input, dialogs, commands, canvas
+from . import model, engine, workspace, paint, input, dialogs, commands, canvas, point_tools
 
-_CLASSES = model.classes()+dialogs.CLASSES+commands.CLASSES+input.CLASSES
+_CLASSES = model.classes()+dialogs.CLASSES+commands.CLASSES+input.CLASSES+[point_tools.BAE_OT_points]
 _previous=None
 
 
@@ -63,6 +63,7 @@ def register():
         slot.append(fn)
     paint.register()
     input.register()
+    point_tools.register()
     if not bpy.app.background:
         bpy.app.timers.register(follow_selection,persistent=True)
 
@@ -71,6 +72,7 @@ def unregister():
     if bpy.app.timers.is_registered(follow_selection):
         bpy.app.timers.unregister(follow_selection)
     workspace.stop()
+    point_tools.unregister()
     input.unregister()
     paint.unregister()
     for slot,fn in _HANDLERS:

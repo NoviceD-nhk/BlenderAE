@@ -117,3 +117,42 @@ def exercise(uid):
     assert not workspace.node_area(C)
     assert not paint.errors,paint.errors
     print("OK edit and return",flush=True)
+
+    from blender_ae import engine,point_tools,deform
+    s=C.scene
+    panel_row=engine.create(s,'SOLID','图钉测试',size=(5,4))
+    panel_row.obj.location.z=2
+    scene_uid=panel_row.name
+    s.frame_set(0)
+    model.sync_view(s)
+    workspace.redraw()
+    yield .3
+    yield from gesture(hit(('tool','PIN')))
+    assert C.scene.bae.tool=='PIN',C.scene.bae.tool
+    area=next(a for a in C.screen.areas if a.type=='VIEW_3D')
+    reg=workspace.region(area)
+    def view_pt(x,y):
+        with C.temp_override(area=area,region=reg):
+            xy=point_tools.project(C,panel_row.obj,(x,y))
+            return (int(reg.x+xy.x),int(reg.y+xy.y))
+    a,b=view_pt(-1,0),view_pt(1,0)
+    yield from gesture(a)
+    yield from gesture(b)
+    assert len(list(deform.pin_channels(panel_row.obj)))==2,list(deform.pin_channels(panel_row.obj))
+    C.scene.frame_set(20)
+    yield .12
+    yield from gesture(a,view_pt(-1,1))
+    ch=list(deform.pin_channels(panel_row.obj))[0][1]
+    assert ch.times()==[0,20], ch.times()
+    assert abs(ch.values()[1]-1)<.02, ch.values()
+    print('OK click and drag pins',flush=True)
+    yield from press('ESC',a)
+    assert s.bae.tool==''
+    yield from gesture(hit(('tool','PEN')))
+    for pos in ((-1,-1),(1,-1),(1,1),(-1,1)):
+        yield from gesture(view_pt(*pos))
+    yield from press('RET',a)
+    assert deform.mask_node(panel_row.obj)
+    print('OK draw mask',flush=True)
+    yield from press('ESC',a)
+    assert not paint.errors,paint.errors

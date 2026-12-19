@@ -74,6 +74,7 @@ class BAEProject(bpy.types.PropertyGroup):
     query: StringProperty()
     folded: StringProperty()
     show_help: BoolProperty(default=False)
+    tool: StringProperty(default='',options={'SKIP_SAVE'})
 
 
 def active(scene):

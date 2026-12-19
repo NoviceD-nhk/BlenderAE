@@ -128,9 +128,18 @@ def _run(ctx,cmd):
         p.library_scroll=0
     elif op=='camera_view':
         workspace.refresh_camera(ctx)
+    elif op in {'tool','pin','pen'}:
+        from . import point_tools
+        point_tools.activate(s, args[0] if args else op.upper())
+    elif op in {'clear_pins','clear_mask'} and r and not r.locked:
+        from . import deform, point_tools
+        deform.remove(r,'PIN' if op=='clear_pins' else 'PEN')
+        point_tools.stop(s)
+        finish(ctx)
+        return OK
     elif op=='expand':
         row=p.layers[args[0]]
-        row.expanded='' if row.expanded else 'APRST'+('M' if row.remap else '')
+        row.expanded='' if row.expanded else 'APRSTIV'+('M' if row.remap else '')
     elif op=='step':
         s.frame_set(t+args[0])
     elif op=='play':
@@ -327,6 +336,15 @@ class BAE_MT_layer(bpy.types.Menu):
             l.operator('bae.action',text=('关闭' if r.remap else '启用')+'时间重映射').action='remap'
         if r.kind=='PSD':
             l.operator('bae.action',text='从原 PSD 更新同源图层').action='reload_psd'
+        from . import deform
+        if r.kind in deform.SUPPORTED and r.obj:
+            l.separator()
+            l.operator('bae.action',text='钢笔蒙版').action='pen'
+            l.operator('bae.action',text='图钉工具').action='pin'
+            if deform.mask_node(r.obj):
+                l.operator('bae.action',text='移除蒙版').action='clear_mask'
+            if deform.pin_modifier(r.obj):
+                l.operator('bae.action',text='移除全部图钉').action='clear_pins'
         l.separator()
         label='删除图层' if r.managed else '移出时间轴，保留原物体'
         l.operator('bae.action',text=label).action='delete'

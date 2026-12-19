@@ -138,9 +138,13 @@
 
 在图层上使用「CC 矢量模糊」「CC 融化」「CC 像素溶解」可选择另一层提供矢量、轮廓或颜色分布。贴图柔和度用九点估计，放得很大时会显出离散采样。「CC 翻页」按卷曲纸张反算前后两面，支持纸色或其他图层。范围受本层矩形限制。「CC 简单去除钢丝」沿两点间的线段淡出、取其他帧或从两侧插值。静止图片没有其他可借用的帧。
 
+## 过渡和背面图层
+
+「卡片擦除」「CC 玻璃擦除」「CC 扭曲」和「CC 溶解」可选「无」来露出时间轴下层，也可选本图层或另一图层。删除被引用的图层后回到「无」。卡片擦除在图层内投影每个小格，格子之间不作三维碰撞或投影，也不调用全局灯光。三种卡片预设可调行列、翻转顺序和抖动。CC 图像擦除用指定通道及手动柔和度，不估计自适应运动模糊。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 242 个效果、574 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 249 个效果、577 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

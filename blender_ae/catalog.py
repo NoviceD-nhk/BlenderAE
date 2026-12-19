@@ -225,6 +225,15 @@ FX.update(LETTER_FX)
 # These use the same layer-local, re-sampleable shader as the other filters.
 # Keep this registry importable by the offline catalog without importing bpy.
 FILTERS = {
+    "wipes": {
+        "E20.01": "CARD_WIPE",
+        "E20.02": "GLASS_WIPE",
+        "E20.04": "IMAGE_WIPE",
+        "E20.08": "RADIAL_SCALE",
+        "E20.09": "SCALE_WIPE",
+        "E20.10": "TWISTER",
+        "E20.11": "WARPOMATIC",
+    },
     "flowfx": {
         "E02.06": "VECTOR_BLUR",
         "E07.04": "BLOBS",

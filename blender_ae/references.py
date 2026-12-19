@@ -10,6 +10,7 @@ from . import animation, distortions, materials, sampling
 MODES = ("源", "蒙版", "效果和蒙版")
 SLOTS = "bae_inputs"
 LOCAL = "@"
+NONE = "~"
 FLAT = {"SOLID", "SHAPE", "IMAGE", "MOVIE", "PSD", "FLAT"}
 
 
@@ -39,8 +40,12 @@ def candidates(scene, obj):
     )
 
 
+def fallback(fx, i):
+    return NONE if fx.node_tree.get(f"bae_optional_{i}") else LOCAL
+
+
 def uid(fx, i):
-    return fx.get(f"bae_source_{i}", LOCAL)
+    return fx.get(f"bae_source_{i}", fallback(fx, i))
 
 
 def mode(fx, i):
@@ -67,9 +72,8 @@ class Selection(animation.Channel):
     def values(self):
         if self.switch:
             return [mode(self.holder, self.slot)]
-        return [
-            next((j for j, row in enumerate(self.rows, 2) if row.name == uid(self.holder, self.slot)), 1)
-        ]
+        target = uid(self.holder, self.slot)
+        return [self.targets.index(target) + 1 if target in self.targets else 1]
 
     def set(self, i, shown):
         index = round(shown)
@@ -80,8 +84,8 @@ class Selection(animation.Channel):
         if self.switch:
             kind = index
         else:
-            target = LOCAL if index == 1 else self.rows[index - 2].name
-            if target == LOCAL:
+            target = self.targets[index - 1]
+            if target in {LOCAL, NONE}:
                 kind = 1
         choose(self.scene, self.obj, self.holder, self.slot, target, kind)
 
@@ -89,12 +93,15 @@ class Selection(animation.Channel):
 def controls(obj, fx):
     scene = scene_of(obj)
     rows = candidates(scene, obj)
-    names = ("本图层", *(r.title for r in rows))
+    base = ("本图层", *(r.title for r in rows))
+    targets = (LOCAL, *(r.name for r in rows))
     for slot, label in enumerate(slots(fx)):
         if label == "-":
             continue
+        optional = fallback(fx, slot) == NONE
+        names = ("无", *base) if optional else base
         for switch in (False, True):
-            if switch and uid(fx, slot) == LOCAL:
+            if switch and uid(fx, slot) in {LOCAL, NONE}:
                 continue
             prop = "bae_mode_" if switch else "bae_source_"
             key = prop + str(slot)
@@ -108,17 +115,20 @@ def controls(obj, fx):
                 keyable=False,
             )
             ch.rows, ch.obj, ch.scene = rows, obj, scene
+            ch.targets = (NONE, *targets) if optional else targets
             ch.slot, ch.switch = slot, switch
             yield f"fx:{fx['bae_fx']}:{key}", ch
 
 
-def reference(g, label, uv=None, stretch=1, tile=0):
+def reference(g, label, uv=None, stretch=1, tile=0, optional=False):
     """Put a replaceable source socket group at the requested sampling point."""
     names = g.t.get(SLOTS, "").split("|") if g.t.get(SLOTS) else []
     if label not in names:
         names.append(label)
         g.t[SLOTS] = "|".join(names)
     i = names.index(label)
+    if optional:
+        g.t[f"bae_optional_{i}"] = True
     if uv is None:
         uv = g.uv
     if label != "-":
@@ -235,13 +245,35 @@ def source_signature(obj, src, level):
 
 
 def choose(scene, obj, fx, slot, source=LOCAL, level=1, force=False):
+    if source == NONE and fallback(fx, slot) == NONE:
+        key = f"bae_ref_sig_{slot}"
+        if not force and fx.get(key) == NONE:
+            return
+        taps = [n for n in fx.node_tree.nodes if n.get("bae_remote") == slot]
+        if not taps:
+            return
+        empty = sampling.new_input()
+        empty.name = "透明背景"
+        empty["bae_external"] = True
+        out = empty.nodes.new("NodeGroupOutput")
+        out.inputs[0].default_value = (0, 0, 0, 0)
+        out.inputs[1].default_value = 0
+        old = [n.node_tree for n in taps]
+        for n in taps:
+            n.node_tree = empty
+        fx[key] = NONE
+        fx[f"bae_source_{slot}"] = NONE
+        fx[f"bae_mode_{slot}"] = 1
+        sampling.cleanup(old)
+        fx.id_data.update_tag()
+        return
     if source == LOCAL:
         src = obj
         level = 1
     else:
         r = scene.bae.layers.get(source) if scene else None
         if not r or not r.obj or not materials.tree_for(r.obj):
-            return choose(scene, obj, fx, slot, LOCAL, 1)
+            return choose(scene, obj, fx, slot, fallback(fx, slot), 1)
         if level == 3 and contains(scene, r.obj, obj, set()):
             raise ValueError("图层之间的效果引用不能形成循环")
         src = r.obj
@@ -287,4 +319,4 @@ def removing(scene, row):
         for fx in materials.effects(owner.obj):
             for i, _ in enumerate(slots(fx)):
                 if uid(fx, i) == row.name:
-                    choose(scene, owner.obj, fx, i)
+                    choose(scene, owner.obj, fx, i, fallback(fx, i))

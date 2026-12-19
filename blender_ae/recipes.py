@@ -517,3 +517,22 @@ SHADER_PRESETS.update(
 )
 SHADER_PRESETS["P08.34"] = SHADER_PRESETS["P14.05"]
 SHADER_PRESETS["P08.35"] = SHADER_PRESETS["P14.06"]
+for index, (rows, cols, randomness, axis, direction, jitter, swing) in enumerate(
+    ((9, 12, 100, 3, 4, 0, 0), (20, 20, 50, 1, 8, 10, 0), (5, 5, 100, 1, 5, 15, 70))
+):
+    SHADER_PRESETS[f"P34.{index:02}"] = [
+        (
+            "CARD_WIPE",
+            {
+                "过渡宽度": 100,
+                "行": rows,
+                "列": cols,
+                "时间随机性": randomness,
+                "翻转轴": axis,
+                "翻转顺序": direction,
+                "位置抖动": jitter,
+                "旋转 Y": swing,
+            },
+            {"过渡完成度": [0, 100]},
+        )
+    ]

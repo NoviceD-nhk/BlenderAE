@@ -434,6 +434,8 @@ def set_range(row, enabled):
     obj = row.obj
     if not obj:
         return
+    if row.is_matte:
+        enabled = not (row.kind == "COMP" and row.obj.type == "MESH")
     if row.kind == "ADJUST":
         enabled = enabled and bool(obj.get("bae_mask_pass"))
     span = Span.read(row)
@@ -455,6 +457,9 @@ def set_range(row, enabled):
 
 
 def refresh(scene):
+    from . import blending
+
+    blending.sync_mattes(scene)
     rows = scene.bae.layers
     solo = any(r.solo for r in rows if r.kind != "CAMERA")
     for i, r in enumerate(rows):
@@ -482,10 +487,6 @@ def refresh(scene):
     from . import markers
 
     markers.refresh(scene)
-    if any(row.matte_id for row in rows):
-        from . import blending
-
-        blending.sync_mattes(scene, camera=True)
     from . import layer_stack
 
     layer_stack.sync(scene)
@@ -517,9 +518,6 @@ def select_camera(scene):
         if camera:
             if scene.camera != camera:
                 scene.camera = camera
-                from . import blending
-
-                blending.sync_mattes(scene, camera=True)
             return
 
 
@@ -537,10 +535,6 @@ def change_span(scene, row, new):
     from . import markers
 
     markers.refresh(scene)
-    if any(target.matte_id == row.name for target in scene.bae.layers):
-        from . import blending
-
-        blending.sync_mattes(scene, row)
     if row.source:
         from . import compositions
 
@@ -747,7 +741,7 @@ def delete(scene, row):
         if other.matte_id == row.name:
             from . import blending
 
-            blending.remove_matte(other)
+            blending.remove_matte(other, refresh=False)
     if row.kind in {"COMP", "FLAT"}:
         from . import compositions
 

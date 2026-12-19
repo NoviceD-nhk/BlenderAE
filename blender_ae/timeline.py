@@ -412,8 +412,35 @@ def layer_row(c, p, r, i, y, left, tr, bg):
 
     if r.obj and r.kind not in {"SOUND", "CAMERA", "LIGHT", "FIELD", "NULL", "ADJUST", "COMP"}:
         cell(stretch, mode, next((name for val, name, _ in MODES if val == r.blend), "正常"), "pick_blend")
+    if r.obj and r.kind not in {"SOUND", "CAMERA", "LIGHT", "FIELD", "NULL", "ADJUST"}:
         src = p.layers.get(r.matte_id)
-        cell(mode, matte, src.title if src else "无", "pick_matte")
+        if src and matte - mode >= 59:
+            cell(mode, matte - 27, src.title, "pick_matte")
+            luma = r.matte_mode.startswith("LUMA")
+            inv = r.matte_mode.endswith("INV")
+            for x, on, next_mode, channel in (
+                (
+                    matte - 26,
+                    luma,
+                    ("ALPHA" if luma else "LUMA") + ("_INV" if inv else ""),
+                    "亮" if luma else "α",
+                ),
+                (matte - 13, inv, ("LUMA" if luma else "ALPHA") + ("" if inv else "_INV"), "反"),
+            ):
+                cmd = ("set_matte", r.name, src.name + "|" + next_mode)
+                c.rect(x, y + 1.6, 12, ROW - 3, ui.HOVER if c.hover == cmd else "202020")
+                c.label(
+                    x + 6,
+                    cy,
+                    channel,
+                    BLUE if on else DIM,
+                    9 if len(channel) == 1 and channel != "α" else 12,
+                    12,
+                    "CENTER",
+                )
+                c.hit(x, y, 12, ROW, *cmd)
+        else:
+            cell(mode, matte, src.title if src else "无", "pick_matte")
     if r.obj and r.kind != "SOUND":
         cell(matte, left, r.obj.parent.name if r.obj.parent else "无", "pick_parent")
     strip(c, r, y, tr)

@@ -189,6 +189,35 @@ def run():
     yield from sample("adjust-return", 1 - b)
     engine.delete(s, p.layers[uid])
     assert not live_adjust.sources(s)
+    # Two independent timeline switches control channel and inversion.
+    s.frame_set(0)
+    p.column_mode = True
+    engine.create(s, "SOLID", "背景", size=(9, 5), color=(*a, 1))
+    fill = engine.create(s, "SOLID", "影像", size=(8, 4), color=(*b, 1)).name
+    shape = engine.create(s, "ELLIPSE", "蒙版", size=(2, 2), color=(0.35, 0.35, 0.35, 1))
+    name = shape.name
+    blending.set_matte(s, p.layers[fill], shape, "ALPHA")
+    s.frame_set(0)
+    yield from sample("matte-alpha", b)
+    yield from sample("matte-outside", a, 225)
+    yield from gesture(hit(("set_matte", fill, name + "|LUMA")))
+    assert p.layers[fill].matte_mode == "LUMA"
+    yield from sample("matte-luma", 0.35 * b + 0.65 * a)
+    yield from gesture(hit(("set_matte", fill, name + "|LUMA_INV")))
+    yield from sample("matte-invert", 0.65 * b + 0.35 * a)
+    yield from gesture(hit(("set_matte", fill, name + "|ALPHA_INV")))
+    yield from sample("matte-invert-alpha", a)
+    from blender_ae import model
+
+    shape = p.layers[name]
+    model.select(s, shape)
+    yield 0.15
+    yield from gesture((cx, cy), (cx + 210, cy))
+    assert shape.obj.location.x > 1.0, (shape.obj.location[:], model.active(s).title)
+    yield from sample("matte-move", b)
+    engine.delete(s, shape)
+    assert not p.layers[fill].matte_id
+    yield from sample("matte-deleted", b)
     print("MIXUI PASS", flush=True)
 
 

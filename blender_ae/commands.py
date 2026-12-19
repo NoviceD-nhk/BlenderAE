@@ -231,7 +231,7 @@ def _run(ctx, cmd):
                 for i, target in enumerate(p.layers):
                     if not target.obj or target == row or target.kind == "SOUND":
                         continue
-                    if matte and target.kind not in {"IMAGE", "PSD", "SOLID", "SHAPE"}:
+                    if matte and not blending.visual(target):
                         continue
                     choice(
                         f"{i + 1}  {target.title}",

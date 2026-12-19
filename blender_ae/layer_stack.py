@@ -29,6 +29,16 @@ class Part:
     atop: bool = False
     clips: list = field(default_factory=list)
     path: tuple = ()
+    matte: object = field(default=None, repr=False, compare=False)
+    only: bool = False
+
+    @property
+    def split(self):
+        return self.row.is_matte or bool(self.row.matte_id)
+
+    @property
+    def scope(self):
+        return tuple(r.name for r in self.path)
 
     @property
     def row(self):
@@ -90,6 +100,7 @@ def layout(scene):
                 and instances
                 and not row.obj.get("bae_cine")
                 and not clips
+                and not p.split
                 and not p.atop
                 and p.mode == "NORMAL"
             ):
@@ -103,6 +114,8 @@ def layout(scene):
                 parts
                 and not p.atop
                 and not parts[-1].atop
+                and not p.split
+                and not parts[-1].split
                 and not p.clips
                 and not parts[-1].clips
                 and parts[-1].mode == p.mode == "NORMAL"
@@ -113,10 +126,21 @@ def layout(scene):
                 parts.append(p)
 
     collect(scene.bae.layers)
+    sources = {(p.scope, p.row.name): p for p in walk(parts) if p.row.is_matte}
+    for part in walk(parts):
+        if part.row.matte_id:
+            part.matte = sources.get((part.scope, part.row.matte_id))
+        if part.row.is_matte:
+            part.only = not compositions.permitted(part.row.id_data, part.row)
     enable = scene.render.film_transparent
     index = 0
     for part in walk(parts):
-        if part.mode in mixmath.CUT | mixmath.DISSOLVE | {"ALPHA_ADD", "ADJUST"} or part.atop or part.clips:
+        if (
+            part.mode in mixmath.CUT | mixmath.DISSOLVE | {"ALPHA_ADD", "ADJUST"}
+            or part.atop
+            or part.clips
+            or part.split
+        ):
             enable = False
         if part.mode != "ADJUST" or (
             index and (adjustment.region(part.row) or part.path and part.row.obj.type == "MESH")
@@ -135,7 +159,7 @@ def needed(parts):
             if p.index or p.path:
                 return True
             below = True
-        elif p.mode != "NORMAL" or p.atop or p.clips or below:
+        elif p.mode != "NORMAL" or p.atop or p.clips or below or p.split:
             return True
     return False
 
@@ -165,6 +189,64 @@ def collections(scene):
 
 def object_parts(scene, parts):
     return {obj: item.index for item in walk(parts) if item.index for obj in item.objects}
+
+
+def release_links(scene, root, groups):
+    """Only remove links we made. Preserve every native collection membership."""
+    records = scene.bae.pass_links
+    for state in records:
+        obj = state.obj
+        if not obj:
+            continue
+        temporary = [c for c in (root, *groups.values()) if obj.name in c.objects]
+        if state.master or len(obj.users_collection) == len(temporary):
+            if obj.name not in scene.collection.objects:
+                scene.collection.objects.link(obj)
+        for c in temporary:
+            c.objects.unlink(obj)
+    records.clear()
+
+
+def share_native(scene, root, groups, belong, parts):
+    # Keep native models, their modifiers, materials and animation live.
+    # Only our generated render views exclude the original branches. The
+    # working view and any other scenes retain all native memberships.
+    managed = {root, *groups.values()}
+    outside = [c for c in scene.collection.children if c not in managed and not c.get(WORLD)]
+    required = {obj for obj in belong if not any(c in managed for c in obj.users_collection)}
+    if not required:
+        return set()
+    hidden = set()
+    others = set()
+    for c in outside:
+        if not any(o.name in c.all_objects for o in required):
+            continue
+        hidden.add(c)
+        others.update(
+            o
+            for o in c.all_objects
+            if o not in belong
+            and o.name not in scene.collection.objects
+            and not any(parent in managed for parent in o.users_collection)
+        )
+    # A light in the same collection must still light the model. Non-timeline
+    # assets in that branch retain a single appearance in the bottom image.
+    base = next((p.index for p in parts if p.index and not p.only and p.mode != "ADJUST"), None)
+    for obj in others:
+        if base and obj.type not in {"CAMERA", "LIGHT", "EMPTY", "SPEAKER", "LIGHT_PROBE"}:
+            belong[obj] = base
+    for obj in required | others:
+        record = scene.bae.pass_links.add()
+        record.obj = obj
+        record.master = obj.name in scene.collection.objects
+        dest = groups.get(belong.get(obj), root)
+        if obj.name not in dest.objects:
+            dest.objects.link(obj)
+        # The master collection cannot be excluded from a view layer. This
+        # is the one link temporarily moved and is saved with its object ID.
+        if record.master:
+            scene.collection.objects.unlink(obj)
+    return hidden
 
 
 def relocate(scene, belong, groups):
@@ -213,7 +295,7 @@ def background(scene, active):
         branch = view.layer_collection.children.get(group.name)
         if not branch:
             continue
-        visible = view.get(TAG, 0) > 1
+        visible = view.get(TAG, 0) > 0
         branch.exclude = not visible
         if visible:
             branch.holdout = True
@@ -255,12 +337,16 @@ def prepare(scene, parts, belong):
     ids = {p.index for p in walk(parts) if p.index}
     subpasses = {clip.index for p in parts for clip in p.clips}
     masks = {p.index for p in parts if p.index and p.mode == "ADJUST"}
+    masks |= {p.index for p in walk(parts) if p.only}
     subpasses |= masks
+    subpasses |= {p.index for p in walk(parts) if p.row.is_matte}
     # An adjustment breaks the stack of layers that can intersect in 3D.
     seen = set()
     under = {}
     for part in parts:
-        if part.mode == "ADJUST":
+        if part.only:
+            continue
+        if part.mode == "ADJUST" or part.matte:
             seen.clear()
         elif part.index:
             under[part.index] = seen.copy()
@@ -268,6 +354,8 @@ def prepare(scene, parts, belong):
                 seen.add(part.index)
     last = max(ids)
     views_required = ids | {-p.index for p in parts if p.depth and p.index != last}
+    if not scene.render.film_transparent:
+        views_required.add(0)
     use_final = any(p.depth and p.index == last for p in parts)
     for v in scene.view_layers:
         if TAG not in v and SWITCH not in v and v.use:
@@ -282,6 +370,9 @@ def prepare(scene, parts, belong):
         group["bae_objects"] = True
         scene.collection.children.link(group)
         groups[index] = group
+    root = engine.container(scene)
+    release_links(scene, root, groups)
+    hidden = share_native(scene, root, groups, belong, parts)
     relocate(scene, belong, groups)
     for index in set(views) - views_required:
         scene.view_layers.remove(views.pop(index))
@@ -302,6 +393,12 @@ def prepare(scene, parts, belong):
             v[TAG] = index
             views[index] = v
         v = views[index]
+        for branch in v.layer_collection.children:
+            c = branch.collection
+            if c.get("bae_objects") or c.get(WORLD):
+                continue
+            if branch.exclude != (c in hidden):
+                branch.exclude = c in hidden
         for key, c in groups.items():
             layer = v.layer_collection.children.get(c.name)
             if not layer:
@@ -330,6 +427,7 @@ def clear(scene, record):
         if TAG in v:
             scene.view_layers.remove(v)
     groups = collections(scene)
+    release_links(scene, engine.container(scene), groups)
     relocate(scene, {}, groups)
     for c in groups.values():
         if not c.objects and not c.children and c.users == 1:
@@ -418,8 +516,38 @@ def compile_nodes(scene, t, parts, views):
         layer.layer = views[index].name
         return layer.outputs["Alpha" if index < 0 else "Image"]
 
-    back = None
+    memo = {}
+
+    def source(part, x, y):
+        """Read the matte's isolated RGBA. Each consumer shares that pass."""
+        if part.index in memo:
+            return memo[part.index]
+        image = read(part.index, x, y)
+        if part.matte:
+            matte = source(part.matte, x - 240, y - 800)
+            values = rgba(t, matte)
+            w = values[3]
+            mode = part.row.matte_mode
+            if mode.startswith("LUMA"):
+                weights = (0.2126, 0.7152, 0.0722)
+                luma = [g.op("MULTIPLY", v, coef) for v, coef in zip(values, weights)]
+                w = g.op("ADD", luma[0], g.op("ADD", *luma[1:]), clamp=True)
+            if mode.endswith("INV"):
+                w = g.op("SUBTRACT", 1, w)
+            channels = [g.op("MULTIPLY", v, w) for v in rgba(t, image)]
+            result = materials.node(
+                t, "CompositorNodeCombineColor", max(v.node.location.x for v in channels) + 220, y
+            )
+            for i, v in enumerate(channels):
+                t.links.new(v, result.inputs[i])
+            image = result.outputs[0]
+        memo[part.index] = image
+        return image
+
+    back = read(0, -1230, 0) if 0 in views else None
     for part in parts:
+        if part.only:
+            continue
         if part.mode == "ADJUST":
             if back:
                 a = materials.node(t, "CompositorNodeGroup", back.node.location.x + 250, 0)
@@ -437,9 +565,11 @@ def compile_nodes(scene, t, parts, views):
                     back = a.outputs[0]
             continue
         x = back.node.location.x + 220 if back else -850
-        front = read(part.index, x, -520)
+        front = source(part, x, -520)
         for clip in part.clips:
-            top = read(clip.index, front.node.location.x, -1050)
+            if clip.only:
+                continue
+            top = source(clip, front.node.location.x, -1050)
             node = blend(t, g, clip.mode, front, top, atop=True, path=clip.path)
             front = coverage_gate(t, clip, scene, node, front)
         combined = read(-part.index, x, -1030) if part.depth else None
@@ -454,7 +584,7 @@ def sync(scene):
     scene_items = scene.bae.layers
     record = current(scene)
     if not record and not any(
-        r.blend != "NORMAL" or r.kind in {"ADJUST", "COMP"} or r.clipping or r.preserve_alpha
+        r.blend != "NORMAL" or r.kind in {"ADJUST", "COMP"} or r.clipping or r.preserve_alpha or r.matte_id
         for r in scene_items
     ):
         return
@@ -477,6 +607,7 @@ def sync(scene):
                 p.mode,
                 p.index,
                 p.atop,
+                (p.only, p.row.is_matte, p.row.matte_id, p.row.matte_mode),
                 len(p.clips),
                 tuple(r.name for r in p.rows),
                 tuple(
@@ -499,11 +630,7 @@ def sync(scene):
     )
     if record and record.node_group.get("bae_plan") == signature:
         # New proxy objects after editing a precomposition use fresh datablocks.
-        if all(
-            any(c.get(TAG) == index for c in obj.users_collection)
-            for obj, index in belong.items()
-            if obj.get("bae_id")
-        ):
+        if all(any(c.get(TAG) == index for c in obj.users_collection) for obj, index in belong.items()):
             return
     if not record:
         tree = bpy.data.node_groups.new("图层合成 · " + scene.name, "CompositorNodeTree")

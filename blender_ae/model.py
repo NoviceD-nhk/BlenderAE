@@ -67,6 +67,7 @@ class BAELayer(bpy.types.PropertyGroup):
     clipping: BoolProperty(name="剪贴到下方图层")
     matte_mode: StringProperty(default="NONE")
     matte_id: StringProperty()
+    is_matte: BoolProperty(default=False, options={"HIDDEN"})
     original_layer_id: StringProperty()
 
     @property
@@ -78,7 +79,13 @@ class BAELayer(bpy.types.PropertyGroup):
         return "源物体已移除"
 
 
+class BAEViewLink(bpy.types.PropertyGroup):
+    obj: PointerProperty(type=bpy.types.Object)
+    master: BoolProperty(default=False)
+
+
 class BAEProject(bpy.types.PropertyGroup):
+    pass_links: CollectionProperty(type=BAEViewLink)
     version: IntProperty()
     layers: CollectionProperty(type=BAELayer)
     focus: StringProperty()
@@ -177,7 +184,7 @@ def sync_view(scene):
 
 
 def classes():
-    return [BAELayer, BAEProject]
+    return [BAELayer, BAEViewLink, BAEProject]
 
 
 def register():

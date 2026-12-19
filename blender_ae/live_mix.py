@@ -144,6 +144,7 @@ class Screen:
         self.colors = [gpu.types.GPUTexture((w, h), format="RGBA16F") for i in range(2)]
         self.buffers = [gpu.types.GPUFrameBuffer(color_slots=tex) for tex in self.colors]
         self.index = 0
+        self.mattes = {}
 
     @property
     def color(self):
@@ -151,7 +152,7 @@ class Screen:
 
     def free_slot(self, *used):
         for i in range(len(self.colors)):
-            if i not in used:
+            if i not in used and i not in self.mattes.values():
                 return i
         tex = gpu.types.GPUTexture(self.size, format="RGBA16F")
         self.colors.append(tex)
@@ -207,8 +208,65 @@ class Screen:
         self.index = 0
         with self.buffers[0].bind():
             self.buffers[0].clear(color=(0.0, 0.0, 0.0, 0.0))
-        filled = False
+
+        self.mattes.clear()
+
+        def source(part, *held):
+            if part.index in self.mattes:
+                return self.mattes[part.index]
+            mask = source(part.matte, *held) if part.matte else None
+            self.target.draw_view3d(
+                scene,
+                views[part.index],
+                ctx.space_data,
+                ctx.region,
+                mat,
+                projection,
+                do_color_management=False,
+                draw_background=False,
+            )
+            slot = None
+            if mask is not None:
+                mode = part.row.matte_mode
+                handle, batch = shader(
+                    "MATTE",
+                    """
+                void main(){
+                    vec4 m=texture(baseImage,uvBAE);
+                    float luma=clamp(dot(m.rgb,vec3(.2126,.7152,.0722)),0.,1.);
+                    float amount=mix(m.a,luma,channelBAE);
+                    imageBAE=texture(topImage,uvBAE)*mix(amount,1.-amount,invertBAE);
+                }""",
+                    (("FLOAT", "channelBAE"), ("FLOAT", "invertBAE")),
+                )
+                handle.bind()
+                handle.uniform_sampler("topImage", self.target.texture_color)
+                handle.uniform_sampler("baseImage", self.colors[mask])
+                handle.uniform_float("channelBAE", float(mode.startswith("LUMA")))
+                handle.uniform_float("invertBAE", float(mode.endswith("INV")))
+                slot = self.execute(handle, batch, self.index, mask, *held)
+            if part.row.is_matte:
+                if slot is None:
+                    slot = self.save(*held)
+                self.mattes[part.index] = slot
+            return slot
+
+        if 0 in views:
+            self.target.draw_view3d(
+                scene,
+                views[0],
+                ctx.space_data,
+                ctx.region,
+                mat,
+                projection,
+                do_color_management=False,
+                draw_background=True,
+            )
+            self.index = self.save()
+        filled = 0 in views
         for part in parts:
+            if part.only:
+                continue
             if part.mode == "ADJUST":
                 if not filled or not layer_stack.active(scene, part):
                     continue
@@ -262,36 +320,15 @@ class Screen:
                     gpu.state.viewport_set(0, 0, w, h)
                     gpu.state.blend_set("NONE")
                     batch.draw(handle)
-            self.target.draw_view3d(
-                scene,
-                view,
-                ctx.space_data,
-                ctx.region,
-                mat,
-                projection,
-                do_color_management=False,
-                draw_background=not scene.render.film_transparent and part.index == 1,
-            )
-            front = None
+            front = source(part)
             if part.clips:
-                front = self.save()
+                if front is None:
+                    front = self.save()
                 for child in part.clips:
-                    if child.mode in mixmath.CUT and not layer_stack.active(scene, child):
+                    if child.only or (child.mode in mixmath.CUT and not layer_stack.active(scene, child)):
                         continue
-                    layer = views.get(child.index)
-                    if not layer:
-                        return False
-                    self.target.draw_view3d(
-                        scene,
-                        layer,
-                        ctx.space_data,
-                        ctx.region,
-                        mat,
-                        projection,
-                        do_color_management=False,
-                        draw_background=False,
-                    )
-                    front = self.combine(scene, child, front, None)
+                    top = source(child, front)
+                    front = self.combine(scene, child, front, top)
             self.index = self.combine(scene, part, self.index, front)
         return True
 

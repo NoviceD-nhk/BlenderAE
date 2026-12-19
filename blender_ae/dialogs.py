@@ -363,12 +363,13 @@ class BAE_OT_dialog(bpy.types.Operator):
                 u.prop(self, "color")
             if r.kind != "SOUND":
                 u.prop_search(self, "parent", s, "objects")
-            if materials.tree_for(r.obj) and r.kind not in {"COMP", "ADJUST"}:
+            if blending.visual(r) and r.kind != "COMP":
                 u.prop(self, "blend")
                 if r.kind == "PSD" or r.clipping:
                     u.prop(self, "clipping")
                 if not self.clipping:
                     u.prop(self, "preserve_alpha")
+            if blending.visual(r):
                 u.prop(self, "matte_mode")
                 if self.matte_mode != "NONE":
                     u.prop_search(self, "matte_source", s, "objects")

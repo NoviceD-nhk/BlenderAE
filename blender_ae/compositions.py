@@ -114,7 +114,7 @@ def hidden_at(driver, segments):
         ):
             checks = ["True"]
             break
-        if not permitted(parent, row):
+        if not row.is_matte and not permitted(parent, row):
             checks = ["True"]
             break
         low = max(low, (row.first - b) / a)

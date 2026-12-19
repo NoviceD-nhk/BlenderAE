@@ -100,7 +100,7 @@ def visible(ctx, r):
     return (
         r.obj
         and r.kind not in EXCLUDED
-        and r.enabled
+        and (r.enabled or r.is_matte)
         and r.first <= f < r.end
         and (
             not r.obj.hide_viewport or r.kind in {"COMP", "ADJUST"} and compositions.permitted(ctx.scene, r)
@@ -235,6 +235,21 @@ def handle(ctx, xy, r):
 def hit(ctx, xy):
     s = ctx.scene
     rows = s.bae.layers
+    current = model.active(s)
+    # A hidden matte is edited from its selected bounds without intercepting
+    # clicks on layers below when the user has selected something else.
+    if (
+        current
+        and current.is_matte
+        and not current.enabled
+        and not current.locked
+        and visible(ctx, current)
+    ):
+        from mathutils.geometry import intersect_point_quad_2d
+
+        box = bounds(ctx, current)
+        if box and intersect_point_quad_2d(xy, *box[::2]):
+            return current
     for r in rows:
         if r.kind in {"NULL", "LIGHT", "FIELD"} and not r.locked and visible(ctx, r):
             location = screen(ctx, r.obj.matrix_world.translation)

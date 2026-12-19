@@ -1,0 +1,6 @@
+/.work/
+__pycache__/
+*.py[cod]
+*.blend[0-9]*
+/dist/
+*.log

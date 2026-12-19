@@ -65,9 +65,9 @@ def keyboard(ctx, event):
     k = event.type
     from . import toolbar
 
-    if event.ctrl and event.shift and k == "H":
+    if k == "H" and event.ctrl and event.shift:
         return ("viewer", "BOUNDS")
-    if event.ctrl and not event.shift and not event.alt and k in toolbar.CONTROL:
+    if k in toolbar.CONTROL and event.ctrl and not event.shift and not event.alt:
         return ("viewer", toolbar.CONTROL[k])
     if k in toolbar.KEYS and not event.ctrl and not event.alt and not event.shift:
         return ("viewer", toolbar.KEYS[k])

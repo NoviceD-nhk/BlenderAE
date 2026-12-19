@@ -97,3 +97,23 @@ def exercise(uid):
     assert len(C.scene.bae.layers)==4,len(C.scene.bae.layers)
     print("OK duplicate and undo",flush=True)
     assert not paint.errors,paint.errors
+
+    fx=materials.effects(row().obj)[0]
+    yield from gesture(hit(('nodes',fx['bae_fx']),'LEFT'))
+    yield .4
+    area=workspace.node_area(C)
+    assert area and area.spaces.active.edit_tree==fx.node_tree,(area,area.spaces.active.edit_tree if area else None)
+    print("OK open node group",flush=True)
+    from blender_ae import nodes
+    items=nodes.library(area.spaces.active)
+    print('NODE COUNT',len(items),flush=True)
+    assert len(items)>35
+    assert 'ShaderNodeGamma' in items
+    nodes.add(C,'ShaderNodeGamma')
+    assert materials.edited(fx)
+    yield .2
+    bpy.ops.screen.screenshot(filepath=str(ROOT/'.work/nodes.png'))
+    yield from gesture(hit(('leave_nodes',)))
+    assert not workspace.node_area(C)
+    assert not paint.errors,paint.errors
+    print("OK edit and return",flush=True)

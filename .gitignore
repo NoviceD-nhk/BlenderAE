@@ -1,4 +1,5 @@
 /.work/
+/.local/
 __pycache__/
 *.py[cod]
 *.blend[0-9]*

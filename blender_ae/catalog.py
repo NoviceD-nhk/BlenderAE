@@ -225,6 +225,14 @@ FX.update(LETTER_FX)
 # These use the same layer-local, re-sampleable shader as the other filters.
 # Keep this registry importable by the offline catalog without importing bpy.
 FILTERS = {
+    "maskfx": {
+        "E09.22": "SCRIBBLE",
+        "E09.23": "PATH_STROKE",
+        "E09.24": "VEGAS",
+        "E07.26": "RESHAPE",
+        "E07.29": "SMEAR",
+        "E11.06": "INNER_OUTER",
+    },
     "wipes": {
         "E20.01": "CARD_WIPE",
         "E20.02": "GLASS_WIPE",

@@ -455,6 +455,7 @@ def inspector(c, ctx, r):
     corner_ids = {}
     letters = set()
     tables = {}
+    path_effects = {}
     for m in sorted(materials.modifiers(obj), key=lambda item: bool(layerfx.kind_of(item))):
         effect = layerfx.kind_of(m)
         if effect in layerfx.CORNERS:
@@ -490,6 +491,7 @@ def inspector(c, ctx, r):
             from . import paths
 
             inputs.extend(paths.controls(obj, n))
+            path_effects[n["bae_fx"]] = n.get("kind")
         items.append(
             (
                 "图层效果",
@@ -548,6 +550,10 @@ def inspector(c, ctx, r):
         y += 3
         if nodes:
             c.btn(11, y, 72, 18, "编辑节点", "nodes", uid, icon="NODETREE", bg=None, col=BLUE, size=10)
+            if uid in path_effects:
+                c.btn(87, y, 71, 18, "钢笔路径", "tool", "PEN", bg=None, col=BLUE, size=10)
+                if not edited and path_effects[uid] in {"RESHAPE", "SMEAR", "INNER_OUTER"}:
+                    c.label(160, y + 9, "蒙版模式设为无", DIM, 9.4, w - 167)
             if uid in letters:
                 c.btn(87, y, 72, 18, "编辑文字", "lettering", r.name, uid[2:], bg=None, col=BLUE, size=10)
                 if obj.modifiers[uid[2:]].node_group.get("bae_layerfx") == "PATH_TEXT":
@@ -579,7 +585,7 @@ def inspector(c, ctx, r):
                     if uid in corner_ids
                     else 91
                 )
-                if uid in tables or uid in letters:
+                if uid in tables or uid in letters or uid in path_effects:
                     left = (
                         226
                         if uid in letters
@@ -620,7 +626,35 @@ def inspector(c, ctx, r):
                         size=13,
                     )
                 value_width = min(110, max(55, w * 0.41)) if ch.choices else 56
-                c.label(29, y + 10, ch.label, TEXT, 9.9, w - (45 if vector else 49 + value_width))
+                locator = (
+                    vector
+                    and ch.unit == "m"
+                    and len(ch.indices) == 2
+                    and tag.startswith("fx:")
+                    and obj.get("bae_size")
+                    and not uid.startswith("m:")
+                )
+                c.label(
+                    29,
+                    y + 10,
+                    ch.label,
+                    TEXT,
+                    9.9,
+                    w - (66 if locator else 45 if vector else 49 + value_width),
+                )
+                if locator:
+                    c.iconbtn(
+                        w - 38,
+                        y,
+                        21,
+                        20,
+                        "PIVOT_CURSOR",
+                        "tool",
+                        "POINT",
+                        tag,
+                        col=BLUE if p.tool == "POINT" else DIM,
+                        size=15,
+                    )
                 if ch.is_color:
                     color_field(c, w - 70, y + 10, 56, r, tag, ch)
                 elif not vector:

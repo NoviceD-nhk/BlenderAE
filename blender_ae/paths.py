@@ -166,8 +166,58 @@ def combine_mask(g, i, signed, previous, used):
     return v, g.maximum(used, g.op("GREATER_THAN", m, 1.5))
 
 
+CAGE = 12
+
+
+def guide_points(g, n, i):
+    length = count(n, i)
+
+    def read(j, label):
+        return g.start.outputs.get(name(i, f"{label} {j + 1}"))
+
+    for j in range(CAGE):
+        v = (j / CAGE) * (length if is_closed(n, i) else length - 1)
+        a, b = int(v), (int(v) + 1) % length
+        u = v - a
+        p, q = read(a, "蒙版点"), read(b, "蒙版点")
+        ha, hb = read(a, "手柄"), read(b, "手柄")
+        if u == 0:
+            yield p
+            continue
+        t = u * u * (3 - 2 * u) if ha or hb else u
+        xy = g.vec("ADD", p, g.scale(g.vec("SUBTRACT", q, p), t))
+        if ha:
+            xy = g.vec("ADD", xy, g.scale(ha, 3 * u * (1 - u) * (1 - u)))
+        if hb:
+            xy = g.vec("SUBTRACT", xy, g.scale(hb, 3 * u * u * (1 - u)))
+        yield xy
+
+
+def ensure_guide(obj, n):
+    if n and not n.get("bae_guide"):
+        n["bae_guide"] = True
+        rebuild(obj, n)
+
+
+def guide(g, label, default):
+    measure = measure_socket(g, label, default)
+    points = []
+    for j in range(CAGE):
+        key = f"{MEASURE} · {label}.{j}"
+        d.new_socket(g.t, key, "NodeSocketVector").hide_value = True
+        points.append(g.start.outputs[key])
+    g.t["bae_guide"] = True
+    return measure, points
+
+
 def rebuild(obj, n):
     t = n.node_tree
+    if n.get("bae_guide"):
+        for i in indices(n):
+            for j in range(CAGE):
+                key = f"{record(i)}.{j}"
+                if not n.outputs.get(key):
+                    d.new_socket(t, key, "NodeSocketVector", True)
     t.nodes.clear()
     g = Builder(t)
     out = materials.node(t, "NodeGroupOutput", 1000)
@@ -180,6 +230,9 @@ def rebuild(obj, n):
         signed, dist, arc, length = measure(g, n, i, point)
         local = g.combine(signed, arc, length)
         g.wire(local, out.inputs[record(i)])
+        if n.get("bae_guide"):
+            for j, pt in enumerate(guide_points(g, n, i)):
+                g.wire(pt, out.inputs[f"{record(i)}.{j}"])
         order = g.combine(signed, g.add(total, arc), 0)
         total = g.add(total, length)
         if best is None:
@@ -286,6 +339,8 @@ def append(row, points, tangents=None, closed=True):
     n[IDS] = ",".join(str(v) for v in (*indices(n), i))
     n[ACTIVE] = len(indices(n))
     n["bae_next_path"] = i + 1
+    if any(f.node_tree.get("bae_guide") for f in materials.effects(obj)):
+        n["bae_guide"] = True
     rebuild(obj, n)
     row.expanded = "V"
     return n
@@ -337,7 +392,18 @@ def bind(t, n, mask, source=None):
         source = n
     for label in n.node_tree["bae_paths"].split("|"):
         desired = source.get("bae_target_" + label, source.node_tree.get("bae_target_" + label, ALL))
-        target = n.inputs[MEASURE + " · " + label]
+        key = MEASURE + " · " + label
+        target = n.inputs[key]
+        if n.inputs.get(key + ".0"):
+            for j in range(CAGE):
+                src = mask.outputs.get(f"{desired}.{j}") if mask else None
+                dst = n.inputs[f"{key}.{j}"]
+                if src:
+                    t.links.new(src, dst)
+                else:
+                    for link in list(dst.links):
+                        t.links.remove(link)
+                    dst.default_value = (0, 0, 0)
         socket = mask.outputs.get(desired) if mask else None
         if socket:
             t.links.new(socket, target)

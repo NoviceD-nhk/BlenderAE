@@ -304,6 +304,25 @@ def check_layer_effects(s):
     yield from gesture(hit(("fxop", "m:" + m.name, "delete"), "LEFT"))
     s.frame_set(30)
     print("OK text path", flush=True)
+    p.query = "CC 旋涡条纹"
+    workspace.redraw()
+    yield 0.34
+    yield from gesture(hit(("effect", "E07.12"), "RIGHT"), hit(("bar", uid)))
+    fx = materials.effects(card.obj)[-1]
+    tag, ch = next((t, c) for t, c in materials.fx_controls(fx) if c.label == "到")
+    yield from gesture(hit(("clock", uid, tag), "LEFT"))
+    yield from gesture(hit(("tool", "POINT", tag), "LEFT"))
+    assert p.tool == "POINT", p.tool
+    s.frame_set(56)
+    yield 0.2
+    yield from gesture(view(0.5, 0.1), view(1.25, -0.75))
+    assert abs(ch.values()[0] - 1.25) < 0.04 and abs(ch.values()[1] + 0.75) < 0.04, ch.values()
+    assert ch.times() == [30, 56], ch.times()
+    yield from press("RET", view(0, 0))
+    assert not p.tool
+    yield from gesture(hit(("fxop", fx["bae_fx"], "delete"), "LEFT"))
+    s.frame_set(30)
+    print("OK direct shader handle", flush=True)
     p.query = "投影"
     workspace.redraw()
     yield 0.3

@@ -143,9 +143,16 @@
 
 「卡片擦除」「CC 玻璃擦除」「CC 扭曲」和「CC 溶解」可选「无」来露出时间轴下层，也可选本图层或另一图层。删除被引用的图层后回到「无」。卡片擦除在图层内投影每个小格，格子之间不作三维碰撞或投影，也不调用全局灯光。三种卡片预设可调行列、翻转顺序和抖动。CC 图像擦除用指定通道及手动柔和度，不估计自适应运动模糊。
 
+## 在蒙版路径上绘制和变形
+
+- 「描边」按路径弧长处理开始、结束及笔刷间距。选择单条路径、全部蒙版或依次绘制。钢笔路径可在添加效果前后绘制。选择「在透明背景上」只保留笔迹，「显示原始图像」让图层沿笔迹出现。涂写根据路径和角度生成手绘排线。勾画用路径弧长制作跑灯，选图像轮廓时用局部阈值和极角估算，凹形物体、孔洞及多轮廓的灯距可能不均匀。
+- [涂抹和改变形状](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)用闭合路径控制变形。先画边界、再画源、最后画目标，按 M 逐条把蒙版模式设为「无」。改变形状也可只画源和目标。两条路径从对应位置起笔并按相同方向画，效果更稳定。按 12 个轮廓点拟合，未提供逐点手动对应。
+- [内部/外部键](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/work-with-keying-effects/keying-effects.html)可用单圈和半径，或内外两圈。蒙版模式同样设为「无」。对边界两侧取样，估算前景颜色及透明度，细发丝和半透明物体有局限。
+- 「效果控件」里以米为单位的平面定位参数可点右侧十字图标，直接在预览中单击或拖动，秒表开启后会按帧记录。回车完成，拖动期间按 Esc 撤销该次变化。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 249 个效果、577 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 255 个效果、577 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

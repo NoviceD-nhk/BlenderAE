@@ -397,6 +397,8 @@ def add(obj, kind):
         from . import paths
 
         paths.migrate(obj, t.nodes.get("BA.Mask"))
+        if built.get("bae_guide"):
+            paths.ensure_guide(obj, t.nodes.get("BA.Mask"))
     rewire(obj, stack + [n])
     if built.get("bae_signal"):
         from . import sound_view

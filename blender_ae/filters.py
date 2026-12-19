@@ -569,6 +569,7 @@ def build(obj, kind):
             from . import materials
 
             g.procedural = any(n.get("kind") in {"NOISE", "FINE", "CLOUD"} for n in materials.effects(obj))
+        g.obj = obj
         g.fps = rate(scene)
         g.movie_fps = (
             row.media_fps

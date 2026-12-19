@@ -55,6 +55,8 @@ def activate(scene, tool, modifier=""):
         or (not text_path and (r.kind not in deform.SUPPORTED or r.obj.type != "MESH"))
     ):
         raise ValueError("请先选择未锁定的图片、视频、纯色或平面形状图层")
+    if tool == "POINT" and not animation.resolve(r, modifier):
+        raise ValueError("找不到这个位置参数")
     if tool == "CORNER":
         mod = r.obj.modifiers.get(modifier)
         if not mod or layerfx.kind_of(mod) not in layerfx.CORNERS | {"PATH_TEXT"} or not mod.show_viewport:
@@ -64,12 +66,13 @@ def activate(scene, tool, modifier=""):
         uid=r.name, points=[], tangents=[], modifier=modifier, append=tool == "PEN" and modifier == "NEW"
     )
     scene.bae.tool = tool
-    r.expanded = {"PIN": "I", "CORNER": "E", "PEN": "V"}[tool]
+    r.expanded = {"PIN": "I", "CORNER": "E", "PEN": "V", "POINT": "E"}[tool]
     scene.bae.scroll = scene.bae.layers.find(r.name) * 22
     canvas.status["text"] = {
         "PIN": "单击添加，拖动变形，Esc 退出",
         "PEN": "单击画直线，拖出曲线，回车闭合",
         "CORNER": "拖动四角，回车完成",
+        "POINT": "单击或拖动定位，回车完成",
     }[tool]
     if tool == "CORNER" and layerfx.kind_of(mod) in {warp.BEZIER, warp.MESH, "PATH_TEXT"}:
         canvas.status["text"] = "拖动顶点或切点，回车完成"
@@ -122,7 +125,7 @@ class MaskSurface:
 
 
 def mask_surface(ctx, obj):
-    if ctx.scene.bae.tool != "PEN":
+    if ctx.scene.bae.tool not in {"PEN", "POINT"}:
         return None
     mod = deform.pin_modifier(obj)
     corners = [m for m in layerfx.corners(obj) if m.show_viewport]
@@ -174,6 +177,11 @@ def unproject(ctx, obj, x, y):
 def handles(ctx, r):
     if ctx.scene.bae.tool == "PIN":
         yield from deform.pin_channels(r.obj)
+    elif ctx.scene.bae.tool == "POINT":
+        tag = state.get("modifier", "")
+        ch = animation.resolve(r, tag)
+        if ch:
+            yield tag, ch
     elif ctx.scene.bae.tool == "CORNER":
         mod = r.obj.modifiers.get(state.get("modifier", ""))
         if mod and mod.show_viewport:
@@ -438,7 +446,13 @@ def draw():
             c.line(*points[a], *points[b], "102a45", 2.5)
             c.line(*points[a], *points[b], "7bc8ff", 1)
     for i, (x, y) in enumerate(points):
-        if corner:
+        if ctx.scene.bae.tool == "POINT":
+            for size, col in ((5, "102338"), (3, "79bfff")):
+                c.dot(x, y, size, col)
+            for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                for width, col in ((3, "102338"), (1, "82c5ff")):
+                    c.line(x + dx * 5, y + dy * 5, x + dx * 12, y + dy * 12, col, width)
+        elif corner:
             c.rect(x - 5, y - 5, 10, 10, "102338")
             c.rect(x - 4, y - 4, 8, 8, "80c7fc")
             c.rect(x - 2, y - 2, 4, 4, "17324c")
@@ -455,6 +469,9 @@ def draw():
             if editing_mask(r)
             else "单击定点  ·  拖出曲线  ·  回车闭合  ·  Shift 回车保留开放路径"
         )
+    elif ctx.scene.bae.tool == "POINT":
+        ch = animation.resolve(r, state.get("modifier", ""))
+        message = (ch.label if ch else "") + "  ·  单击或拖动定位  ·  回车完成"
     elif brush:
         message = brush_message
     elif m:
@@ -467,6 +484,16 @@ def draw():
     c.rect(12, 48, width, 22, "151515d8")
     c.label(22, 59, message, canvas.TEXT, 10.8, width - 18)
     c.finish()
+
+
+def move_point(op, ch, pos):
+    for i, value in enumerate(pos):
+        ch.set(i, value)
+    if op.armed:
+        ch.auto(op.time, 0)
+        if len(ch.fcurves()) < len(ch.indices):
+            ch.auto(op.time, 1)
+    op.changed = True
 
 
 class BAE_OT_points(bpy.types.Operator):
@@ -548,6 +575,8 @@ class BAE_OT_points(bpy.types.Operator):
                         self.handle_sign = sign
                         self.center = vertex
                         closest = d
+        if ctx.scene.bae.tool == "POINT" and not close_path:
+            self.tag = state.get("modifier", "")
         if self.tag:
             surface = surface_modifier(ctx, r)
             if surface:
@@ -567,9 +596,12 @@ class BAE_OT_points(bpy.types.Operator):
                 (fc.array_index, pt.co.y, pt.interpolation) for fc, pt in ch.keys_at(self.time)
             ]
             self.armed = bool(ch.fcurves())
+            if ctx.scene.bae.tool == "POINT":
+                move_point(self, ch, pos)
+                workspace.redraw(ctx)
             ctx.window_manager.modal_handler_add(self)
             return {"RUNNING_MODAL"}
-        if ctx.scene.bae.tool == "CORNER":
+        if ctx.scene.bae.tool in {"CORNER", "POINT"}:
             if close_path:
                 stop(ctx.scene)
                 return {"CANCELLED"}
@@ -670,13 +702,7 @@ class BAE_OT_points(bpy.types.Operator):
             if pos:
                 if self.handle_sign:
                     pos = (Vector(pos) - self.center) * self.handle_sign
-                for i, value in enumerate(pos):
-                    ch.set(i, value)
-                if self.armed:
-                    ch.auto(self.time, 0)
-                    if len(ch.fcurves()) < len(ch.indices):
-                        ch.auto(self.time, 1)
-                self.changed = True
+                move_point(self, ch, pos)
                 workspace.redraw(ctx)
         if event.type == "LEFTMOUSE" and event.value == "RELEASE":
             finish(ctx, sync=False)

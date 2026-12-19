@@ -59,6 +59,10 @@ def follow_selection():
                 area.tag_redraw()
         return 1.0 / max(24, min(60, s.render.fps))
     ob = ctx.view_layer.objects.active
+    if ob and ob.type == "FONT" and any(m.type == "NODES" for m in ob.modifiers):
+        from . import text_motion
+
+        text_motion.sync(ob)
     sig = (s.as_pointer(), ob.as_pointer() if ob else 0)
     if ob and sig != _previous and ob.select_get() and not canvas.typing:
         r = next((r for r in s.bae.layers if r.obj == ob or r.name == ob.get("bae_proxy")), None)

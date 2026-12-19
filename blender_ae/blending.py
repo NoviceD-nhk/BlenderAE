@@ -36,7 +36,7 @@ def sync_transparency(obj):
     filtered = not mat.get("lit") and any(
         n.node_tree.get("bae_filter") and not n.mute for n in materials.effects(obj)
     )
-    if shadow or filtered or mat.get("bae_blend", "NORMAL") != "NORMAL":
+    if shadow or filtered or tree.nodes.get("BA.TextFade") or mat.get("bae_blend", "NORMAL") != "NORMAL":
         if "bae_old_render" not in mat:
             mat["bae_old_render"] = mat.surface_render_method
             mat["bae_old_overlap"] = mat.use_transparency_overlap

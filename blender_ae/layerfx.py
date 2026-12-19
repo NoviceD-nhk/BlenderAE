@@ -195,7 +195,12 @@ def silhouette(g, obj, kind):
     if obj.type in {"FONT", "CURVE"}:
         fill = g.geo("FillCurve")
         g.wire(source, fill.inputs[0])
-        source = fill.outputs[0]
+        mesh = g.geo("SeparateComponents")
+        g.wire(source, mesh.inputs[0])
+        joined = g.geo("JoinGeometry")
+        g.wire(mesh.outputs["Mesh"], joined.inputs[0])
+        g.wire(fill.outputs[0], joined.inputs[0])
+        source = joined.outputs[0]
     if kind == "SHADOW":
         angle = g.mul(g.parameter("方向", 135, -36000, 36000), 0.017453292519943295)
         dist = g.mul(g.parameter("距离", 5, 0, 4000), pixel)

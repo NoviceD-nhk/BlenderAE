@@ -448,6 +448,8 @@ def inspector(c, ctx, r):
         if effect in layerfx.CORNERS:
             corner_ids.add("m:" + m.name)
         kind = "图层效果" if effect else ("物理模拟" if m.type == "CLOTH" else "修改器")
+        if effect == "TEXT_MOTION":
+            kind = "文字动画"
         items.append(
             (
                 kind,

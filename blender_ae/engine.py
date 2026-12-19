@@ -180,7 +180,14 @@ def text_data(name, text):
     d.body = text
     d.align_x, d.align_y = "CENTER", "CENTER"
     d.size = 1.0
-    if any(ord(ch) > 255 for ch in text):
+    ensure_text_font(d)
+    return d
+
+
+def ensure_text_font(d):
+    if d.font and d.font.filepath and d.font.filepath != "<builtin>":
+        return
+    if any(ord(ch) > 255 for ch in d.body):
         for path in (
             os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts/msyh.ttc"),
             "/System/Library/Fonts/PingFang.ttc",
@@ -192,7 +199,6 @@ def text_data(name, text):
                     break
                 except RuntimeError:
                     pass
-    return d
 
 
 def create(
@@ -532,6 +538,10 @@ def copy_object(src):
             m.node_group = m.node_group.copy()
             animation.isolate(m.node_group)
     if clone.active_material and clone.active_material.get("bae"):
+        if clone.type == "FONT":
+            from . import text_motion
+
+            text_motion.sync(clone, drivers=True)
         stack = materials.effects(clone)
         if any(n.node_tree.get("bae_filter") for n in stack):
             materials.rewire(clone, stack)

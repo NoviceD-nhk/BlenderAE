@@ -98,6 +98,25 @@ def run():
     yield 0.4
     assert not paint.errors, paint.errors
     yield from check_layer_effects(s)
+    r = engine.create(s, "TEXT", "标题", text="用设计讲故事", color=(1, 0.92, 0.78, 1))
+    uid = r.name
+    r.obj.location.z = 0.5
+    engine.refresh(s)
+    model.select(s, r)
+    s.frame_set(0)
+    yield from gesture(hit(("library", "PRESET"), "RIGHT"))
+    p.query = "打字机"
+    workspace.redraw()
+    yield 0.35
+    yield from gesture(hit(("effect", "P16.27"), "RIGHT"), hit(("bar", uid)))
+    yield 0.5
+    mod = next(materials.modifiers(r.obj))
+    tag, ch = next(materials.mod_controls(mod))
+    assert ch.label == "进度" and len(ch.times()) == 2 and "U" in r.expanded
+    assert hit(("key", uid, tag, 0.0))
+    assert hit(("clock", uid, tag), "LEFT")
+    assert not paint.errors, paint.errors
+    print("OK typewriter controls", flush=True)
     print("STARTUP PASS", flush=True)
 
 

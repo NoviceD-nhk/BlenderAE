@@ -486,6 +486,8 @@ def modifiers(obj):
                     m.node_group.get("bae_anchor")
                     or m.node_group.get("bae_pins")
                     or m.node_group.get("bae_padding")
+                    or m.node_group.get("bae_text_source")
+                    or m.node_group.get("bae_text_finish")
                 )
             ):
                 continue
@@ -513,6 +515,13 @@ def mod_controls(m):
                     if m.node_group.get("bae_layerfx") and kind == "VECTOR":
                         ch.indices = (0, 1)
                         ch.unit = "m"
+                    if m.node_group.get("bae_layerfx") == "TEXT_MOTION":
+                        if s.name == "进度" or "缩放" in s.name:
+                            ch.unit, ch.step = "%", 0.5
+                        elif "旋转" in s.name:
+                            ch.unit, ch.step = "°", 0.5
+                        elif "偏移" in s.name or s.name == "半径":
+                            ch.unit, ch.step = "m", 0.01
                     if m.node_group.get("bae_layerfx") in {"SHADOW", "RADIAL_SHADOW"}:
                         ch.unit = {
                             "不透明度": "%",
@@ -603,9 +612,14 @@ def change(obj, uid, action):
 
             group = n.node_group if n.type == "NODES" else None
             shadow = layerfx.kind_of(n) in layerfx.SHADOWS
+            text = layerfx.kind_of(n) == "TEXT_MOTION"
             obj.modifiers.remove(n)
             if shadow:
                 layerfx.shadow_material(obj)
+            elif text:
+                from . import text_motion
+
+                text_motion.cleanup(obj)
             if group and group.get("bae_layerfx") and not group.users:
                 bpy.data.node_groups.remove(group)
             layerfx.adjust_mesh(obj)

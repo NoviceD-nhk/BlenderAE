@@ -434,7 +434,11 @@ class BAE_OT_dialog(bpy.types.Operator):
                         engine.set_parent(r, parent)
                     r.obj.name = self.title or r.obj.name
                     if r.obj.type == "FONT":
+                        from . import text_motion
+
                         r.obj.data.body = self.body
+                        engine.ensure_text_font(r.obj.data)
+                        text_motion.sync(r.obj)
                     if r.kind in {"TEXT", "SOLID", "MESH", "SHAPE", "GEOMETRY"} and materials.tree_for(
                         r.obj
                     ):

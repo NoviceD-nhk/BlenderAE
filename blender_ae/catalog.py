@@ -10,6 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .recipes import SHADER_PRESETS, TRANSITIONS
+from .text_recipes import TEXT_PRESETS
 
 
 @dataclass(frozen=True)
@@ -233,11 +234,6 @@ ANIM.update(
         "P08.18": ("bungee", "in"),
         "P08.23": ("inset", "in"),
         "P16.00": ("spiral", "in"),
-        "P16.09": ("bottom", "in"),
-        "P16.10": ("zoom_flip", "in"),
-        "P16.16": ("slowfade", "in"),
-        "P16.17": ("drift_in", "in"),
-        "P17.02": ("slowfade", "out"),
         "P27.00": ("shrink", "in"),
         "P27.03": ("grow", "out"),
         "P27.05": ("grow", "in"),
@@ -261,7 +257,7 @@ ANIM.update(
 def status(code):
     if code in FX:
         return "可用" if FX[code] in BASIC else "近似"
-    if any(code in d for d in (ANIM, SHADER_PRESETS, TRANSITIONS)):
+    if any(code in d for d in (ANIM, SHADER_PRESETS, TRANSITIONS, TEXT_PRESETS)):
         return "近似"
     return "待实现"
 
@@ -300,6 +296,10 @@ def apply(scene, row, code):
     if code in FX:
         kind = FX[code]
         return materials.add(row.obj, kind)
+    if code in TEXT_PRESETS:
+        from . import text_motion
+
+        return text_motion.apply(scene, row, code)
     if code in ANIM:
         from . import presets
 

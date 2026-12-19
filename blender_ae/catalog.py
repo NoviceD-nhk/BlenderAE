@@ -225,6 +225,20 @@ FX.update(LETTER_FX)
 # These use the same layer-local, re-sampleable shader as the other filters.
 # Keep this registry importable by the offline catalog without importing bpy.
 FILTERS = {
+    "immersive": {
+        "E10.00": "VR_BLUR",
+        "E10.01": "VR_ABERRATION",
+        "E10.02": "VR_GRADIENT",
+        "E10.03": "VR_CONVERTER",
+        "E10.04": "VR_DENOISE",
+        "E10.05": "VR_GLITCH",
+        "E10.06": "VR_FRACTAL",
+        "E10.07": "VR_GLOW",
+        "E10.08": "VR_TO_SPHERE",
+        "E10.09": "VR_ROTATE",
+        "E10.10": "VR_SHARPEN",
+        "E10.11": "VR_TO_PLANE",
+    },
     "colorfx": {
         "E06.00": "AUTO_COLOR",
         "E06.01": "AUTO_CONTRAST",

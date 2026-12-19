@@ -122,9 +122,15 @@
 
 「自动颜色」「自动对比度」「自动色阶」「色调均化」与「颜色链接」按[颜色校正效果说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)实现。为保持动态预览，使用 16 至 30 个分布采样点估计颜色统计，细小色块可能漏采。视频的瞬时平滑增加前后两个时间样本。「CC 内核」可编辑九个系数和除数。「Lumetri 颜色」覆盖基本校正、创意、曲线、分区色彩、HSL 辅助和晕影。RGB 曲线在节点编辑器内调整，原厂外观库和自动匹配尚未接入。
 
+## 沉浸式视频
+
+12 种 VR 效果参照 [Adobe 沉浸式视频说明](https://helpx.adobe.com/after-effects/desktop/immersive-video-and-vr/immersive-video-effects/vr-effects.html)实现。先选单眼、上下或并排布局，再调整水平、垂直视场。模糊、降噪、发光、锐化在球面方向上邻域取样。球面旋转可反转，平面投影区分源旋转和投影旋转。
+
+为避免左右眼在经度接缝处混色，VR 素材图像取样使用最近邻，放大时可能出现锯齿。转换器支持等距柱状、全天幕鱼眼、球形贴图、水平与垂直十字立方体、透视平面。输出仍占当前图层范围，需自己指定目标合成的宽高比。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 215 个效果、562 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 227 个效果、562 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

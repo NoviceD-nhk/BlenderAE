@@ -227,6 +227,10 @@ def bind(mat, target, prefix):
     src = Source(new_input(), mat)
     try:
         src.build(prefix, mask_enabled=target.get("kind") not in {"DISPLACE_TIME", "TIMEWARP"})
+        if tree.get("bae_wrap_uv") and (texture := src.t.nodes.get("BA.Image")):
+            # A discontinuous longitude across a stereo seam otherwise selects
+            # a mip level that includes pixels from both eyes.
+            texture.interpolation = "Closest"
         start = next(n for n in tree.nodes if n.bl_idname == "NodeGroupInput")
         if tree.get("bae_temporal"):
             from . import temporal

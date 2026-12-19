@@ -30,13 +30,15 @@ def render():
     pix = np.asarray(im.pixels[:]).reshape((128, 128, 4))
     bpy.data.images.remove(im)
     print("mask pixels", pix[64, 64, 3], pix[64, 86, 3], flush=True)
-    return pix[64, 64, 3], pix[64, 86, 3]
+    return pix[:, :, 3]
 
 
-inner, outer = render()
+alpha = render()
+inner, outer = alpha[64, 64], alpha[64, 86]
 assert inner > 0.85 and outer < 0.15
 animation.channels(r)["mask:inv"].set(0, 1)
-inner, outer = render()
+alpha = render()
+inner, outer = alpha[64, 64], alpha[64, 86]
 assert inner < 0.15 and outer > 0.85
 print("MASK PASS")
 p1 = deform.add_pin(r, (-1.0, 0), 0)
@@ -58,5 +60,22 @@ assert deform.pin_modifier(clone.obj).node_group != deform.pin_modifier(s.bae.la
 deform.remove(clone, "PEN")
 deform.remove(clone, "PIN")
 assert not deform.pin_modifier(clone.obj)
+engine.delete(s, clone)
+engine.delete(s, s.bae.layers[rid])
+curve = engine.create(s, "SOLID", size=(6, 6), color=(1, 1, 1, 1))
+points = [(0, -2), (2, 0), (0, 2), (-2, 0)]
+a = 1.1045695
+deform.mask(curve, points, [(a, 0), (0, a), (-a, 0), (0, -a)])
+hand = animation.channels(curve)["mask:handle:0"]
+hand.insert(0)
+hand.set(0, 0.5)
+hand.insert(12)
+s.frame_set(0)
+alpha = render()
+assert alpha[79, 79] > 0.85 and alpha[86, 86] < 0.15 and alpha[64, 64] > 0.85
+assert abs(hand.values()[0] - a) < 0.0001
+s.frame_set(6)
+assert abs(hand.values()[0] - (a + 0.5) / 2) < 0.0001
+print("BEZIER PASS")
 print("DEFORM PASS")
 blender_ae.unregister()

@@ -8,6 +8,8 @@ from bpy_extras.view3d_utils import (
     region_2d_to_vector_3d,
 )
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+from mathutils.geometry import barycentric_transform
 
 from . import animation, canvas, deform, model, workspace
 from .dialogs import finish
@@ -32,12 +34,12 @@ def activate(scene, tool):
     if not r or not r.obj or r.locked or r.kind not in deform.SUPPORTED or r.obj.type != "MESH":
         raise ValueError("请先选择未锁定的图片、视频、纯色或平面形状图层")
     state.clear()
-    state.update(uid=r.name, points=[])
+    state.update(uid=r.name, points=[], tangents=[])
     scene.bae.tool = tool
     r.expanded = "I" if tool == "PIN" else "V"
     scene.bae.scroll = scene.bae.layers.find(r.name) * 22
     canvas.status["text"] = (
-        "单击添加，拖动变形，Esc 退出" if tool == "PIN" else "单击绘制，回车闭合，Esc 退出"
+        "单击添加，拖动变形，Esc 退出" if tool == "PIN" else "单击画直线，拖出曲线，回车闭合"
     )
     workspace.redraw()
 
@@ -56,7 +58,60 @@ def anchor(obj):
     return getattr(mod.properties.inputs, key).value.copy() if mod else Vector((0, 0, 0))
 
 
+class MaskSurface:
+    """Project and pick on the evaluated mesh with exactly its texture coordinates."""
+
+    def __init__(self, mesh, size, offset):
+        w, h = size
+        uv = mesh.uv_layers.active.uv
+        raw = [Vector(((v.vector.x - 0.5) * w, (v.vector.y - 0.5) * h, 0)) for v in uv]
+        moved = [mesh.vertices[loop.vertex_index].co + offset for loop in mesh.loops]
+        self.indices = [tuple(face.loops) for face in mesh.loop_triangles]
+        self.surfaces = (raw, moved)
+        self.bvh = tuple(
+            BVHTree.FromPolygons(points, self.indices, all_triangles=True) for points in self.surfaces
+        )
+
+    def convert(self, point, reverse=False):
+        index = int(reverse)
+        pos = Vector((point[0], point[1], 0))
+        near, _, face, _ = self.bvh[index].find_nearest(pos)
+        if face is None:
+            return pos
+        a, b, c = self.indices[face]
+        src, dst = self.surfaces[index], self.surfaces[1 - index]
+        # Pen handles may extend beyond the artwork. Keep the outside distance.
+        mapped = barycentric_transform(near, src[a], src[b], src[c], dst[a], dst[b], dst[c])
+        return mapped + (pos - near)
+
+
+def mask_surface(ctx, obj):
+    if ctx.scene.bae.tool != "PEN":
+        return None
+    mod = deform.pin_modifier(obj)
+    if not mod or not mod.show_viewport:
+        return None
+    offset = anchor(obj)
+    key = (
+        obj.as_pointer(),
+        ctx.scene.frame_current_final,
+        tuple(offset),
+        tuple(tuple(ch.values()) for _, ch in deform.pin_channels(obj)),
+    )
+    if state.get("surface_key") != key:
+        evaluated = obj.evaluated_get(ctx.evaluated_depsgraph_get())
+        mesh = evaluated.data
+        if not mesh or not mesh.uv_layers.active or not mesh.polygons:
+            return None
+        state["surface"] = MaskSurface(mesh, deform.bounds(obj), offset)
+        state["surface_key"] = key
+    return state["surface"]
+
+
 def project(ctx, obj, p):
+    surface = mask_surface(ctx, obj)
+    if surface:
+        p = surface.convert(p)
     world = obj.matrix_world @ (Vector((p[0], p[1], 0)) - anchor(obj))
     return location_3d_to_region_2d(ctx.region, ctx.region_data, world)
 
@@ -72,6 +127,9 @@ def unproject(ctx, obj, x, y):
         return None
     t = -local.z / ray.z
     p = local + t * ray
+    surface = mask_surface(ctx, obj)
+    if surface:
+        p = surface.convert(p, reverse=True)
     return p.x, p.y
 
 
@@ -94,6 +152,63 @@ def projected(ctx, r):
             yield key, result
 
 
+def path_geometry(r):
+    n = deform.mask_node(r.obj)
+    if not n:
+        return list(map(Vector, state.get("points", []))), list(map(Vector, state.get("tangents", [])))
+    pts = []
+    tangents = []
+    for i in range(int(n["points"])):
+        pts.append(Vector(n.inputs[i].default_value[:2]))
+        socket = n.inputs.get(f"手柄 {i + 1}")
+        tangents.append(Vector(socket.default_value[:2]) if socket else Vector((0, 0)))
+    return pts, tangents
+
+
+def pen_handles(ctx, r):
+    pts, tangents = path_geometry(r)
+    for i, (p, tangent) in enumerate(zip(pts, tangents)):
+        if tangent.length < 1e-6:
+            continue
+        for sign in (1, -1):
+            xy = project(ctx, r.obj, p + tangent * sign)
+            if xy is not None:
+                yield i, p, sign, xy
+
+
+def draw_path(c, ctx, r):
+    pts, tangents = path_geometry(r)
+    closed = bool(deform.mask_node(r.obj))
+    for i in range(len(pts) - (0 if closed else 1)):
+        j = (i + 1) % len(pts)
+        a, b = pts[i], pts[j]
+        ha, hb = tangents[i], tangents[j]
+        start = project(ctx, r.obj, a)
+        curved = ha.length + hb.length > 1e-6
+        steps = deform.CURVE_STEPS if curved or mask_surface(ctx, r.obj) else 1
+        for step in range(1, steps + 1):
+            p = b
+            if step < steps:
+                if curved:
+                    u, v, w = deform.bezier_weights(step)
+                    p = a + (b - a) * u + ha * v + hb * w
+                else:
+                    p = a.lerp(b, step / steps)
+            end = project(ctx, r.obj, p)
+            if start is not None and end is not None:
+                segment = (*c.coords(*start), *c.coords(*end))
+                c.line(*segment, "102a45", 3)
+                c.line(*segment, "7bc8ff", 1.25)
+            start = end
+    for _, vertex, _, xy in pen_handles(ctx, r):
+        p = project(ctx, r.obj, vertex)
+        if p is not None:
+            x, y = c.coords(*xy)
+            c.line(*c.coords(*p), x, y, "ffcb68", 1)
+            c.dot(x, y, 4, "382f1d")
+            c.dot(x, y, 2.9, "ffcb68")
+
+
 def draw():
     ctx = bpy.context
     r = current(ctx)
@@ -103,10 +218,7 @@ def draw():
     c = canvas.Canvas(ctx, "POINTS")
     points = [c.coords(*xy) for _, xy in projected(ctx, r)]
     if pen:
-        ends = points[1:] + (points[:1] if deform.mask_node(r.obj) else [])
-        for a, b in zip(points, ends):
-            c.line(*a, *b, "102a45", 3)
-            c.line(*a, *b, "7bc8ff", 1.25)
+        draw_path(c, ctx, r)
     for i, (x, y) in enumerate(points):
         if pen:
             c.rect(x - 4, y - 4, 8, 8, "122334")
@@ -117,7 +229,9 @@ def draw():
             c.dot(x, y, 2, "6d4421")
     if pen:
         message = (
-            "拖动顶点  ·  Esc 退出" if deform.mask_node(r.obj) else "单击添加顶点  ·  回车闭合  ·  退格撤回"
+            "拖动顶点或手柄  ·  Esc 退出"
+            if deform.mask_node(r.obj)
+            else "单击定点  ·  拖出曲线  ·  回车闭合  ·  退格撤回"
         )
     else:
         message = "单击放置图钉  ·  拖动自动打帧  ·  Esc 退出"
@@ -144,12 +258,15 @@ class BAE_OT_points(bpy.types.Operator):
         if event.type == "BACK_SPACE":
             if state["points"]:
                 state["points"].pop()
+                state["tangents"].pop()
             workspace.redraw(ctx)
             return {"CANCELLED"}
         pos = unproject(ctx, r.obj, event.mouse_x, event.mouse_y)
         if pos is None:
             return {"CANCELLED"}
         self.tag = ""
+        self.drawing = False
+        self.handle_sign = 0
         closest = 12 * ctx.preferences.system.ui_scale
         close_path = event.type in {"RET", "NUMPAD_ENTER"}
         if not close_path:
@@ -161,6 +278,14 @@ class BAE_OT_points(bpy.types.Operator):
                         self.tag = tag
                     elif i == 0 and len(state["points"]) >= 3:
                         close_path = True
+            if pen and deform.mask_node(r.obj):
+                for i, vertex, sign, xy in pen_handles(ctx, r):
+                    d = (xy - Vector((event.mouse_region_x, event.mouse_region_y))).length
+                    if d < closest:
+                        self.tag = f"mask:handle:{i}"
+                        self.handle_sign = sign
+                        self.center = vertex
+                        closest = d
         if self.tag:
             ch = animation.resolve(r, self.tag)
             self.old = ch.values()
@@ -179,12 +304,17 @@ class BAE_OT_points(bpy.types.Operator):
                         stop(ctx.scene)
                     return {"CANCELLED"}
                 if close_path:
-                    deform.mask(r, state["points"])
+                    deform.mask(r, state["points"], state["tangents"])
                     state["points"].clear()
+                    state["tangents"].clear()
                 else:
                     state["points"].append(pos)
+                    state["tangents"].append((0, 0))
+                    self.drawing = True
+                    self.press_xy = Vector((event.mouse_x, event.mouse_y))
+                    ctx.window_manager.modal_handler_add(self)
                     workspace.redraw(ctx)
-                    return {"CANCELLED"}
+                    return {"RUNNING_MODAL"}
             else:
                 if close_path:
                     stop(ctx.scene)
@@ -201,6 +331,23 @@ class BAE_OT_points(bpy.types.Operator):
 
     def modal(self, ctx, event):
         r = current(ctx)
+        if self.drawing and r:
+            if event.type in {"ESC", "RIGHTMOUSE", "WINDOW_DEACTIVATE"}:
+                state["points"].pop()
+                state["tangents"].pop()
+                workspace.redraw(ctx)
+                return {"CANCELLED"}
+            if event.type == "MOUSEMOVE":
+                pos = unproject(ctx, r.obj, event.mouse_x, event.mouse_y)
+                if pos:
+                    dist = (Vector((event.mouse_x, event.mouse_y)) - self.press_xy).length
+                    offset = Vector(pos) - Vector(state["points"][-1])
+                    state["tangents"][-1] = tuple(offset) if dist >= 4 else (0, 0)
+                    workspace.redraw(ctx)
+            if event.type == "LEFTMOUSE" and event.value == "RELEASE":
+                # An unfinished path is editor state. Closing it creates one undo step.
+                return {"CANCELLED"}
+            return {"RUNNING_MODAL"}
         ch = animation.resolve(r, self.tag) if r else None
         if not ch:
             return {"CANCELLED"}
@@ -221,10 +368,14 @@ class BAE_OT_points(bpy.types.Operator):
         if event.type == "MOUSEMOVE":
             pos = unproject(ctx, r.obj, event.mouse_x, event.mouse_y)
             if pos:
+                if self.handle_sign:
+                    pos = (Vector(pos) - self.center) * self.handle_sign
                 for i, value in enumerate(pos):
                     ch.set(i, value)
                 if self.armed:
-                    ch.insert(self.time)
+                    ch.auto(self.time, 0)
+                    if len(ch.fcurves()) < len(ch.indices):
+                        ch.auto(self.time, 1)
                 self.changed = True
                 workspace.redraw(ctx)
         if event.type == "LEFTMOUSE" and event.value == "RELEASE":

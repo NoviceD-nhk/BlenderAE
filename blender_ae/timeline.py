@@ -42,6 +42,8 @@ class Track:
 
 
 def num(value, precision=2):
+    if not round(value, precision):
+        return "0"
     return f"{value:.{precision}f}".rstrip("0").rstrip(".") if precision else str(int(value))
 
 

@@ -159,6 +159,12 @@ def mask_channels(obj):
                     n.inputs[i], "default_value", f"蒙版点 {i + 1}", (0, 1), 1, 0.01, "m", indexed=True
                 ),
             )
+            handle = n.inputs.get(f"手柄 {i + 1}")
+            if handle:
+                yield (
+                    f"mask:handle:{i}",
+                    Channel(handle, "default_value", f"手柄 {i + 1}", (0, 1), 1, 0.01, "m", indexed=True),
+                )
         yield (
             "mask:soft",
             Channel(n.inputs["羽化"], "default_value", "蒙版羽化", step=0.005, unit="m", lower=0),
@@ -217,22 +223,77 @@ def edge_group():
     return t
 
 
-def mask(row, points):
+CURVE_STEPS = 12
+
+
+def bezier_weights(step):
+    """Cubic with relative, symmetric handles at the two corners."""
+    u = step / CURVE_STEPS
+    return u * u * (3 - 2 * u), 3 * u * (1 - u) ** 2, -3 * u * u * (1 - u)
+
+
+def curve_edge_group():
+    found = next((g for g in bpy.data.node_groups if g.get("bae_bezier") == CURVE_STEPS), None)
+    if found:
+        return found
+    tree = bpy.data.node_groups.new("蒙版 · 贝塞尔曲线", "ShaderNodeTree")
+    tree["bae_bezier"] = CURVE_STEPS
+    for name in ("像素", "起点", "终点", "起点手柄", "终点手柄"):
+        new_socket(tree, name, "NodeSocketVector")
+    new_socket(tree, "相交", output=True)
+    new_socket(tree, "距离", output=True)
+    inputs = materials.node(tree, "NodeGroupInput", -1650)
+    p, a, b, ha, hb = inputs.outputs[:5]
+    g = Graph(tree)
+    delta = g.vec("SUBTRACT", b, a)
+    start = a
+    total = nearest = None
+    edge = edge_group()
+    # Only curved edges pay the subdivision cost. EEVEE computes the path
+    # from live sockets, including animated handles and parent transforms.
+    for i in range(1, CURVE_STEPS + 1):
+        end = b
+        if i < CURVE_STEPS:
+            u, v, w = bezier_weights(i)
+            end = g.vec("MULTIPLY_ADD", delta, (u,) * 3, a)
+            end = g.vec("MULTIPLY_ADD", ha, (v,) * 3, end)
+            end = g.vec("MULTIPLY_ADD", hb, (w,) * 3, end)
+        e = materials.node(tree, "ShaderNodeGroup", -460, 200 - i * 260)
+        e.node_tree = edge
+        for inp, sock in zip(e.inputs, (p, start, end)):
+            tree.links.new(sock, inp)
+        count, d = e.outputs[:2]
+        total = count if total is None else g.op("ADD", total, count)
+        nearest = d if nearest is None else g.op("MINIMUM", nearest, d)
+        start = end
+    out = materials.node(tree, "NodeGroupOutput", nearest.node.location.x + 280, 0)
+    tree.links.new(total, out.inputs[0])
+    tree.links.new(nearest, out.inputs[1])
+    return tree
+
+
+def mask(row, points, tangents=None):
     obj = row.obj
     if row.kind not in SUPPORTED or obj.type != "MESH" or len(points) < 3:
         raise ValueError("请选择平面画面图层并绘制至少三个点")
     mt = materials.tree_for(obj)
     if not mt:
         raise ValueError("当前材质暂不支持蒙版")
-    mix = next(
-        (n for n in mt.nodes if n.bl_idname == "ShaderNodeMixShader" and n.inputs[0].is_linked), None
-    )
-    if not mix or mask_node(obj):
+    mix = mt.nodes.get("BA.Opacity")
+    if not mix or not mix.inputs[0].is_linked or mask_node(obj):
         raise ValueError("该图层已存在蒙版，或原材质接线已更改")
+    if tangents is not None and len(tangents) != len(points):
+        raise ValueError("蒙版顶点和手柄数量不匹配")
     t = bpy.data.node_groups.new(obj.name + " · 钢笔蒙版", "ShaderNodeTree")
     for i, point in enumerate(points):
         slot = new_socket(t, f"蒙版点 {i + 1}", "NodeSocketVector")
         slot.default_value = (*point[:2], 0)
+    handles = {}
+    for i, vector in enumerate(tangents or []):
+        if abs(vector[0]) + abs(vector[1]) > 1e-6:
+            slot = new_socket(t, f"手柄 {i + 1}", "NodeSocketVector")
+            slot.default_value = (*vector[:2], 0)
+            handles[i] = slot.name
     for title, val, low, high in [("羽化", 0.006, 0, 1000), ("扩张", 0, -1000, 1000), ("反转", 0, 0, 1)]:
         slot = new_socket(t, title)
         slot.min_value, slot.max_value, slot.default_value = low, high, val
@@ -244,9 +305,15 @@ def mask(row, points):
     pos = g.vec("MULTIPLY_ADD", coord.outputs["UV"], (w, h, 0.0), (-w * 0.5, -h * 0.5, 0.0))
     total = nearest = None
     for i in range(len(points)):
+        j = (i + 1) % len(points)
         e = materials.node(t, "ShaderNodeGroup", -590, 200 - i * 260)
-        e.node_tree = edge_group()
-        for inp, sock in zip(e.inputs, [pos, src.outputs[i], src.outputs[(i + 1) % len(points)]]):
+        curved = i in handles or j in handles
+        e.node_tree = curve_edge_group() if curved else edge_group()
+        if curved:
+            for socket, vertex in [(e.inputs[3], i), (e.inputs[4], j)]:
+                if vertex in handles:
+                    t.links.new(src.outputs[handles[vertex]], socket)
+        for inp, sock in zip(e.inputs, [pos, src.outputs[i], src.outputs[j]]):
             t.links.new(sock, inp)
         count, d = e.outputs[0], e.outputs[1]
         total = count if total is None else g.op("ADD", total, count)

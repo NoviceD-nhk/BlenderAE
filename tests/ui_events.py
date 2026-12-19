@@ -162,10 +162,26 @@ def exercise(uid):
     yield from press("ESC", a)
     assert s.bae.tool == ""
     yield from gesture(hit(("tool", "PEN")))
-    for pos in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+    with C.temp_override(area=area, region=reg):
+        surface = point_tools.mask_surface(C, panel_row.obj)
+        displaced = surface.convert((-1, 0))
+        assert displaced.y > 0.9, displaced
+        reverse = surface.convert(displaced, reverse=True)
+        assert abs(reverse.x + 1) < 0.01 and abs(reverse.y) < 0.01, reverse
+    yield from gesture(view_pt(-1, -1), view_pt(-0.4, -1.4))
+    assert abs(point_tools.state["tangents"][0][0] - 0.6) < 0.02
+    for pos in ((1, -1), (1, 1), (-1, 1)):
         yield from gesture(view_pt(*pos))
     yield from press("RET", a)
     assert deform.mask_node(panel_row.obj)
+    hand = animation.channels(panel_row)["mask:handle:0"]
+    assert abs(hand.values()[0] - 0.6) < 0.02
+    yield from gesture(view_pt(-0.4, -1.4), view_pt(-0.2, -1.0))
+    assert abs(hand.values()[0] - 0.8) < 0.025, hand.values()
+    old = hand.values()
+    yield from gesture(view_pt(-0.2, -1.0), view_pt(-0.4, -1.1), True)
+    assert all(abs(u - v) < 0.001 for u, v in zip(old, hand.values()))
+    bpy.ops.screen.screenshot(filepath=str(WORK / "pen.png"))
     print("OK draw mask", flush=True)
     yield from press("ESC", a)
     assert not paint.errors, paint.errors

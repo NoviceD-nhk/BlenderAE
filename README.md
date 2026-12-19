@@ -265,6 +265,14 @@
 
 参照 [Adobe 的 Cineware 场景控件说明](https://helpx.adobe.com/after-effects/desktop/work-with-other-applications/work-with-cinema-4d-and-cineware/c4d.html) 和 [Maxon 的文件数据类型](https://developers.maxon.net/docs/cpp/2024_2_0/group___h_y_p_e_r_f_i_l_e_v_a_l_u_e.html)。使用项目自己的只读解析器，由 Blender 渲染。可读取部分未压缩的 C4D6 场景，按厘米转为米，转换多边形及部分生成器缓存、基础形状、UV、纯色材质、层级、相机、灯光及基础变换关键帧。无机位时生成「场景概览」。镜像、细分和灯光强度为近似。超出范围的对象尽量保留层级，脚本和表达式不执行。无可用多边形缓存的克隆、第三方生成器、复杂材质、外部贴图、动力学、原厂多通道渲染和实时联动尚未实现。保存源场景时包含多边形缓存能提高可读性。复杂工程建议先核对所需对象和帧范围。运行及安装均不依赖 Maxon 软件或 SDK。
 
+## 混合模式和分层 PSD
+
+在时间轴点「模式」，也可在图层设置里选择。菜单按 [Adobe 的模式分组](https://helpx.adobe.com/after-effects/desktop/work-with-layers/work-with-layer-blending-modes/blending-modes-layer-styles.html) 排列 38 项。「相乘」对应 Photoshop 正片叠底，「屏幕」对应滤色。开启「保留下方透明度」后，颜色只影响已经有图像的部分。两个各有一半不透明度的区域正常叠加时得到 75% 的不透明度，用「Alpha 添加」时得到 100%。
+
+- 正常模式保持原生 EEVEE 路径。需要读取下层像素时，合成预览用 GPU 缓冲区直接叠加，渲染时使用同一组公式生成的合成节点。移动物体仍然能改变前后遮挡。多个相互穿插的透明物体、交叠阴影、体积、景深和跨图层反射可能与一次渲染不同。额外的视图层会增加显存用量和每帧的绘制次数。
+- 按 [PSD 格式说明](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) 识别普通像素层的 27 种混合键。连续的[剪贴图层](https://helpx.adobe.com/photoshop/desktop/create-masks/layer-masks/create-and-manage-clipping-masks.html)先在底层的透明区域内混合，再以底层的模式叠到背景上。导入后可通过图层设置中的「剪贴到下方图层」解除剪贴。独立画面预合成先计算内部混合，再由外层变形和打图钉。
+- 混合在 Blender 的场景线性空间中计算。叠加和色相类运算参照 [W3C 颜色混合公式](https://www.w3.org/TR/compositing-1/#blending)。溶解的随机序列、经典模式、色相与极亮像素的处理为近似，默认伽马不同的 PSD 或 AE 工程可能有色差。预览的显示转换使用 Blender 的色彩配置和三维查找表，最终文件按 Blender 输出设置转换。
+
 ## 效果目录与实现范围
 
 [官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 290 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
@@ -286,8 +294,8 @@
 ## 当前边界
 
 - 时间轴的 ☀ 亮起时，预合成共享上级三维空间、相机和灯光。关闭时，支持条件内的图片、PSD、视频、矩形和纯色层会实时合成为一张能打图钉的画面。视频的选帧写到内部动画曲线，多个实例可分别伸缩，内部蒙版先于效果，图层不透明度最后应用。较长视频的时间曲线会增加工程大小，跨图层引用和多重嵌套时间效果仍有限制。含立体模型、复杂变形或自定义接线时，目前仅支持共享三维空间。外层独立画面的图钉和效果在共享模式下暂停显示。摄像机、调整图层和未烘焙的物理模拟需要留在主合成。
-- 调整层目前固定在顶部，作用于完整画面。普通图层实现正常、正片叠底、滤色和相加。三维模型的实时混合模式依赖 EEVEE。透视摄像机可用未变形的图片、PSD、纯色、矩形或椭圆作轨道遮罩，支持透明度、亮度及其反转。
-- 钢笔支持同层多条开放或闭合路径，曲线用对称手柄，每段曲线以 12 小段近似。图钉基于网格变形。PSD 导入读取 8 位和 16 位 RGB 栅格内容，导入后为 8 位图层图像。文字、智能对象、样式、剪贴及复杂混合还原程度有限。解析依据见 [Adobe PSD 文件格式说明](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)。
+- 调整层目前固定在顶部，作用于完整画面。普通图层和三维模型的实时混合模式依赖 EEVEE。透视摄像机可用未变形的图片、PSD、纯色、矩形或椭圆作轨道遮罩，支持透明度、亮度及其反转。
+- 钢笔支持同层多条开放或闭合路径，曲线用对称手柄，每段曲线以 12 小段近似。图钉基于网格变形。PSD 导入读取 8 位和 16 位 RGB 栅格内容，导入后为 8 位图层图像。文字、智能对象、样式、图层组与高级混合选项还原程度有限。解析依据见 [Adobe PSD 文件格式说明](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)。
 - 音频支持线性时间伸缩。开启非线性时间重映射后，相应声音会暂时静音。预览直接走 Blender 视口，帧率取决于硬件和场景，最终输出使用 Blender 原生渲染。
 - 本版已在本机 Blender 5.3.1 验证。复杂生产工程建议先在副本中试用。
 

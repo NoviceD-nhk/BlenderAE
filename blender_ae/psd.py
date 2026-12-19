@@ -279,7 +279,7 @@ def image_from_record(reader, item, depth):
 
 
 def import_psd(scene, filepath, first):
-    from . import canvas, engine, model
+    from . import canvas, engine, mixmath, model
 
     ids = []
     with open(filepath, "rb") as stream:
@@ -317,10 +317,21 @@ def import_psd(scene, filepath, first):
             for uid in ids:
                 engine.delete(scene, scene.bae.layers[uid])
             raise
+    # Apply the complete stack once. Rebuilding render layers during each
+    # engine.create would be quadratic on layered artwork.
+    unsupported = False
+    for index, (uid, item) in enumerate(zip(ids, items)):
+        row = scene.bae.layers[uid]
+        row.blend = mixmath.PSD.get(item.blend, "NORMAL")
+        row.clipping = bool(index and item.clipping)
+        unsupported |= (
+            item.blend not in mixmath.PSD or item.unsupported or bool(not index and item.clipping)
+        )
+    selected = set(ids)
     for r in scene.bae.layers:
-        r.selected = r.name in ids
-    if any(i.blend != b"norm" or i.clipping or i.unsupported for i in items):
-        canvas.status["text"] = "已读取像素层，部分样式或混合模式需复核"
+        r.selected = r.name in selected
+    if unsupported:
+        canvas.status["text"] = "已读取像素层，部分样式、智能对象或混合设置需复核"
     engine.refresh(scene)
     return model.active(scene)
 

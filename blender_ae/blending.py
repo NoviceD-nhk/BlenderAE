@@ -1,15 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Real-time layer blending and camera-projected track mattes.
-
-Transparent tint multiplies the existing framebuffer. Adding emission yields
-screen (E + B*(1-E)) or additive (E + B). No scene readback or render loop.
-"""
+"""Real-time layer compositing, material transparency and camera-projected track mattes."""
 
 import bpy
 
-from . import animation, deform, materials
+from . import animation, deform, materials, mixmath
 
-MODES = [("NORMAL", "正常", ""), ("MULTIPLY", "正片叠底", ""), ("SCREEN", "滤色", ""), ("ADD", "相加", "")]
+MODES = mixmath.MODES
 MATTES = [
     ("NONE", "无", ""),
     ("ALPHA", "透明度遮罩", ""),
@@ -39,6 +35,11 @@ def sync_transparency(obj):
     simulation = bool(tree.nodes.get("BA.Simulation"))
     if (
         simulation
+        or mat.get("bae_pass_surface")
+        or (
+            not mat.get("lit")
+            and (tree.nodes.get("BA.Flat") or tree.nodes.get("BA.Image") or tree.nodes.get("BA.Matte"))
+        )
         or shadow
         or filtered
         or tree.nodes.get("BA.TextFade")
@@ -58,62 +59,45 @@ def sync_transparency(obj):
         del mat["bae_old_overlap"]
 
 
-def set_blend(obj, mode):
+def restore_surface(obj):
+    """Remove shader-only factors made by earlier versions, without replacing custom shaders."""
+    mat = obj.active_material
+    if not mat or not mat.get("bae_blend"):
+        return
     tree = materials.tree_for(obj)
     if not tree:
-        raise ValueError("该原生材质需要在节点编辑器中自行调整")
+        return
     mix = opacity_mix(tree)
     base = tree.nodes.get("BA.Surface")
-    mat = obj.active_material
-    if not mix or not base or not base.inputs[0].links:
-        raise ValueError("材质主链已改变，保留现有设置")
-    for item in list(tree.nodes):
-        if item.get("bae_blend"):
-            tree.nodes.remove(item)
-    mat["bae_blend"] = mode
-    sync_transparency(obj)
-    link = tree.links.new
-    source = base.outputs[0]
-    if mode == "NORMAL":
-        link(source, mix.inputs[2])
+    if mix and base:
+        for item in list(tree.nodes):
+            if item.get("bae_blend"):
+                tree.nodes.remove(item)
+        tree.links.new(base.outputs[0], mix.inputs[2])
+        del mat["bae_blend"]
+        sync_transparency(obj)
+
+
+def set_blend(obj, mode):
+    from . import layer_stack
+
+    if mode not in mixmath.NAMES:
+        raise ValueError("未知混合模式")
+    scene = next((s for s in obj.users_scene if any(r.obj == obj for r in s.bae.layers)), None)
+    if not scene:
         return
-
-    def create(kind, x, y):
-        n = materials.node(tree, kind, x, y)
-        n["bae_blend"] = True
-        return n
-
-    if mat.get("lit"):
-        lit = create("ShaderNodeShaderToRGB", 270, -600)
-        link(source, lit.inputs[0])
-        color = lit.outputs[0]
-    else:
-        color = base.inputs[0].links[0].from_socket
-    trans = create("ShaderNodeBsdfTransparent", 740, -810)
-    if mode == "MULTIPLY":
-        link(color, trans.inputs[0])
-        composite = trans.outputs[0]
-    else:
-        if mode == "SCREEN":
-            invert = create("ShaderNodeInvert", 500, -790)
-            link(color, invert.inputs["Color"])
-            link(invert.outputs[0], trans.inputs[0])
-        emit = create("ShaderNodeEmission", 740, -570)
-        link(color, emit.inputs[0])
-        add = create("ShaderNodeAddShader", 970, -600)
-        link(trans.outputs[0], add.inputs[0])
-        link(emit.outputs[0], add.inputs[1])
-        composite = add.outputs[0]
-    camera = create("ShaderNodeLightPath", 720, -960)
-    switch = create("ShaderNodeMixShader", 1160, -570)
-    link(camera.outputs["Is Camera Ray"], switch.inputs[0])
-    link(source, switch.inputs[1])
-    link(composite, switch.inputs[2])
-    link(switch.outputs[0], mix.inputs[2])
-    mix.location = (1380, 70)
-    for n in tree.nodes:
-        if n.bl_idname == "ShaderNodeOutputMaterial":
-            n.location = (1600, 70)
+    row = next(r for r in scene.bae.layers if r.obj == obj)
+    if not row.managed and mode != "NORMAL":
+        raise ValueError("请先复制为独立图层，原生对象的集合和材质会保留")
+    restore_surface(obj)
+    before = row.blend
+    row.blend = mode
+    try:
+        layer_stack.sync(scene)
+    except Exception:
+        row.blend = before
+        layer_stack.sync(scene)
+        raise
 
 
 def validate(scene, row, src, mode):

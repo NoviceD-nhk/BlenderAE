@@ -121,6 +121,10 @@ def create(obj, image=None, lit=False):
     link(shader.outputs[0], mix.inputs[2])
     link(mix.outputs[0], out.inputs[0])
     obj.data.materials.append(m)
+    if image and not lit:
+        from . import blending
+
+        blending.sync_transparency(obj)
     return m
 
 
@@ -317,7 +321,7 @@ def rewire(obj, stack):
     from . import blending
 
     if mode != "NORMAL":
-        blending.set_blend(obj, mode)
+        blending.restore_surface(obj)
     else:
         blending.sync_transparency(obj)
 

@@ -17,6 +17,9 @@ BOTTOM = 22
 
 
 def reset():
+    from . import live_mix
+
+    live_mix.release()
     thumbs.clear()
     scheduled.clear()
 
@@ -110,7 +113,9 @@ def capture(ctx, c, box):
 
 
 def draw(c, ctx):
-    if capturing:
+    from . import live_mix
+
+    if capturing or live_mix.running:
         return
     s = ctx.scene
     p = s.bae
@@ -133,6 +138,7 @@ def draw(c, ctx):
         elif not editing and not empty:
             sample(ctx, c, box)
             capture(ctx, c, box)
+            live_mix.draw(ctx, c, box)
     from . import viewer
 
     viewer.draw(c, ctx)

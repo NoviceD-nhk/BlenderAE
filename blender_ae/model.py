@@ -63,6 +63,8 @@ class BAELayer(bpy.types.PropertyGroup):
     initial_lock: BoolProperty()
     remap: BoolProperty()
     blend: StringProperty(default="NORMAL")
+    preserve_alpha: BoolProperty(name="保留下方透明度")
+    clipping: BoolProperty(name="剪贴到下方图层")
     matte_mode: StringProperty(default="NONE")
     matte_id: StringProperty()
     original_layer_id: StringProperty()

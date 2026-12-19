@@ -212,8 +212,14 @@ def _run(ctx, cmd):
                     b.option = value
 
                 if op == "pick_blend":
-                    for value, name, _ in blending.MODES:
-                        choice(name, "set_blend", value, row.blend == value)
+                    columns = layout.row()
+                    for i, group in enumerate(blending.mixmath.GROUPS):
+                        if i in (0, 3, 5):
+                            layout = columns.column()
+                        else:
+                            layout.separator()
+                        for value, name in group:
+                            choice(name, "set_blend", value, row.blend == value)
                     return
                 matte = op == "pick_matte"
                 action = "set_matte" if matte else "set_parent"
@@ -242,8 +248,6 @@ def _run(ctx, cmd):
         elif op == "set_blend":
             if value not in {item[0] for item in blending.MODES}:
                 return UI
-            if s.render.engine != "BLENDER_EEVEE" and value != "NORMAL":
-                raise ValueError("实时混合模式需要 EEVEE")
             blending.set_blend(row.obj, value)
             row.blend = value
         else:

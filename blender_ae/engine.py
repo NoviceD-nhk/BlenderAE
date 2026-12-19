@@ -60,7 +60,7 @@ def new_scene(name="主合成", camera=True, **kwargs):
 
 def container(scene):
     for c in scene.collection.children:
-        if c.get("bae_objects") and c.users <= 1:
+        if c.get("bae_objects") and not c.get("bae_pass_id") and c.users <= 1:
             return c
     c = bpy.data.collections.new("BA · " + scene.name)
     c["bae_objects"] = True
@@ -483,10 +483,17 @@ def refresh(scene):
         from . import blending
 
         blending.sync_mattes(scene, camera=True)
+    from . import layer_stack
+
+    layer_stack.sync(scene)
 
 
 def switch_camera(scene):
     select_camera(scene)
+    if not scene.render.film_transparent:
+        from . import layer_stack
+
+        layer_stack.follow_camera(scene)
     if any(r.kind == "MOVIE" and r.obj and r.obj.get("bae_follow") for r in scene.bae.layers):
         from . import camera_solve
 
@@ -649,6 +656,8 @@ def duplicate(scene, row, cut=None):
         "remap",
         "original_layer_id",
         "blend",
+        "clipping",
+        "preserve_alpha",
         "matte_id",
         "matte_mode",
     )

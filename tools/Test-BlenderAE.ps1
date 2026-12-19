@@ -50,7 +50,7 @@ try {
     & "$PSScriptRoot\Build-BlenderAE.ps1" -Executable $blender
     python -B -m unittest discover -s tests -p 'test_*.py' -v
     if ($LASTEXITCODE -ne 0) { throw '时间换算未通过' }
-    foreach ($name in @('core','nesting','media','deform','blending','adjustment','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','colorfx','immersive','generators','flowfx','wipes','paths','maskfx','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','camera','cineware')) {
+    foreach ($name in @('core','nesting','media','deform','blending','modes','clipping','adjustment','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','colorfx','immersive','generators','flowfx','wipes','paths','maskfx','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','camera','cineware')) {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
@@ -58,6 +58,7 @@ try {
         Invoke-BlenderAECheck -Name 'workspace' -Expected 'WORKSPACE PASS' -Interactive
         Invoke-BlenderAECheck -Name 'startup' -Expected 'STARTUP PASS' -Interactive
         Invoke-BlenderAECheck -Name 'viewer' -Expected 'VIEWER PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'mixui' -Expected 'MIXUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'demo' -Expected 'DEMO PASS' -Interactive
         if ($Capture) {
             $null = New-Item -ItemType Directory -Force -Path "$root\docs"

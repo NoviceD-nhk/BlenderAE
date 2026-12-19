@@ -8,12 +8,13 @@ sequence or installing a frame handler. Unsupported geometry stays fully 3D.
 
 import bpy
 
-from . import animation, deform, materials
+from . import animation, deform, materials, mixmath
 from .deform import Graph, new_socket
 
 
 def eligible(rows):
     rows = list(rows)
+    ids = {r.name for r in rows}
     if not any(r.kind != "SOUND" for r in rows):
         return False
     for r in rows:
@@ -44,8 +45,7 @@ def eligible(rows):
             ) and any(abs(k.co.y) > 0.00001 for k in f.keyframe_points):
                 return False
         if (
-            r.matte_id
-            or r.blend != "NORMAL"
+            (r.matte_id and r.matte_id not in ids)
             or not r.managed
             or any(materials.edited(n) for n in materials.effects(o))
         ):
@@ -293,7 +293,7 @@ def map_group(t, source, uv, color, x, y, alpha=None, *, linked=None, row=None):
     return n.outputs[0]
 
 
-def card(t, g, r, canvas, i, all_rows):
+def card(t, g, r, canvas, i):
     obj = r.obj
     ch = animation.channels(r)
     y = -i * 420
@@ -388,9 +388,8 @@ def card(t, g, r, canvas, i, all_rows):
         for axis, size in zip(xy.outputs, (w, h)):
             cover = g.op("LESS_THAN", g.op("ABSOLUTE", axis), g.op("ADD", size * 0.5, padding))
             alpha = g.op("MULTIPLY", alpha, cover)
-    if not r.enabled or (any(item.solo for item in all_rows) and not r.solo):
-        amount = 0
-    elif r.first > 0 or r.end < r.id_data.frame_end + 1:
+    v = None
+    if r.first > r.id_data.frame_start or r.end < r.id_data.frame_end + 1:
         v = materials.node(t, "ShaderNodeValue", -100, y - 365).outputs[0]
         for frame, value in [(r.first - 1, 0), (r.first, 1), (r.end - 1, 1), (r.end, 0)]:
             v.default_value = value
@@ -398,7 +397,120 @@ def card(t, g, r, canvas, i, all_rows):
         for k in animation.bag(t).fcurves.find(v.path_from_id("default_value")).keyframe_points:
             k.interpolation = "CONSTANT"
         amount = g.op("MULTIPLY", amount, v)
-    return color, g.op("MULTIPLY", alpha, amount)
+    return color, g.op("MULTIPLY", alpha, amount), v
+
+
+class Artwork:
+    """Evaluate a stack as one material. All positions use the internal clock."""
+
+    def __init__(self, t, g, scene, position, tex):
+        self.t, self.g, self.scene = t, g, scene
+        self.position, self.tex = position, tex
+        self.rows = list(reversed(list(scene.bae.layers)))
+        self.cache = {}
+        self.coordinates = None
+        self.clear = (
+            materials.node(t, "ShaderNodeRGB", -1100, 400).outputs[0],
+            materials.node(t, "ShaderNodeValue", -1100, 200).outputs[0],
+        )
+        self.clear[0].default_value = (0, 0, 0, 0)
+        self.clear[1].default_value = 0.0
+
+    def dissolve(self):
+        if self.coordinates:
+            return self.coordinates
+        t = self.t
+        r = self.scene.render
+        pixels = self.g.vec("MULTIPLY", self.tex, (r.resolution_x, r.resolution_y, 0))
+        split = materials.node(t, "ShaderNodeSeparateXYZ", -900, 700)
+        t.links.new(pixels, split.inputs[0])
+        clock = materials.node(t, "ShaderNodeValue", -910, 930).outputs[0]
+        for time in (self.scene.frame_start, self.scene.frame_end):
+            clock.default_value = time
+            clock.keyframe_insert("default_value", frame=time)
+        fc = animation.bag(t).fcurves.find(clock.path_from_id("default_value"))
+        for key in fc.keyframe_points:
+            key.interpolation = "LINEAR"
+        self.coordinates = (*split.outputs[:2], clock)
+        return self.coordinates
+
+    def sample(self, row):
+        if row.name in self.cache:
+            return self.cache[row.name]
+        t, g = self.t, self.g
+        color, alpha, gate = card(t, g, row, self.position, self.rows.index(row))
+        source = self.scene.bae.layers.get(row.matte_id)
+        if source:
+            tint, opacity, _ = self.sample(source)
+            if row.matte_mode.startswith("LUMA"):
+                level = materials.node(t, "ShaderNodeRGBToBW", tint.node.location.x + 230, 600)
+                t.links.new(tint, level.inputs[0])
+                opacity = g.op("MULTIPLY", opacity, level.outputs[0])
+            if row.matte_mode.endswith("INV"):
+                opacity = g.op("SUBTRACT", 1, opacity)
+            alpha = g.op("MULTIPLY", alpha, opacity)
+        self.cache[row.name] = color, alpha, gate
+        return color, alpha, gate
+
+    def rgba(self, color, alpha):
+        premul = self.g.vec("SCALE", color, alpha)
+        n = materials.node(
+            self.t, "ShaderNodeSeparateXYZ", premul.node.location.x + 210, premul.node.location.y
+        )
+        self.t.links.new(premul, n.inputs[0])
+        return (*n.outputs[:3], alpha)
+
+    def over(self, back, front, mode, gate=None, atop=False):
+        if not back:
+            if not atop and mode not in mixmath.CUT | mixmath.DISSOLVE:
+                return front
+            back = self.clear
+        base, alpha = back
+        color, a = front
+        t, g = self.t, self.g
+        if mode in mixmath.CUT:
+            if mode.endswith("LUMA"):
+                luma = g.vec("DOT_PRODUCT", color, (0.30, 0.59, 0.11))
+                a = g.op("MULTIPLY", a, luma, clamp=True)
+            if mode.startswith("SILHOUETTE"):
+                a = g.op("SUBTRACT", 1, a)
+            if gate:
+                a = g.op("SUBTRACT", 1, g.op("MULTIPLY", gate, g.op("SUBTRACT", 1, a)))
+            return base, g.op("MULTIPLY", alpha, a)
+        if mode == "NORMAL":
+            if not atop:
+                alpha = g.op("ADD", a, g.op("MULTIPLY", alpha, g.op("SUBTRACT", 1, a)))
+                a = g.op("DIVIDE", a, g.op("MAXIMUM", alpha, 1.0e-7))
+            n = materials.node(t, "ShaderNodeMixRGB", a.node.location.x + 215, a.node.location.y)
+            t.links.new(a, n.inputs[0])
+            t.links.new(base, n.inputs[1])
+            t.links.new(color, n.inputs[2])
+            return n.outputs[0], alpha
+        kwargs = {"position": self.dissolve()} if mode in mixmath.DISSOLVE else {}
+        *channels, alpha = mixmath.emit(mode, g, self.rgba(*back), self.rgba(*front), atop=atop, **kwargs)
+        result = materials.node(
+            t, "ShaderNodeCombineXYZ", max(v.node.location.x for v in channels) + 205, 200
+        )
+        for i, v in enumerate(channels):
+            t.links.new(v, result.inputs[i])
+        gain = g.op("DIVIDE", 1.0, g.op("MAXIMUM", alpha, 1.0e-7))
+        return g.vec("SCALE", result.outputs[0], gain), alpha
+
+    def compile(self):
+        from . import compositions
+
+        result = None
+        for row, *clips in mixmath.clusters(self.rows):
+            if not compositions.permitted(self.scene, row):
+                continue
+            color, alpha, gate = self.sample(row)
+            group = color, alpha
+            for child in clips:
+                if compositions.permitted(self.scene, child):
+                    rgb, a, enabled = self.sample(child)
+                    group = self.over(group, (rgb, a), child.blend, enabled, True)
+            result = self.over(result, group, row.blend, gate, row.preserve_alpha)
+        return result or self.clear
 
 
 def compile_tree(scene, row):
@@ -414,23 +526,8 @@ def compile_tree(scene, row):
     w = source.bae.width
     h = w * engine.aspect(source)
     pos = g.vec("MULTIPLY_ADD", tex.outputs["UV"], (w, h, 0.0), (-w / 2, -h / 2, 0.0))
-    base = alpha = None
-    items = list(reversed(list(source.bae.layers)))
-    for i, child in enumerate(items):
-        if child.kind == "SOUND":
-            continue
-        color, a = card(t, g, child, pos, i, items)
-        if not base:
-            base, alpha = color, a
-            continue
-        alpha = g.op("ADD", a, g.op("MULTIPLY", alpha, g.op("SUBTRACT", 1, a)))
-        factor = g.op("DIVIDE", a, g.op("MAXIMUM", alpha, 0.0000001))
-        n = materials.node(t, "ShaderNodeMixRGB", 1350 + i * 245, -i * 90)
-        t.links.new(factor, n.inputs[0])
-        t.links.new(base, n.inputs[1])
-        t.links.new(color, n.inputs[2])
-        base = n.outputs[0]
-    output = materials.node(t, "NodeGroupOutput", 1850 + len(items) * 245, 0)
+    base, alpha = Artwork(t, g, source, pos, tex.outputs["UV"]).compile()
+    output = materials.node(t, "NodeGroupOutput", max(base.node.location.x, alpha.node.location.x) + 245, 0)
     t.links.new(base, output.inputs[0])
     t.links.new(alpha, output.inputs[1])
     for group in owned(t):

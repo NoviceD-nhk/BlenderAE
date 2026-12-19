@@ -45,6 +45,9 @@ def finish(ctx, *, sync=True):
                 from . import sound_view
 
                 sound_view.update(scene, row, fx)
+    from . import layer_stack
+
+    layer_stack.sync(scene)
     scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
     if sync:
         model.sync_view(scene)
@@ -286,6 +289,8 @@ class BAE_OT_dialog(bpy.types.Operator):
     color: FloatVectorProperty(name="颜色", size=3, subtype="COLOR", min=0, max=1)
     parent: StringProperty(name="父级", options={"SKIP_SAVE"})
     blend: EnumProperty(name="混合模式", items=blending.MODES)
+    clipping: BoolProperty(name="剪贴到下方图层", description="与下方连续的剪贴图层共用底层的透明度")
+    preserve_alpha: BoolProperty(name="保留下方透明度", description="只在下方所有图层合成后可见的区域混合")
     matte_source: StringProperty(name="遮罩来源", options={"SKIP_SAVE"})
     matte_mode: EnumProperty(name="轨道遮罩", items=blending.MATTES)
     body: StringProperty(name="文字内容", options={"SKIP_SAVE"})
@@ -325,6 +330,7 @@ class BAE_OT_dialog(bpy.types.Operator):
             self.color = r.obj.color[:3]
             self.parent = r.obj.parent.name if r.obj.parent else ""
             self.blend, self.matte_mode = r.blend, r.matte_mode
+            self.clipping, self.preserve_alpha = r.clipping, r.preserve_alpha
             src = s.bae.layers.get(r.matte_id)
             self.matte_source = src.obj.name if src and src.obj else ""
             if r.obj.type == "FONT":
@@ -359,6 +365,10 @@ class BAE_OT_dialog(bpy.types.Operator):
                 u.prop_search(self, "parent", s, "objects")
             if materials.tree_for(r.obj) and r.kind not in {"COMP", "ADJUST"}:
                 u.prop(self, "blend")
+                if r.kind == "PSD" or r.clipping:
+                    u.prop(self, "clipping")
+                if not self.clipping:
+                    u.prop(self, "preserve_alpha")
                 u.prop(self, "matte_mode")
                 if self.matte_mode != "NONE":
                     u.prop_search(self, "matte_source", s, "objects")
@@ -469,12 +479,6 @@ class BAE_OT_dialog(bpy.types.Operator):
                     )
                     if update_matte:
                         blending.validate(s, r, source, self.matte_mode)
-                    if (
-                        self.blend != "NORMAL"
-                        and s.render.engine != "BLENDER_EEVEE"
-                        and r.obj.active_material.get("lit")
-                    ):
-                        raise ValueError("立体模型的实时混合模式需要 EEVEE")
                     if original != self.parent:
                         parent = next(
                             (a for a in s.bae.layers if a.obj and a.obj.name == self.parent), None
@@ -496,6 +500,8 @@ class BAE_OT_dialog(bpy.types.Operator):
                         r.obj
                     ):
                         r.obj.color = (*self.color, r.obj.color[3])
+                    r.clipping = self.clipping
+                    r.preserve_alpha = self.preserve_alpha
                     if self.blend != r.blend:
                         blending.set_blend(r.obj, self.blend)
                         r.blend = self.blend

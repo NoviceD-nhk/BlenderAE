@@ -329,7 +329,7 @@ def spawn(scene, parent, path, collection):
                 obj["bae_strip"] = strip.name
         update_media(scene, path, child, obj)
         pairs[child.obj] = obj
-        if child.source:
+        if child.source and child.kind == "COMP":
             spawn(scene, obj, path + [(src, child)], collection)
     for orig, proxy in pairs.items():
         proxy.parent = pairs.get(orig.parent, parent)
@@ -453,8 +453,7 @@ def nest(scene, title):
     ids = {r.name for r in selected}
     if any(r.matte_id and ((r.name in ids) != (r.matte_id in ids)) for r in scene.bae.layers):
         raise ValueError("请把遮罩源和使用它的图层一起预合成")
-    if any(r.matte_id for r in selected):
-        raise ValueError("当前版本请先预合成，再设置轨道遮罩")
+
     if any(r.kind == "CAMERA" for r in selected):
         raise ValueError("共享三维空间时请将摄像机留在主合成")
     if any(not r.managed or len(r.obj.users_scene) > 1 for r in selected):

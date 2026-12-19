@@ -114,6 +114,18 @@ def sync(obj, *, drivers=False):
                 alphabet.inputs["Font"].default_value = data.font
             if alphabet and drivers:
                 drive(alphabet.inputs["Size"], data, "size")
+            spacing = m.node_group.nodes.get("BA.Leading")
+            if drivers and spacing:
+                port = spacing.outputs[0]
+                drive(port, data, "space_line")
+                d = port.driver_add("default_value").driver
+                size = d.variables.new()
+                size.name = "size"
+                size.type = "SINGLE_PROP"
+                size.targets[0].id_type = "CURVE"
+                size.targets[0].id = data
+                size.targets[0].data_path = "size"
+                d.expression = "size*val"
     if drivers:
         for label, path in (
             ("Size", "size"),
@@ -292,6 +304,10 @@ class Glyph(LayerGraph):
         p = self.parameter
         progress = self.mul(0.01, p("进度", 0, 0, 100))
         idx, rank, count = self.ordering(spec)
+        if pattern == "select":
+            from . import text_choreo
+
+            return text_choreo.text(self, self.geometry, spec["action"], idx, rank, count, progress)
         if pattern == "blur":
             from . import text_blur
 

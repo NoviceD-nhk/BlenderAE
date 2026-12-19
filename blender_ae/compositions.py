@@ -204,7 +204,7 @@ def update_media(scene,path,child,obj):
             if child.remap:
                 engine.bind(d,obj,'["bae_seconds"]','seconds')
                 value=f"seconds*{child.media_fps:.9g}"
-            d.expression=f"max(0,min({u.frame_duration-1},floor({value}+.00001)))-frame"
+            d.expression=f"max(0,min({u.frame_duration-1},floor({value}+.00001)))-(floor(frame)%{u.frame_duration})"
     if not child.sound:
         return
     strip=scene.sequence_editor and scene.sequence_editor.strips.get(obj.get('bae_strip',''))

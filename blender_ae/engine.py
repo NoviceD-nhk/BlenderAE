@@ -328,7 +328,8 @@ def update_media(scene, row):
     else:
         clear_variables(d)
         value = f"(frame-({row.origin:.10g}))*{row.media_fps/rate(scene)*100/row.stretch:.10g}"
-    d.expression = f"max(0,min({u.frame_duration-1},floor({value}+0.00001)))-frame"
+    # Blender wraps the scene frame to frame_duration *before* applying frame_offset.
+    d.expression = f"max(0,min({u.frame_duration-1},floor({value}+0.00001)))-(floor(frame)%{u.frame_duration})"
 
 
 def clear_variables(driver):

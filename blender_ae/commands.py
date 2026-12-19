@@ -84,6 +84,15 @@ def _run(ctx,cmd):
         bpy.ops.wm.call_menu(name='BAE_MT_layer')
     elif op=='load':
         bpy.ops.bae.load('INVOKE_DEFAULT')
+    elif op=='reload_psd' and r and r.kind=='PSD':
+        from . import psd
+        try:
+            count, skipped=psd.reload(s,r)
+        except OSError:
+            raise ValueError('无法读取原始 PSD 文件，请检查路径')
+        canvas.status['text']=f"已更新 {count} 层，跳过 {skipped} 层（名称或边界已变化）"
+        finish(ctx)
+        return OK
     elif op=='solid':
         bpy.ops.bae.create('INVOKE_DEFAULT',form='SOLID')
     elif op=='project':
@@ -316,6 +325,8 @@ class BAE_MT_layer(bpy.types.Menu):
             l.operator('bae.action',text=label).action=op
         if r.kind in {'MOVIE','COMP'}:
             l.operator('bae.action',text=('关闭' if r.remap else '启用')+'时间重映射').action='remap'
+        if r.kind=='PSD':
+            l.operator('bae.action',text='从原 PSD 更新同源图层').action='reload_psd'
         l.separator()
         label='删除图层' if r.managed else '移出时间轴，保留原物体'
         l.operator('bae.action',text=label).action='delete'

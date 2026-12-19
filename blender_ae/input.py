@@ -5,7 +5,7 @@ import time
 
 import bpy
 
-from . import animation, commands, engine, model, workspace
+from . import animation, commands, engine, markers, model, workspace
 from . import canvas as ui
 from .commands import OK, UI
 from .dialogs import finish
@@ -63,6 +63,8 @@ def get_scroll(p, c):
 
 def keyboard(ctx, event):
     k = event.type
+    if k == "NUMPAD_ASTERIX":
+        return ("edit_mark" if event.alt else "new_mark",)
     if k == "ACCENT_GRAVE":
         return ("full",)
     if event.ctrl:
@@ -134,7 +136,13 @@ def start_drag(op, ctx, event, c, cmd, x, y):
     op.origins = {}
     op.target = None
     k = cmd[0]
-    if k in {"bar", "trim"}:
+    if k == "mark":
+        if cmd[1] and p.layers[cmd[1]].locked:
+            return UI
+        op.original_mark = markers.lookup(ctx.scene, *cmd[1:])
+        if not op.original_mark:
+            return UI
+    elif k in {"bar", "trim"}:
         row = p.layers[cmd[1]]
         if row.locked:
             return UI
@@ -227,6 +235,11 @@ def move(op, ctx, event, x, y):
         scale = 0.1 if event.shift else (10 if event.ctrl else 1)
         op.temp += (x - op.last_x) * op.step * scale
         write_value(op, ctx, op.temp)
+    elif kind == "mark":
+        m = op.original_mark
+        frame = nearest(m["time"] + dx / c.track.px)
+        markers.write(s, op.cmd[1], frame, m["comment"], m["duration"], m["color"], m["id"], replace=False)
+        s.frame_set(s.frame_current)
     elif kind == "scrub":
         seek(ctx, c, x)
     elif kind == "divider":
@@ -310,6 +323,9 @@ def cancel_drag(op, ctx):
                     pt.co.y, pt.interpolation, pt.handle_left, pt.handle_right = old
                 fc.update()
         ch.set(i, op.val)
+    elif kind == "mark" and op.moved:
+        m = op.original_mark
+        markers.write(s, op.cmd[1], m["time"], m["comment"], m["duration"], m["color"], m["id"])
     elif kind == "key" and op.key_delta:
         for uid, tag, t in sorted(op.keys, key=lambda z: z[2], reverse=op.key_delta < 0):
             animation.resolve(p.layers[uid], tag).move(t + op.key_delta, t)
@@ -407,7 +423,9 @@ def release(op, ctx, event):
         engine.refresh(s)
         finish(ctx)
         return OK
-    if op.moved and kind in {"value", "key", "bar", "trim", "work"}:
+    if kind == "mark" and not op.moved:
+        s.frame_set(nearest(op.original_mark["time"]))
+    if op.moved and kind in {"value", "key", "bar", "trim", "work", "mark"}:
         finish(ctx, sync=False)
         return OK
     workspace.redraw(ctx)
@@ -462,6 +480,8 @@ class BAE_OT_input(bpy.types.Operator):
         if ty == "MIDDLEMOUSE":
             return start_drag(self, ctx, event, c, ("pan",), x, y)
         if ty == "RIGHTMOUSE":
+            if cmd and cmd[0] == "mark":
+                return commands.run(ctx, ("edit_mark", *cmd[1:]), self.report)
             if cmd and cmd[0] in {
                 "value",
                 "color",
@@ -495,6 +515,11 @@ class BAE_OT_input(bpy.types.Operator):
         self.double = previous.get("hit") == (c.id, cmd) and now - previous.get("time", 0) < 0.4
         previous.update(hit=(c.id, cmd), time=0 if self.double else now)
         kind = cmd[0]
+        if kind == "mark":
+            if event.ctrl:
+                return commands.run(ctx, ("remove_mark", *cmd[1:]), self.report)
+            if self.double:
+                return commands.run(ctx, ("edit_mark", *cmd[1:]), self.report)
         if kind in {"select", "bar", "trim", "asset"}:
             row = p.layers[cmd[1]]
             if row.locked:
@@ -515,6 +540,7 @@ class BAE_OT_input(bpy.types.Operator):
                 workspace.redraw(ctx)
                 return UI
         if kind in {
+            "mark",
             "bar",
             "trim",
             "select",
@@ -614,6 +640,7 @@ def register():
             "N",
             "DEL",
             "NUMPAD_0",
+            "NUMPAD_ASTERIX",
         ]
         if space == "VIEW_3D":
             common.append("LEFTMOUSE")

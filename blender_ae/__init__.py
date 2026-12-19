@@ -10,6 +10,7 @@ from . import (
     dialogs,
     engine,
     input,
+    markers,
     model,
     paint,
     point_tools,
@@ -17,7 +18,11 @@ from . import (
 )
 
 _CLASSES = (
-    model.classes() + dialogs.CLASSES + commands.CLASSES + input.CLASSES + [point_tools.BAE_OT_points]
+    model.classes()
+    + dialogs.CLASSES
+    + commands.CLASSES
+    + input.CLASSES
+    + [point_tools.BAE_OT_points, markers.BAE_OT_marker]
 )
 _previous = None
 

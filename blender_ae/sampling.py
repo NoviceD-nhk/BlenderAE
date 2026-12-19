@@ -149,7 +149,7 @@ class Source(Shader):
             if (
                 sock.is_linked
                 or not hasattr(sock, "default_value")
-                or (sock.hide_value and sock.name != "图层时间（秒）")
+                or (sock.hide_value and sock.name not in {"图层时间（秒）", "距标记（秒）", "重叠进度"})
             ):
                 continue
             out = connect_parameter(node, sock)

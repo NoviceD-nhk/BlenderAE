@@ -83,7 +83,7 @@ def install(obj, parts):
 
     for socket, factor, *switch in parts:
         var = variable(socket)
-        if socket.node.get("kind") == "UPSCALE":
+        if socket.node.get("kind") in {"UPSCALE", "MARK_SCALE"}:
             # Also scale existing padding (for instance a shadow under the cut-out).
             scale = f"max(1,{var}*.01)"
             base = f"{factor:.10g}"
@@ -138,6 +138,10 @@ def requirements(obj, stack):
                 padding.extend(
                     [(n.inputs["最大水平置换"], pixel, toggle), (n.inputs["最大垂直置换"], pixel, toggle)]
                 )
+            elif kind == "MARK_SCALE":
+                padding.append((n.inputs["目标缩放"], max(obj["bae_size"]) * 0.5))
+            elif kind == "WIGGLE_SHEAR":
+                padding.append((n.inputs["摆动幅度"], max(obj["bae_size"]) * 0.025))
             elif kind == "UPSCALE":
                 padding.append((n.inputs["缩放"], max(obj["bae_size"]) * 0.5))
             elif kind == "SHADOW":

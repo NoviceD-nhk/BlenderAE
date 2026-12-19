@@ -472,6 +472,9 @@ def refresh(scene):
         if strip:
             strip.mute = not enabled or r.remap
     switch_camera(scene)
+    from . import markers
+
+    markers.refresh(scene)
     if any(row.matte_id for row in rows):
         from . import blending
 
@@ -502,6 +505,9 @@ def change_span(scene, row, new):
     elif abs(delta) > 1e-6:
         animation.transform_keys(row.obj, 0, delta=delta)
     new.store(row)
+    from . import markers
+
+    markers.refresh(scene)
     if any(target.matte_id == row.name for target in scene.bae.layers):
         from . import blending
 

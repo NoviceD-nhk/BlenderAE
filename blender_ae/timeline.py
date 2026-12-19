@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from math import floor
 
-from . import animation, icons, materials, model, workspace
+from . import animation, icons, markers, materials, model, workspace
 from . import canvas as ui
 from .canvas import (
     BG,
@@ -300,6 +300,7 @@ def ruler(c, ctx, left, tr):
                 c.rect(a, 52 if i == 5 else 53, 0.6, 3 if i == 5 else 2, "585858")
         tick += step
     c.rect(0, HEAD - 0.7, c.width, 0.7, BORDER)
+    markers.paint(c, tr, 56, scene=s)
     return major, wa, wb
 
 
@@ -331,6 +332,7 @@ def strip(c, r, y, tr):
                     ROW - 6,
                     BLUE if c.hover == ("trim", r.name, side) else "00000047",
                 )
+    markers.paint(c, tr, y + 1, row=r)
 
 
 def layer_row(c, p, r, i, y, left, tr, bg):

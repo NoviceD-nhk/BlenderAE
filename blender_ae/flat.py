@@ -372,7 +372,7 @@ def card(t, g, r, canvas, i, all_rows):
             transfer(animation.Channel(sock, "default_value", ""), value, False)
             return value
 
-        if prop.node.get("kind") == "UPSCALE":
+        if prop.node.get("kind") in {"UPSCALE", "MARK_SCALE"}:
             scale = g.op("MAXIMUM", 1, g.op("MULTIPLY", animated(prop), 0.01))
             padding = g.op("SUBTRACT", g.op("MULTIPLY", g.op("ADD", padding, factor), scale), factor)
             continue

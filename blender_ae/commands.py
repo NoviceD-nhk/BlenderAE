@@ -75,6 +75,23 @@ def _run(ctx, cmd):
     p = s.bae
     r = model.active(s)
     t = s.frame_current
+    if op in {"new_mark", "edit_mark", "remove_mark"}:
+        from . import markers
+
+        if op == "new_mark":
+            markers.add(s)
+        elif op == "edit_mark":
+            uid = args[0] if args else (r.name if r else "")
+            key = args[1] if len(args) > 1 else ""
+            selected = markers.target(s, uid)
+            if not key:
+                key = next((m["id"] for m in markers.marks(selected, s) if abs(m["time"] - t) < 0.001), "")
+            bpy.ops.bae.marker("INVOKE_DEFAULT", uid=uid, key=key)
+            return UI
+        else:
+            markers.remove(s, *args)
+        finish(ctx, sync=False)
+        return OK
     if op in {"parameter", "bind"}:
         from . import expressions
 
@@ -597,10 +614,12 @@ class BAE_MT_layer(bpy.types.Menu):
             return
         r = model.active(ctx.scene)
         if not r:
+            l.operator("bae.action", text="添加合成标记    *").action = "new_mark"
             l.operator("bae.action", text="合成设置").action = "settings"
             return
         for label, op in [
             ("图层设置", "layer_settings"),
+            ("添加图层标记    *", "new_mark"),
             ("复制图层    Ctrl D", "duplicate"),
             ("分割图层    Ctrl Shift D", "split"),
             ("预合成    Ctrl Shift C", "nest"),
@@ -609,7 +628,7 @@ class BAE_MT_layer(bpy.types.Menu):
             ("添加自制效果", "custom"),
         ]:
             l.operator("bae.action", text=label).action = op
-        if r.kind in {"MOVIE", "COMP", "FLAT"}:
+        if r.kind in {"MOVIE", "COMP", "FLAT"} or (r.obj and r.obj.get("bae_exr_sequence")):
             l.operator("bae.action", text=("关闭" if r.remap else "启用") + "时间重映射").action = "remap"
         if r.kind == "PSD":
             l.operator("bae.action", text="从原 PSD 更新同源图层").action = "reload_psd"

@@ -172,9 +172,15 @@
 
 支持常规 OpenEXR 和 Blender 多层渲染结果，暂不读取深度采样 Deep EXR、外部清单、RLA 或 RPF。切换通道或切换序列帧需从源文件读取数据。序列请保持分辨率和通道结构一致。
 
+## 图层标记与合成标记
+
+选择一层或多层，按小键盘 `*` 添加图层标记。没有选择时在标尺添加合成标记。也可以用图层右键菜单。按 `Alt + *`、双击标记或右击标记可填注释、位置、持续时间和标签颜色。单击定位，横拖移动，Esc 撤回当前拖动，Ctrl 单击删除。图层标记跟随移动和时间伸缩，复制图层后各自编辑。快捷键对照 [Adobe 键盘快捷键](https://helpx.adobe.com/after-effects/desktop/get-started/keyboard-shortcuts/keyboard-shortcuts-reference.html)。
+
+不透明闪烁、缩放回弹、漏光的图层标记版按最近的标记触发，效果旁可直接添加标记。下层淡入从本图层入点到紧邻下层出点，下层淡出从紧邻下层入点到本层出点。修改层顺序和裁剪位置会重新计算。摆动斜切在普通图层效果内改变局部坐标，不改物体本身的三维旋转。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 268 个效果、577 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 268 个效果、583 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

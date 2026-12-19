@@ -10,7 +10,7 @@ import bpy
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "tests"))
 runpy.run_path(str(root / "tools/launch.py"))
-from ui_events import WORK, gesture, hit, panel, press
+from ui_events import WORK, gesture, hit, panel, press, wait_hit
 
 from blender_ae import (
     animation,
@@ -53,6 +53,24 @@ def run():
     model.select(s, r)
     workspace.redraw()
     yield 0.55
+    from blender_ae import markers
+
+    yield from press("NUMPAD_ASTERIX", hit(("bar", uid)))
+    assert len(markers.marks(r)) == 1, markers.marks(r)
+    cue = markers.marks(r)[0]
+    assert cue["time"] == 10
+    key = ("mark", uid, cue["id"])
+    xy = hit(key)
+    _, track = panel("TIME")
+    step = round(track.track.px * track.scale * 10)
+    yield from gesture(xy, (xy[0] + step, xy[1]))
+    assert markers.marks(r)[0]["time"] == 20, markers.marks(r)
+    xy = hit(key)
+    yield from gesture(xy, (xy[0] + step, xy[1]), escape=True)
+    assert markers.marks(r)[0]["time"] == 20
+    yield from press("LEFTMOUSE", hit(key), ctrl=True)
+    assert not markers.marks(r), markers.marks(r)
+    print("OK layer marker insert, drag, cancel and remove", flush=True)
     if wide:
         yield from gesture(hit(("snap", 0), "MOTION"))
         assert abs(r.obj.location.x + 2) < 0.001, tuple(r.obj.location)
@@ -217,7 +235,7 @@ def check_layer_effects(s):
             q = point_tools.project(C, card.obj, (x, y))
             return int(reg.x + q.x), int(reg.y + q.y)
 
-    yield from gesture(hit(("clock", uid, tag), "LEFT"))
+    yield from gesture((yield from wait_hit(("clock", uid, tag), "LEFT")))
     s.frame_set(30)
     yield 0.3
     yield from gesture(view(-2.6, 1.6), view(-1.2, 1.0))
@@ -250,7 +268,7 @@ def check_layer_effects(s):
         yield from gesture(hit(("effect", code), "RIGHT"), hit(("bar", uid)))
         m = next(materials.modifiers(card.obj))
         tag, ch = list(materials.mod_controls(m))[1]
-        yield from gesture(hit(("clock", uid, tag), "LEFT"))
+        yield from gesture((yield from wait_hit(("clock", uid, tag), "LEFT")))
         s.frame_set(45)
         yield 0.24
         yield from gesture(view(x, y), view(*dest))
@@ -293,7 +311,7 @@ def check_layer_effects(s):
     assert p.tool == "CORNER", p.tool
     m = next(materials.modifiers(card.obj))
     tag, ch = next((t, c) for t, c in materials.mod_controls(m) if c.label == "切点 1")
-    yield from gesture(hit(("clock", uid, tag), "LEFT"))
+    yield from gesture((yield from wait_hit(("clock", uid, tag), "LEFT")))
     s.frame_set(53)
     yield 0.24
     yield from gesture(view(-1.3, 1.3), view(-1.75, 2.2))
@@ -310,7 +328,7 @@ def check_layer_effects(s):
     yield from gesture(hit(("effect", "E07.12"), "RIGHT"), hit(("bar", uid)))
     fx = materials.effects(card.obj)[-1]
     tag, ch = next((t, c) for t, c in materials.fx_controls(fx) if c.label == "到")
-    yield from gesture(hit(("clock", uid, tag), "LEFT"))
+    yield from gesture((yield from wait_hit(("clock", uid, tag), "LEFT")))
     yield from gesture(hit(("tool", "POINT", tag), "LEFT"))
     assert p.tool == "POINT", p.tool
     s.frame_set(56)

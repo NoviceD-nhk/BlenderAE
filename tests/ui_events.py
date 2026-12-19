@@ -25,6 +25,19 @@ def hit(cmd, role="TIME"):
     return int(reg.x + (l + r) * 0.5 * c.scale), int(reg.y + reg.height - (t + b) * 0.5 * c.scale)
 
 
+def wait_hit(cmd, role="TIME"):
+    # Creating a large native modifier can delay Blender's next redraw until
+    # after the mouse-release timer has fired.
+    for _ in range(36):
+        if any(record[-1] == cmd for record in panel(role)[1].hits):
+            return hit(cmd, role)
+        if paint.errors:
+            break
+        workspace.redraw()
+        yield 0.08
+    return hit(cmd, role)
+
+
 def event(key, xy, value="PRESS", **mods):
     C.window.event_simulate(type=key, value=value, x=xy[0], y=xy[1], **mods)
 

@@ -1,5 +1,6 @@
 """Every advertised entry must construct an editable Blender result."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -27,8 +28,12 @@ for code in catalog.ANIM:
         assert min(animation.channels(row)["T"].times()) == 10
     engine.delete(s, row)
 print("ANIM", len(catalog.ANIM), flush=True)
+sys.path.insert(0, str(ROOT / "tests"))
+from exr_fixture import fixture
+
+exrfile = fixture(Path(os.environ.get("BAE_TEST_DIR", ROOT / ".work")))
 for code, kind in catalog.FX.items():
-    r = engine.create(s, "SOLID")
+    r = engine.load(s, exrfile) if kind.startswith("EXR_") else engine.create(s, "SOLID")
     if kind in {"SPECTRUM", "WAVEFORM"}:
         catalog.apply(s, r, "E01.09")
     try:

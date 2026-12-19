@@ -238,7 +238,9 @@ def channels(row):
     if obj.rotation_mode not in {'QUATERNION', 'AXIS_ANGLE'}:
         result["R"] = Channel(obj, "rotation_euler", "旋转", xyz, 180 / math.pi, .5, "°", indexed=True)
     result["S"] = Channel(obj, "scale", "缩放", xyz, 100, .5, "%", indexed=True)
-    if row.kind == 'LIGHT':
+    if row.kind=='FIELD' and obj.field:
+        result["T"]=Channel(obj.field,'strength','力场强度',step=.1)
+    elif row.kind == 'LIGHT':
         result["T"] = Channel(obj.data, "energy", "功率", step=2, unit="W", lower=0)
     elif row.kind == 'CAMERA':
         result["T"] = Channel(obj.data, "lens", "焦距", step=.25, unit="mm", lower=1)
@@ -254,6 +256,9 @@ def channels(row):
 
 
 def resolve(row, tag):
+    if tag.startswith('rig:'):
+        from .physics import rig_controls
+        return dict(rig_controls(row.obj)).get(tag)
     if tag.startswith(("fx:", "mod:")):
         from .materials import controls
         return dict(controls(row.obj)).get(tag)

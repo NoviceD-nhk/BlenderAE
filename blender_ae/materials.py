@@ -15,6 +15,8 @@ LIBRARY = {
     'BEVEL': ('修改器', '倒角', 'bevel'), 'SOLIDIFY': ('修改器', '实体化', 'box'),
     'ARRAY': ('修改器', '阵列', 'array'), 'SUBSURF': ('修改器', '细分曲面', 'ball'),
     'WIREFRAME': ('修改器', '线框', 'grid'), 'NODES': ('修改器', '几何节点', 'nodes'),
+    'RIGID': ('物理模拟','主动刚体','ball'), 'STATIC': ('物理模拟','固定碰撞体','box'),
+    'CLOTH': ('物理模拟','布料','grid'),
 }
 MODS = {
     'BEVEL': [('width', '宽度', .01, 0, 100), ('segments', '段数', .2, 1, 100)],
@@ -23,6 +25,7 @@ MODS = {
     'SUBSURF': [('levels', '视口细分', .1, 0, 6), ('render_levels', '渲染细分', .1, 0, 6)],
     'WIREFRAME': [('thickness', '厚度', .005, 0, 100)],
     'NODES': [],
+    'CLOTH': [],
 }
 
 
@@ -214,6 +217,9 @@ def add(obj, kind):
         return adjustment.add(obj,kind)
     if not obj or obj.type not in {'MESH', 'CURVE', 'FONT'}:
         raise ValueError("请先选择画面图层")
+    if kind in {'RIGID','STATIC','CLOTH'}:
+        from . import physics
+        return physics.cloth(obj) if kind=='CLOTH' else physics.rigid(obj,kind)
     if kind in MODS:
         m = obj.modifiers.new(LIBRARY[kind][1], kind)
         if kind == 'NODES':
@@ -272,12 +278,18 @@ def modifiers(obj):
 
 
 def mod_controls(m):
+    if m.type=='CLOTH':
+        yield f"mod:{m.name}:mass",Channel(m.settings,'mass','顶点质量',step=.01,unit='kg',lower=.001)
+        yield f"mod:{m.name}:air",Channel(m.settings,'air_damping','空气阻力',step=.01,lower=0,upper=10)
+        yield f"mod:{m.name}:time",Channel(m.settings,'time_scale','模拟速度',step=.01,lower=0,upper=10)
     for attr, name, step, low, high in MODS[m.type]:
         yield f"mod:{m.name}:{attr}", Channel(m, attr, name, step=step, lower=low,
                                             upper=high, integer=isinstance(getattr(m, attr), int))
 
 
 def controls(obj):
+    from .physics import rig_controls
+    yield from rig_controls(obj)
     for m in modifiers(obj):
         yield from mod_controls(m)
     for n in effects(obj):
@@ -286,6 +298,13 @@ def controls(obj):
 
 def change(obj, uid, action):
     from .animation import bag, isolate
+    if uid=='rig' and obj.rigid_body:
+        if action=='delete':
+            from .physics import rigid
+            rigid(obj,'REMOVE')
+        elif action=='toggle':
+            obj.rigid_body.enabled=not obj.rigid_body.enabled
+        return
     mods = list(modifiers(obj))
     is_mod = uid.startswith('m:')
     stack = mods if is_mod else effects(obj)

@@ -177,17 +177,33 @@ def inspector(c,ctx,r):
     y=c.top-p.inspector_scroll
     items=[(True,'m:'+m.name,m) for m in materials.modifiers(obj)]
     items.extend((False,n['bae_fx'],n) for n in materials.effects(obj))
-    if not items:
+    if obj.rigid_body:
+        from .physics import rig_controls
+        c.rect(0,y,w,26,'383a3f')
+        if y>=c.top-4 and y<c.bottom-14:
+            c.eye(14,y+12,obj.rigid_body.enabled,'383a3f')
+            c.hit(4,y,22,25,'fxop','rig','toggle')
+            c.label(29,y+12,'主动刚体' if obj.rigid_body.type=='ACTIVE' else '固定碰撞体',TEXT,11)
+            c.btn(w-36,y,25,23,'×','fxop','rig','delete',bg=None)
+        y+=26
+        for tag,ch in rig_controls(obj):
+            if y>=c.top-4 and y<c.bottom-10:
+                c.stopwatch(17,y+11,bool(ch.fcurves()),PANEL)
+                c.hit(6,y,23,22,'clock',r.name,tag)
+                c.label(33,y+11,ch.label,DIM,11,w-110)
+                value_field(c,w-77,y+11,64,r,tag,ch,0,ch.values()[0],PANEL)
+            y+=22
+    if not items and not obj.rigid_body:
         c.label(12,91,'从右侧拖入效果或双击添加',DIM,11,w-24)
     section=None
     for mod,uid,fx in items:
-        title="修改器" if mod else "图层效果"
+        title=("物理模拟" if fx.type=='CLOTH' else "修改器") if mod else "图层效果"
         if section!=title:
             section=title
             c.rect(0,y,w,23,FIELD)
             c.label(10,y+11,title,DIM,10.8)
             y+=23
-            if mod:
+            if mod and fx.type!='CLOTH':
                 c.label(10,y+11,"按修改器顺序先处理模型",DIM,10.1,w-18)
                 y+=22
         name=fx.name if mod else fx.label or fx.name

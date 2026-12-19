@@ -5,7 +5,7 @@ import math
 import bpy
 import bmesh
 from mathutils import Vector
-from . import animation, model, materials
+from . import animation, model, materials, physics
 from .timing import Span, nearest, rate
 
 SHAPES = {'RECT': '矩形', 'ELLIPSE': '椭圆', 'STAR': '星形', 'TRIANGLE': '三角形',
@@ -197,6 +197,11 @@ def create(scene, form, name=None, *, color=(.28,.53,.94,1), size=None,
         data.display_size = .6
     elif form == 'TEXT':
         data = text_data(name, text)
+    elif form in physics.FIELDS:
+        data=None
+        kind='FIELD'
+        if name=='图层':
+            name=physics.FIELDS[form]
     elif form in {'NULL','SOUND','COMP','ADJUST'}:
         data = None
     else:
@@ -204,6 +209,8 @@ def create(scene, form, name=None, *, color=(.28,.53,.94,1), size=None,
     obj = bpy.data.objects.new(name, data)
     container(scene).objects.link(obj)
     obj.color = color
+    if kind=='FIELD':
+        physics.field(obj,form)
     if form == 'CAMERA':
         obj.location.z = scene.bae.width
         scene.camera = obj
@@ -481,6 +488,8 @@ def duplicate(scene, row, cut=None):
     with_sound = bool(row.sound)
     clone = copy_object(row.obj)
     container(scene).objects.link(clone)
+    if clone.rigid_body and scene.rigidbody_world and scene.rigidbody_world.collection:
+        scene.rigidbody_world.collection.objects.link(clone)
     copy = add_row(scene,clone,record['kind'],index=0 if record['kind']=='ADJUST' else index)
     for name,value in record.items():
         setattr(copy,name,value)
@@ -524,6 +533,8 @@ def delete(scene, row):
         strip.driver_remove('volume')
         scene.sequence_editor.strips.remove(strip)
     obj, owned = row.obj, row.managed
+    if owned and obj and obj.rigid_body and bpy.context.scene==scene:
+        physics.rigid(obj,'REMOVE')
     if row.kind=='ADJUST':
         from . import adjustment
         adjustment.remove(scene,row)

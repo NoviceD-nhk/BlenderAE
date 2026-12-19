@@ -346,6 +346,9 @@ def nest(scene,title):
     if not selected or any(not r.obj or r.locked for r in selected):
         raise ValueError('请先选择可编辑图层')
     objects={r.obj for r in selected}
+    from . import physics
+    if any(physics.is_simulated(o) for o in objects):
+        raise ValueError('请先把物理模拟转换为普通关键帧，再预合成')
     if any(r.kind=='ADJUST' for r in selected):
         raise ValueError('全画面调整层需留在当前合成顶部')
     ids={r.name for r in selected}

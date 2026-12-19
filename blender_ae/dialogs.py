@@ -150,6 +150,16 @@ class BAE_MT_shapes(bpy.types.Menu):
             u.operator('bae.create',text=title).form=key
 
 
+class BAE_MT_fields(bpy.types.Menu):
+    bl_idname='BAE_MT_fields'
+    bl_label='力场图层'
+
+    def draw(self,ctx):
+        from .physics import FIELDS
+        for key,label in FIELDS.items():
+            self.layout.operator('bae.create',text=label).form=key
+
+
 class BAE_MT_new(bpy.types.Menu):
     bl_idname='BAE_MT_new'
     bl_label='新建图层'
@@ -158,6 +168,7 @@ class BAE_MT_new(bpy.types.Menu):
         u=self.layout
         u.operator_context='INVOKE_DEFAULT'
         u.menu('BAE_MT_shapes')
+        u.menu('BAE_MT_fields')
         for key in ('SOLID','TEXT','ADJUST','NULL','CAMERA','LIGHT','GEOMETRY'):
             if key=='NULL':
                 u.separator()
@@ -360,4 +371,4 @@ class BAE_OT_dialog(bpy.types.Operator):
         return {'FINISHED'}
 
 
-CLASSES=[BAE_OT_start,BAE_OT_load,BAE_FH_media,BAE_OT_create,BAE_MT_shapes,BAE_MT_new,BAE_OT_dialog]
+CLASSES=[BAE_OT_start,BAE_OT_load,BAE_FH_media,BAE_OT_create,BAE_MT_shapes,BAE_MT_fields,BAE_MT_new,BAE_OT_dialog]

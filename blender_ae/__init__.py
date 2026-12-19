@@ -39,7 +39,16 @@ def frame_start(scene, *args):
             if row.obj and row.obj.get("bae_sim"):
                 from . import simgeo
 
-                simgeo.refresh(scene, row)
+                try:
+                    simgeo.refresh(scene, row)
+                except (OSError, ValueError, RuntimeError) as exc:
+                    detail = str(exc)
+                    if row.obj.get("bae_sim_error") != detail:
+                        print(f"Blender AE · {row.title} · {detail}")
+                        row.obj["bae_sim_error"] = detail
+                else:
+                    if "bae_sim_error" in row.obj:
+                        del row.obj["bae_sim_error"]
             if row.obj and row.obj.get("bae_local_data"):
                 from . import paintdata
 

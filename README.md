@@ -210,9 +210,15 @@
 - 「CC 滚珠操作」只从完全不透明的区域取色生成球体。支持散射运动、扭曲、按颜色置换和球面化。球面化时置换值 100 表示完全包成球面。为控制几何开销，网格约有 2.4 万个球的上限。「CC 像素多边形」可在方块、三角碎片以及纹理和单色间切换，网格间距是初始参数。
 - 三项均用几何节点，在合成相机下旋转和投影。使用原始图层颜色或图像像素，暂未纳入取色源的效果和蒙版。参考 [Adobe 卡片动画](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/simulation-effects.html)和 [Cycore FX HD 手册](https://www.cycorefx.com/downloads/cfx_hd_std/CycoreFX%20HD%201.8.9%20Manual.pdf)。
 
+### 碎片
+
+- 在未拆分的图片上添加「碎片」。选「正视线框和力场」可以看到蓝色爆破范围，切回「已渲染」查看正面、侧面和背面。渲染选项可单独保留未破碎部分或飞出的碎片。两组力各有位置、深度、半径、强度，将半径从 0 打帧变大就可以推迟爆破。强度为 0 仍会受重力影响。
+- 导入黑白图，选「自定义」并在「自定义碎片图」选择该图层。勾选「固定白色拼贴」可保留白底及字母中间的孔。另一个「渐变图层」控制爆破次序，碎片阈值从 0% 变到 100% 时由白到黑逐步生效。
+- 提供玻璃、砖块、正方形、六边形和三角形。自定义图按 8 色、最长边 192 个采样点合并相连区域，视频控制图取首帧。首次接触按顶点检测，超过 3600 帧的力场动画会分段取样。挤出和飞行使用 Blender 的三维几何，相机跟随合成。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 278 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 279 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

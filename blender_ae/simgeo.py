@@ -183,6 +183,10 @@ def refresh(scene, row):
         return
     for m in state:
         t = m.node_group
+        if t.get("bae_layerfx") == "SHATTER":
+            from . import shatter
+
+            shatter.update(scene, row, m)
         for i, name in enumerate(names(t)):
             uid = t.get(selector(i), references.LOCAL)
             src = row if uid == references.LOCAL else scene.bae.layers.get(uid)
@@ -311,13 +315,17 @@ class Field(Glyph):
             data, "UVMap", self.attr(UV, "FLOAT_VECTOR") if v is None else v, "FLOAT2", "CORNER"
         )
 
-    def sample(self, label, uv, optional=False):
+    def map_slot(self, label, optional=True):
         keys = names(self.t)
         index = len(keys)
         self.t[MAPS] = "|".join([*keys, label])
         if optional:
             self.t[f"bae_sim_optional_{index}"] = True
         self.t[selector(index)] = references.NONE if optional else references.LOCAL
+        return index
+
+    def sample(self, label, uv, optional=False):
+        index = self.map_slot(label, optional)
         if label == "背面图层":
             return None
         node = self.geo("ImageTexture")
@@ -333,6 +341,16 @@ class Field(Glyph):
             self.switch("RGBA", active.outputs[0], flat.outputs[0], node.outputs["Color"]),
             self.switch("FLOAT", active.outputs[0], 1.0, node.outputs["Alpha"]),
         )
+
+    def join(self, *geometries):
+        n = self.geo("JoinGeometry")
+        for geo in geometries:
+            self.wire(geo, n.inputs[0])
+        return n.outputs[0]
+
+    def tube(self, curves, radius, sides=4):
+        circle = self.op2("CurvePrimitiveCircle", {"Resolution": sides, "Radius": radius}, mode="RADIUS")
+        return self.op2("CurveToMesh", {"Curve": curves, "Profile Curve": circle, "Fill Caps": True})
 
     def euler(self, x=0, y=0, z=0):
         n = materials.node(self.t, "FunctionNodeEulerToRotation", 0)
@@ -400,9 +418,11 @@ def add(obj, kind):
     g = Field(catalog.RECORDS[code].label, kind, obj)
     mod = None
     try:
-        from . import fragments
-
-        geo = fragments.build(g)
+        if kind == "SHATTER":
+            from .shatter import build
+        else:
+            from .fragments import build
+        geo = build(g)
         mod = g.put(obj, g.finish_mesh(geo))
         obj.modifiers.move(obj.modifiers.find(mod.name), 0)
         obj["bae_sim"] = True
@@ -414,5 +434,9 @@ def add(obj, kind):
         if mod:
             materials.change(obj, "m:" + mod.name, "delete")
         elif not g.t.users:
+            from . import warp
+
+            helper = warp.data_object(g.t)
             bpy.data.node_groups.remove(g.t)
+            warp.release(helper)
         raise

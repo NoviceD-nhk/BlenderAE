@@ -89,10 +89,10 @@ def cards(g):
     return shade(g, data, g.percentage("明暗", 0, -100, 100))
 
 
-def shade(g, data, amount):
+def shade(g, data, amount, domain="POINT"):
     normal = g.geo("InputNormal").outputs[0]
     edge = g.inv(g.abs(g.parts(normal)[2]))
-    return g.store(data, GAIN, g.mul(-1, g.mul(edge, amount)))
+    return g.store(data, GAIN, g.mul(-1, g.mul(edge, amount)), domain=domain)
 
 
 def random_vector(g, index, seed):

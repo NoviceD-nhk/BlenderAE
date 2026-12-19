@@ -73,6 +73,8 @@ def exercise(uid):
     yield from gesture(xy, end, True)
     assert abs(position().values()[0] - previous) < 0.0001
     print("OK value drag and cancel", flush=True)
+    yield 0.36
+    xy = hit(("value", uid, "P", 0))
     yield from gesture(xy)
     assert canvas.typing
     for key in ["MINUS", "ONE", "PERIOD", "TWO", "FIVE", "RET"]:

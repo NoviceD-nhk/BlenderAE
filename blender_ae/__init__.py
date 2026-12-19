@@ -34,6 +34,9 @@ def frame_start(scene, *args):
 
 @persistent
 def invalidate(*_):
+    from . import preview
+
+    preview.reset()
     global _previous
     _previous = None
     canvas.key_selection.clear()

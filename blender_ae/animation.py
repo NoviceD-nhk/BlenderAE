@@ -252,6 +252,8 @@ def channels(row):
     if obj.rotation_mode not in {"QUATERNION", "AXIS_ANGLE"}:
         result["R"] = Channel(obj, "rotation_euler", "旋转", xyz, 180 / math.pi, 0.5, "°", indexed=True)
     result["S"] = Channel(obj, "scale", "缩放", xyz, 100, 0.5, "%", indexed=True)
+    if obj.type == "FONT":
+        result["L"] = Channel(obj.data, "space_character", "字间距", step=0.005, lower=0, upper=10)
     if row.kind == "FIELD" and obj.field:
         result["T"] = Channel(obj.field, "strength", "力场强度", step=0.1)
     elif row.kind == "LIGHT":

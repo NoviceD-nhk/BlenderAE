@@ -50,13 +50,14 @@ def do_scroll(p, c, value):
         p.scroll = int(scroll)
     elif c.role == "LEFT":
         p.inspector_scroll = int(scroll)
-    else:
+    elif c.role == "RIGHT":
         p.library_scroll = int(scroll)
 
 
 def get_scroll(p, c):
     return min(
-        c.max_scroll, {"TIME": p.scroll, "LEFT": p.inspector_scroll, "RIGHT": p.library_scroll}[c.role]
+        c.max_scroll,
+        {"TIME": p.scroll, "LEFT": p.inspector_scroll, "RIGHT": p.library_scroll}.get(c.role, 0),
     )
 
 
@@ -127,6 +128,7 @@ def start_drag(op, ctx, event, c, cmd, x, y):
     op.start_frame = ctx.scene.frame_current
     op.start_scroll = get_scroll(p, c)
     op.start_view = c.track.first if c.track else 0
+    op.start_zoom = p.zoom
     op.start_split = p.split
     op.work = (ctx.scene.use_preview_range, ctx.scene.frame_preview_start, ctx.scene.frame_preview_end)
     op.origins = {}
@@ -169,9 +171,28 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         ui.drag["item"] = cmd[1]
     elif k == "scrub":
         seek(ctx, c, x)
+    elif k == "zoom_slider":
+        set_zoom_slider(ctx, c, x)
+    elif k == "motion_value":
+        op.initial = getattr(p, cmd[1])
+        set_motion(p, cmd, x)
+    elif k == "motion_seek":
+        ctx.scene.frame_set(cmd[1] + round(max(0, min(1, (x - 6) / max(1, c.width - 12))) * cmd[2]))
     ctx.window_manager.modal_handler_add(op)
     workspace.redraw(ctx)
     return {"RUNNING_MODAL"}
+
+
+def set_motion(p, cmd, x):
+    _, key, start, end, limit = cmd
+    setattr(p, key, round(max(0, min(1, (x - start) / max(1, end - start))) * limit))
+
+
+def set_zoom_slider(ctx, c, x):
+    s = ctx.scene
+    fraction = max(0, min(1, (x - c.track.left - 18) / 54))
+    z = max(1, (s.frame_end + 1 - s.frame_start) / 3) ** fraction
+    commands.zoom(ctx, z / s.bae.zoom)
 
 
 def seek(ctx, c, x):
@@ -210,6 +231,25 @@ def move(op, ctx, event, x, y):
         seek(ctx, c, x)
     elif kind == "divider":
         p.split = op.start_split + dx / c.width
+    elif kind == "zoom_slider":
+        set_zoom_slider(ctx, c, x)
+    elif kind == "motion_value":
+        set_motion(p, op.cmd, x)
+    elif kind == "motion_seek":
+        s.frame_set(op.cmd[1] + round(max(0, min(1, (x - 6) / max(1, c.width - 12))) * op.cmd[2]))
+    elif kind == "navigator":
+        n = s.frame_end + 1 - s.frame_start
+        delta = dx * n / max(1, c.track.right - c.track.left)
+        a, b = op.start_view, op.start_view + n / op.start_zoom
+        if op.cmd[1] == "in":
+            a = max(s.frame_start, min(b - min(n, 3), a + delta))
+        elif op.cmd[1] == "out":
+            b = min(s.frame_end + 1, max(a + min(n, 3), b + delta))
+        else:
+            delta = max(s.frame_start - a, min(s.frame_end + 1 - b, delta))
+            a, b = a + delta, b + delta
+        p.zoom = n / max(0.01, b - a)
+        p.view_start = a
     elif kind == "scroll":
         do_scroll(p, c, op.start_scroll + dy * op.cmd[2] / max(1, op.cmd[1]))
     elif kind == "pan":
@@ -278,10 +318,14 @@ def cancel_drag(op, ctx):
     elif kind in {"bar", "trim"}:
         for uid, span in op.origins.items():
             engine.change_span(s, p.layers[uid], span)
-    elif kind == "scrub":
+    elif kind in {"scrub", "motion_seek"}:
         s.frame_set(op.start_frame)
     elif kind == "divider":
         p.split = op.start_split
+    elif kind in {"navigator", "zoom_slider"}:
+        p.zoom, p.view_start = op.start_zoom, op.start_view
+    elif kind == "motion_value":
+        setattr(p, op.cmd[1], op.initial)
     elif kind == "work":
         s.use_preview_range, s.frame_preview_start, s.frame_preview_end = op.work
     elif kind in {"pan", "scroll"}:
@@ -403,7 +447,7 @@ class BAE_OT_input(bpy.types.Operator):
             return {"PASS_THROUGH"}
         if ty in {"WHEELUPMOUSE", "WHEELDOWNMOUSE"}:
             direction = 1 if ty == "WHEELUPMOUSE" else -1
-            if c.role == "TIME" and (event.ctrl or event.alt or (x >= c.track.left and y < 63)):
+            if c.role == "TIME" and (event.ctrl or event.alt or (x >= c.track.left and y < 73)):
                 commands.zoom(ctx, 1.35**direction, x)
             elif event.shift and c.track:
                 n = ctx.scene.frame_end - ctx.scene.frame_start + 1
@@ -465,6 +509,10 @@ class BAE_OT_input(bpy.types.Operator):
             "trim",
             "select",
             "scrub",
+            "zoom_slider",
+            "motion_value",
+            "motion_seek",
+            "navigator",
             "key",
             "value",
             "scroll",
@@ -499,6 +547,20 @@ class BAE_OT_view_key(bpy.types.Operator):
         return workspace.here(ctx) and ctx.area and ctx.area.type == "VIEW_3D" and ctx.mode == "OBJECT"
 
     def invoke(self, ctx, event):
+        if event.type in {"LEFTMOUSE", "MOUSEMOVE"}:
+            c = ui.current(ctx)
+            if not c or c.role != "PREVIEW":
+                return {"PASS_THROUGH"}
+            cmd = c.find(*point(ctx, event, c))
+            if event.type == "MOUSEMOVE":
+                if ui.hover.get(c.id) != cmd:
+                    ui.hover.clear()
+                    ui.hover[c.id] = cmd
+                    ctx.area.tag_redraw()
+                return {"PASS_THROUGH"}
+            if cmd:
+                return commands.run(ctx, cmd, self.report)
+            return {"PASS_THROUGH"}
         key = keyboard(ctx, event)
         if key:
             return commands.run(ctx, key, self.report)
@@ -539,6 +601,9 @@ def register():
             "DEL",
             "NUMPAD_0",
         ]
+        if space == "VIEW_3D":
+            common.append("LEFTMOUSE")
+            maps.append((km, km.keymap_items.new(op, "MOUSEMOVE", "ANY", any=True, head=True)))
         if space == "IMAGE_EDITOR":
             maps.append((km, km.keymap_items.new(op, "MOUSEMOVE", "ANY", any=True, head=True)))
             common += [

@@ -24,7 +24,8 @@ function Invoke-BlenderAECheck {
     $stderr = Join-Path $work "$Name.err"
     $options = @('--factory-startup','--disable-autoexec','--python-exit-code','1','-t','6')
     if ($Interactive) {
-        $options += @('--no-window-focus','--window-geometry','65','55','1510','930','--enable-event-simulate')
+        $size = if ($Name -eq 'workspace') { @('1510', '930') } else { @('2546', '1461') }
+        $options += @('--no-window-focus','--window-geometry','0','0') + $size + @('--enable-event-simulate')
     } else {
         $options += '-b'
     }
@@ -49,16 +50,18 @@ try {
     & "$PSScriptRoot\Build-BlenderAE.ps1" -Executable $blender
     python -B -m unittest discover -s tests -p 'test_*.py' -v
     if ($LASTEXITCODE -ne 0) { throw '时间换算未通过' }
-    foreach ($name in @('core','nesting','media','deform','blending','adjustment','physics')) {
+    foreach ($name in @('core','nesting','media','deform','blending','adjustment','physics','catalog','looks')) {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
     if (-not $SkipUI) {
         Invoke-BlenderAECheck -Name 'workspace' -Expected 'WORKSPACE PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'startup' -Expected 'STARTUP PASS' -Interactive
         Invoke-BlenderAECheck -Name 'demo' -Expected 'DEMO PASS' -Interactive
         if ($Capture) {
             $null = New-Item -ItemType Directory -Force -Path "$root\docs"
             Copy-Item -LiteralPath "$work\demo.png" -Destination "$root\docs\工作区.png" -Force
+            Copy-Item -LiteralPath "$work\start.png" -Destination "$root\docs\空白合成.png" -Force
             Copy-Item -LiteralPath "$work\nodes.png" -Destination "$root\docs\节点编辑.png" -Force
             Copy-Item -LiteralPath "$work\edited.png" -Destination "$root\docs\效果控件.png" -Force
         }

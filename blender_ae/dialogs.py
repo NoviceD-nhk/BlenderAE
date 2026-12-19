@@ -211,6 +211,8 @@ class BAE_MT_new(bpy.types.Menu):
 
 
 TITLES = {
+    "project_search": "搜索项目",
+    "layer_search": "搜索图层",
     "settings": "合成设置",
     "new_comp": "新建合成",
     "layer_settings": "图层设置",
@@ -262,8 +264,12 @@ class BAE_OT_dialog(bpy.types.Operator):
         self.pos = s.frame_current
         if self.kind == "new_comp":
             self.title = "合成"
-        elif self.kind == "search":
-            self.title = s.bae.query
+        elif self.kind in {"search", "project_search", "layer_search"}:
+            self.title = {
+                "search": s.bae.query,
+                "project_search": s.bae.project_filter,
+                "layer_search": s.bae.layer_filter,
+            }[self.kind]
         elif self.kind == "nest":
             self.title = "预合成"
         elif r and r.obj:
@@ -315,7 +321,7 @@ class BAE_OT_dialog(bpy.types.Operator):
             u.prop(self, "percent")
             if r.path:
                 u.label(text="来源  " + bpy.path.display_name_from_filepath(r.path))
-        elif self.kind == "search":
+        elif self.kind in {"search", "project_search", "layer_search"}:
             u.activate_init = True
             u.prop(self, "title", text="关键词")
         elif self.kind == "goto":
@@ -440,9 +446,18 @@ class BAE_OT_dialog(bpy.types.Operator):
                         blending.set_matte(s, r, source, self.matte_mode)
                     engine.change_span(s, r, new)
                 engine.change_span(s, r, Span.read(r).retime(self.percent))
+            elif self.kind == "project_search":
+                s.bae.project_filter = self.title.strip()
+                s.bae.inspector_scroll = 0
+            elif self.kind == "layer_search":
+                s.bae.layer_filter = self.title.strip()
+                s.bae.scroll = 0
             elif self.kind == "search":
                 s.bae.query = self.title.strip()
                 s.bae.library_scroll = 0
+                if not workspace.node_area(ctx):
+                    s.bae.folded = "|".join(key for key in s.bae.folded.split("|") if key != "dock:library")
+                    s.bae.dock_motion = False
             elif self.kind == "goto":
                 s.frame_set(self.pos)
             elif self.kind == "nest":

@@ -134,6 +134,10 @@ def fingerprint(tree):
 
 
 def group(kind):
+    if kind not in LIBRARY:
+        from . import shaderfx
+
+        return shaderfx.build(kind)
     name = LIBRARY[kind][1] if kind != "CUSTOM" else "自制效果"
     t = bpy.data.node_groups.new(name, "ShaderNodeTree")
     t.interface.new_socket(name="颜色", in_out="INPUT", socket_type="NodeSocketColor")
@@ -227,12 +231,32 @@ def rewire(obj, stack):
     if not src or not dest:
         raise ValueError("材质主链已更改，保留原有接线")
     color = src.outputs[0] if src.name == "BA.Flat" else src.outputs["Color"]
+    alpha = None
+    if t.get("bae_alpha_chain") or any(n.node_tree.get("bae_alpha") for n in stack):
+        # Insert effects before the user's mask and matte, in either order.
+        alpha_dest = t.nodes["BA.Opacity"].inputs[0]
+        for _ in range(2):
+            if not alpha_dest.links:
+                break
+            upstream = alpha_dest.links[0].from_node
+            if upstream.name not in {"BA.MaskBlend", "BA.Matte"}:
+                break
+            alpha_dest = upstream.inputs[0]
+        mult = t.nodes.get("BA.Multiply")
+        alpha = mult.outputs[0] if mult else t.nodes["BA.Info"].outputs["Alpha"]
+        t["bae_alpha_chain"] = any(n.node_tree.get("bae_alpha") for n in stack)
     src.location.x = -920 - len(stack) * 230
     for i, n in enumerate(stack):
         n["order"] = i
         n.location = (-210 - (len(stack) - i - 1) * 230, 40)
         t.links.new(color, n.inputs[0])
         color = n.outputs[0]
+        if n.node_tree.get("bae_alpha"):
+            t.links.new(alpha, n.inputs[1])
+            if not n.mute:
+                alpha = n.outputs[1]
+    if alpha is not None:
+        t.links.new(alpha, alpha_dest)
     t.links.new(color, dest.inputs[0])
     mode = obj.active_material.get("bae_blend", "NORMAL")
     if mode != "NORMAL":
@@ -267,8 +291,9 @@ def add(obj, kind):
     if not t.nodes.get("BA.Surface") or not (t.nodes.get("BA.Image") or t.nodes.get("BA.Info")):
         raise ValueError("原生材质已改动，请在材质编辑器中添加")
     stack = effects(obj)
+    built = group(kind)
     n = node(t, "ShaderNodeGroup", -220, 0)
-    n.node_tree = group(kind)
+    n.node_tree = built
     n.label = n.node_tree.name.split(".")[0]
     n["bae_fx"] = unique()
     n["kind"] = kind
@@ -432,6 +457,8 @@ def change(obj, uid, action):
             n.show_viewport = n.show_render = not n.show_viewport
         else:
             n.mute = not n.mute
+            if n.node_tree.get("bae_alpha"):
+                rewire(obj, stack)
         return
     if action == "delete":
         owner, prefix = n.id_data, n.path_from_id() + "."
@@ -445,7 +472,10 @@ def change(obj, uid, action):
             obj.modifiers.remove(n)
             return
         stack.remove(n)
+        old_tree = n.node_tree
         tree_for(obj).nodes.remove(n)
+        if not old_tree.users:
+            bpy.data.node_groups.remove(old_tree)
     else:
         j = i + (1 if action == "down" else -1)
         if not 0 <= j < len(stack):

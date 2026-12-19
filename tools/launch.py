@@ -24,6 +24,9 @@ def chinese():
     view.use_translate_reports = True
     view.use_translate_tooltips = True
     view.use_translate_new_dataname = True
+    view.show_area_handle = False
+    view.show_splash = False
+    settings.themes[0].user_interface.editor_border = (0.078, 0.078, 0.078)
     translations = {
         "Layout": "布局",
         "Modeling": "建模",
@@ -50,8 +53,12 @@ def start():
             # Never adopt an unrelated project automatically.
             return
     else:
-        if "--blank" in ARGS:
+        if "--demo" not in ARGS:
             scene = engine.new_scene()
+            scene.bae.folded = "dock:library"
+            from blender_ae import model
+
+            model.select(scene, None, sync=False)
         else:
             from blender_ae.example import create_example
 

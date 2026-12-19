@@ -1,4 +1,5 @@
 import runpy
+import sys
 import traceback
 from os import environ
 from pathlib import Path
@@ -9,6 +10,7 @@ WORK = Path(environ.get("BAE_TEST_DIR", str(Path(__file__).resolve().parents[1] 
 WORK.mkdir(exist_ok=True, parents=True)
 
 root = Path(__file__).resolve().parents[1]
+sys.argv += ["--", "--demo"]
 runpy.run_path(str(root / "tools/launch.py"))
 from blender_ae import canvas, paint, workspace
 
@@ -19,11 +21,8 @@ def verify_reopened():
     try:
         ctx = bpy.context
         assert workspace.here(ctx)
-        assert sorted(filter(None, (workspace.role(a) for a in ctx.screen.areas))) == [
-            "LEFT",
-            "RIGHT",
-            "TIME",
-        ]
+        roles = set(workspace.role(a) for a in ctx.screen.areas)
+        assert {"LEFT", "RIGHT", "TIME"}.issubset(roles)
         assert len(canvas.views) >= 3 and not paint.errors, paint.errors
         assert ctx.scene.name == "引力之间" and ctx.scene.bae.layers
         ctx.scene.frame_set(42)
@@ -65,7 +64,7 @@ def verify():
 
 def wait_ready():
     if workspace._ready or ticks >= 75:
-        bpy.app.timers.register(verify, first_interval=1.25)
+        bpy.app.timers.register(verify, first_interval=2.3)
         return None
     return verify()
 

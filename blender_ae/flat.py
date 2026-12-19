@@ -78,7 +78,7 @@ def transfer(channel, sock, vector=True):
         copy_curve(fc, sock, fc.array_index if vector else None)
 
 
-def map_group(t, source, uv, color, x, y):
+def map_group(t, source, uv, color, x, y, alpha=None):
     """Adapt a layer-local preset to the UVs of this card."""
     n = materials.node(t, "ShaderNodeGroup", x, y)
     nt = source.node_tree
@@ -97,18 +97,26 @@ def map_group(t, source, uv, color, x, y):
     for i, s in enumerate(source.inputs):
         if hasattr(s, "default_value") and not s.is_linked:
             n.inputs[i].default_value = s.default_value
-            if s.type in {"VALUE", "VECTOR"}:
+            if s.type in {"VALUE", "VECTOR", "RGBA"}:
                 transfer(
                     animation.Channel(
-                        s, "default_value", "", indices=(0, 1, 2) if s.type == "VECTOR" else (0,)
+                        s,
+                        "default_value",
+                        "",
+                        indices=tuple(range(len(s.default_value))) if s.type != "VALUE" else (0,),
                     ),
                     n.inputs[i],
-                    s.type == "VECTOR",
+                    s.type != "VALUE",
                 )
     if coord_nodes:
         t.links.new(uv, n.inputs["原始坐标"])
     if color is not None:
         t.links.new(color, n.inputs[0])
+    if alpha is not None:
+        if source.node_tree.get("bae_alpha"):
+            t.links.new(alpha, n.inputs[1])
+            alpha = n.outputs[1]
+        return n.outputs[0], alpha
     return n.outputs[0]
 
 
@@ -167,7 +175,7 @@ def card(t, g, r, canvas, i, all_rows):
         alpha = g.op("MULTIPLY", alpha, v)
     for j, n in enumerate(materials.effects(obj)):
         if not n.mute:
-            color = map_group(t, n, uv, color, 420 + j * 230, y)
+            color, alpha = map_group(t, n, uv, color, 420 + j * 230, y, alpha)
     mask = deform.mask_node(obj)
     if mask:
         alpha = g.op("MULTIPLY", alpha, map_group(t, mask, uv, None, 410, y - 210))

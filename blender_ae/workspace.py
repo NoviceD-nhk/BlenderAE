@@ -48,7 +48,7 @@ def later(func, seconds=0.04):
 def role(area):
     if area.type == "IMAGE_EDITOR":
         if area.spaces.active.show_repeat:
-            return "TIME"
+            return "MOTION" if area.spaces.active.use_image_pin else "TIME"
         return "LEFT" if area.spaces.active.use_image_pin else "RIGHT"
     return ""
 
@@ -56,10 +56,10 @@ def role(area):
 def editor(area, value):
     area.type = "IMAGE_EDITOR"
     sp = area.spaces.active
-    sp.use_image_pin = value == "LEFT"
+    sp.use_image_pin = value in {"LEFT", "MOTION"}
     # Empty image editors have no built-in playback head above POST_PIXEL. A saved
     # per-space switch identifies the time panel even in a maximized area.
-    sp.show_repeat = value == "TIME"
+    sp.show_repeat = value in {"TIME", "MOTION"}
     sp.overlay.show_overlays = False
     sp.show_gizmo = False
     sp.show_region_ui = False
@@ -84,8 +84,23 @@ def view(area, camera=True):
     sp.use_local_camera = False
     if camera and bpy.context.scene.camera:
         sp.region_3d.view_perspective = "CAMERA"
-        sp.region_3d.view_camera_zoom = 34
-        sp.region_3d.view_camera_offset = (0, 0)
+        fit_camera(area, bpy.context.scene)
+
+
+def fit_camera(area, scene):
+    """Keep a small matte at the sides and clear the composition header and footer."""
+    from math import sqrt
+
+    from .engine import aspect
+
+    reg = region(area)
+    w, h = (reg.width, reg.height) if reg and reg.height > 50 else (area.width, area.height)
+    ui = bpy.context.preferences.system.ui_scale
+    ratio = aspect(scene)
+    target = max(1, min(w - 6 * ui, (h - 76 * ui) / ratio))
+    factor = target * max(1, ratio) / max(1, w, h)
+    area.spaces.active.region_3d.view_camera_zoom = 50 * (2 * sqrt(factor) - sqrt(2))
+    area.spaces.active.region_3d.view_camera_offset = (0, 6.25 * ui / max(1, h * factor))
 
 
 def build_layout(win, previous):
@@ -137,7 +152,7 @@ def build_layout(win, previous):
     if len(areas) == 1:
         safe()
         areas[0].type = "VIEW_3D"
-        operate(areas[0], bpy.ops.screen.area_split, direction="HORIZONTAL", factor=0.37)
+        operate(areas[0], bpy.ops.screen.area_split, direction="HORIZONTAL", factor=0.38)
         yield 0.05
     safe()
     bottom, top = sorted(areas, key=lambda a: a.y)
@@ -145,7 +160,7 @@ def build_layout(win, previous):
     top.type = "VIEW_3D"
     yield 0.05
     safe()
-    delta = round((top.height + bottom.height) * 0.37 - bottom.height)
+    delta = round((top.height + bottom.height) * 0.38 - bottom.height)
     if abs(delta) > 5:
         operate(bottom, bpy.ops.screen.area_move, x=bottom.x + 80, y=bottom.y + bottom.height, delta=delta)
         yield 0.05
@@ -155,16 +170,37 @@ def build_layout(win, previous):
         return max([a for a in areas if a != bottom], key=lambda a: a.width)
 
     w = top.width
-    factor = min(0.24, max(0.18, 201 * bpy.context.preferences.system.ui_scale / max(1, w)))
+    unit = bpy.context.preferences.system.ui_scale
+    wide = w / unit >= 1320
+    factor = min(0.24, max(0.185, 206 * unit / max(1, w)))
+    reserve = 0.194 if wide else 0
     operate(central(), bpy.ops.screen.area_split, direction="VERTICAL", factor=factor)
     yield 0.05
-    operate(central(), bpy.ops.screen.area_split, direction="VERTICAL", factor=1 - factor / (1 - factor))
+    operate(
+        central(),
+        bpy.ops.screen.area_split,
+        direction="VERTICAL",
+        factor=1 - (factor + reserve) / (1 - factor),
+    )
     yield 0.06
+    if wide:
+        operate(
+            max(areas, key=lambda a: a.x),
+            bpy.ops.screen.area_split,
+            direction="VERTICAL",
+            factor=reserve / (factor + reserve),
+        )
+        yield 0.06
     safe()
-    left, center, right = sorted([a for a in areas if a != bottom], key=lambda a: a.x)
+    left, center, *motion, right = sorted([a for a in areas if a != bottom], key=lambda a: a.x)
+    if motion:
+        editor(motion[0], "MOTION")
     editor(left, "LEFT")
     editor(right, "RIGHT")
     view(center)
+    yield 0.06
+    safe()
+    fit_camera(center, win.scene)
     ws[TAG] = True
     _starting = False
     _ready = True
@@ -214,6 +250,8 @@ def refresh_camera(ctx):
         if a.type == "VIEW_3D" and ctx.scene.camera:
             a.spaces.active.use_local_camera = False
             a.spaces.active.region_3d.view_perspective = "CAMERA"
+            a.spaces.active.region_3d.view_camera_offset = (0, 0)
+            fit_camera(a, ctx.scene)
     redraw(ctx)
 
 

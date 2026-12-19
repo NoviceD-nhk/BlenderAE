@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([Parameter(Position=0)][string]$Project, [switch]$Blank, [string]$Executable)
+param([Parameter(Position=0)][string]$Project, [switch]$Blank, [switch]$Demo, [string]$Executable)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Blender.ps1"
 $blender = Get-BlenderAEExecutable -Executable $Executable
@@ -11,6 +11,8 @@ if ($Project) {
     $launchArgs += (Resolve-Path -LiteralPath $Project).Path
 } elseif ($Blank) {
     $launchArgs += '--blank'
+} elseif ($Demo) {
+    $launchArgs += '--demo'
 }
 & $blender @launchArgs
 exit $LASTEXITCODE

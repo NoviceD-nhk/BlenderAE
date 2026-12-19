@@ -3,18 +3,24 @@ import traceback
 
 import bpy
 
-from . import canvas, panels, timeline, workspace
+from . import canvas, motion, panels, preview, timeline, workspace
 
 handlers = []
 errors = set()
-drawers = {"TIME": timeline.draw_time, "LEFT": panels.draw_left, "RIGHT": panels.draw_right}
+drawers = {
+    "TIME": timeline.draw_time,
+    "LEFT": panels.draw_left,
+    "RIGHT": panels.draw_right,
+    "PREVIEW": preview.draw,
+    "MOTION": motion.draw,
+}
 
 
 def draw():
     ctx = bpy.context
     if not workspace.here(ctx) or not ctx.area:
         return
-    key = workspace.role(ctx.area)
+    key = "PREVIEW" if ctx.area.type == "VIEW_3D" and ctx.mode == "OBJECT" else workspace.role(ctx.area)
     if key not in drawers:
         return
     try:
@@ -31,7 +37,7 @@ def register():
     if bpy.app.background:
         return
     canvas.init_font()
-    for editor in (bpy.types.SpaceImageEditor,):
+    for editor in (bpy.types.SpaceImageEditor, bpy.types.SpaceView3D):
         handlers.append((editor, editor.draw_handler_add(draw, (), "WINDOW", "POST_PIXEL")))
 
 
@@ -40,4 +46,5 @@ def unregister():
         editor.draw_handler_remove(handle, "WINDOW")
     handlers.clear()
     errors.clear()
+    preview.reset()
     canvas.shutdown()

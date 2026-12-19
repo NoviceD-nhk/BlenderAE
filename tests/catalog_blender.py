@@ -1,0 +1,57 @@
+"""Every advertised entry must construct an editable Blender result."""
+
+import sys
+from pathlib import Path
+
+import bpy
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import blender_ae as ba
+from blender_ae import animation, catalog, engine, materials
+
+ba.register()
+s = engine.new_scene(width=96, height=64, duration=72)
+bpy.context.window.scene = s
+print("Catalog", catalog.coverage("E"), catalog.coverage("P"), flush=True)
+assert len(catalog.RECORDS) == 977
+for code in catalog.ANIM:
+    row = engine.create(s, "TEXT", text="中文")
+    s.frame_set(10)
+    count = catalog.apply(s, row, code)
+    assert count and any(animation.curves(row.obj)), code
+    if code == "P00.01":
+        assert abs(row.obj.color[3]) < 0.001
+        s.frame_set(35)
+        assert abs(row.obj.color[3] - 1) < 0.001
+        assert min(animation.channels(row)["T"].times()) == 10
+    engine.delete(s, row)
+print("ANIM", len(catalog.ANIM), flush=True)
+for code, kind in catalog.FX.items():
+    r = engine.create(s, "ADJUST" if kind in catalog.ADJUST_ONLY else "SOLID")
+    n = catalog.apply(s, r, code)
+    assert n and materials.effects(r.obj) and n.node_tree, code
+    assert not any(not link.is_valid for link in n.node_tree.links), code
+    list(materials.fx_controls(n))
+    engine.delete(s, r)
+for code in [*catalog.TRANSITIONS, *catalog.SHADER_PRESETS]:
+    r = engine.create(s, "TEXT" if 15 <= int(code[1:3]) <= 32 else "SOLID")
+    s.frame_set(3)
+    try:
+        n = catalog.apply(s, r, code)
+    except Exception:
+        print("Failed", code, catalog.RECORDS[code], flush=True)
+        raise
+    assert n and n.node_tree and n["bae_preset"] == code
+    for fx in materials.effects(r.obj):
+        assert all(link.is_valid for link in fx.node_tree.links), code
+        assert not materials.edited(fx), code
+    if code in catalog.TRANSITIONS:
+        socket = n.inputs["完成度"]
+        assert abs(socket.default_value - 100) < 0.01, code
+        s.frame_set(50)
+        assert abs(socket.default_value) < 0.01, code
+    engine.delete(s, r)
+print("LOOKS", len(catalog.SHADER_PRESETS), len(catalog.TRANSITIONS), flush=True)
+print("CATALOG PASS", flush=True)
+ba.unregister()

@@ -2,7 +2,7 @@
 import bpy
 from bpy.props import StringProperty
 
-from . import animation, canvas, engine, materials, model, workspace
+from . import animation, canvas, catalog, engine, materials, model, workspace
 from .dialogs import finish
 from .timing import Span
 
@@ -78,12 +78,118 @@ def _run(ctx, cmd):
     if op == "color":
         bpy.ops.bae.color("INVOKE_DEFAULT", uid=args[0], tag=args[1])
         return UI
-    if op in {"settings", "new_comp", "layer_settings", "search", "goto", "help", "nest", "stretch"}:
+    if op in {
+        "settings",
+        "new_comp",
+        "layer_settings",
+        "search",
+        "project_search",
+        "layer_search",
+        "goto",
+        "help",
+        "nest",
+        "stretch",
+    }:
         if op in {"layer_settings", "stretch"} and not (args or r):
             return UI
         bpy.ops.bae.dialog("INVOKE_DEFAULT", kind=op, uid=args[0] if args else (r.name if r else ""))
         return UI
-    if op == "create_menu":
+    if op in {"pick_parent", "pick_matte", "pick_blend", "set_parent", "set_matte", "set_blend"}:
+        from . import blending
+
+        row = p.layers.get(args[0])
+        if not row or not row.obj or row.locked:
+            raise ValueError("请先解锁图层")
+        if op.startswith("pick_"):
+            title = {"pick_parent": "父级和链接", "pick_matte": "轨道遮罩", "pick_blend": "混合模式"}[op]
+
+            def draw(menu, context):
+                layout = menu.layout
+
+                def choice(text, action, value, current):
+                    b = layout.operator("bae.action", text=text, icon="CHECKMARK" if current else "NONE")
+                    b.action = action
+                    b.uid = row.name
+                    b.option = value
+
+                if op == "pick_blend":
+                    for value, name, _ in blending.MODES:
+                        choice(name, "set_blend", value, row.blend == value)
+                    return
+                matte = op == "pick_matte"
+                action = "set_matte" if matte else "set_parent"
+                choice("无", action, "", not (row.matte_id if matte else row.obj.parent))
+                if matte and row.matte_id:
+                    for value, name, _ in blending.MATTES[1:]:
+                        choice(name, action, row.matte_id + "|" + value, row.matte_mode == value)
+                    layout.separator()
+                for i, target in enumerate(p.layers):
+                    if not target.obj or target == row or target.kind == "SOUND":
+                        continue
+                    if matte and target.kind not in {"IMAGE", "PSD", "SOLID", "SHAPE"}:
+                        continue
+                    choice(
+                        f"{i + 1}  {target.title}",
+                        action,
+                        target.name,
+                        row.matte_id == target.name if matte else row.obj.parent == target.obj,
+                    )
+
+            ctx.window_manager.popup_menu(draw, title=title)
+            return UI
+        value = args[1]
+        if op == "set_parent":
+            engine.set_parent(row, p.layers.get(value) if value else None)
+        elif op == "set_blend":
+            if value not in {item[0] for item in blending.MODES}:
+                return UI
+            if s.render.engine != "BLENDER_EEVEE" and value != "NORMAL":
+                raise ValueError("实时混合模式需要 EEVEE")
+            blending.set_blend(row.obj, value)
+            row.blend = value
+        else:
+            source, _, mode = value.partition("|")
+            mode = mode or (row.matte_mode if row.matte_mode != "NONE" else "ALPHA")
+            blending.set_matte(s, row, p.layers.get(source) if source else None, mode if source else "NONE")
+        finish(ctx)
+        return OK
+    if op in {"snap", "align", "stagger", "curve", "null"}:
+        from . import motion
+
+        if op == "snap":
+            motion.snap(ctx, args[0])
+        elif op == "align":
+            motion.align(ctx, args[0])
+        elif op == "curve":
+            motion.shape_keys(s, args[0])
+        elif op == "null":
+            engine.create(s, "NULL")
+        else:
+            motion.stagger(s)
+        finish(ctx)
+        return OK
+    if op == "preview_grid":
+        p.show_grid = not p.show_grid
+        if not s.render.film_transparent:
+            canvas.status["text"] = "透明背景已关闭，可在合成设置中开启"
+    elif op == "snapshot":
+        from . import preview
+
+        preview.thumbs.pop(s.session_uid, None)
+        canvas.status["text"] = "已选择当前画面作为项目缩略图"
+    elif op == "columns":
+        p.column_mode = not p.column_mode
+    elif op == "motion_panel":
+        from . import motion
+
+        motion.toggle(ctx)
+    elif op == "sample":
+        from .example import create_example
+
+        ctx.window.scene = create_example()
+        workspace.refresh_camera(ctx)
+        return OK
+    elif op == "create_menu":
         bpy.ops.wm.call_menu(name="BAE_MT_new")
     elif op == "context":
         bpy.ops.wm.call_menu(name="BAE_MT_layer")
@@ -137,15 +243,36 @@ def _run(ctx, cmd):
         p.tab = "FX" if op == "fx_tab" else args[0]
         p.inspector_scroll = 0
     elif op == "clear":
-        p.query = ""
+        if args and args[0] == "project_search":
+            p.project_filter = ""
+            p.inspector_scroll = 0
+        elif args and args[0] == "layer_search":
+            p.layer_filter = ""
+            p.scroll = 0
+        else:
+            p.query = ""
+            p.library_scroll = 0
+    elif op == "library":
+        p.library_tab = args[0]
         p.library_scroll = 0
+        p.query = ""
+    elif op == "pending":
+        p.include_pending = not p.include_pending
+        p.library_scroll = 0
+    elif op == "catalog_info":
+        info = catalog.RECORDS[args[0]]
+
+        def draw(menu, context):
+            menu.layout.label(text=info.category + "  /  " + info.label)
+            menu.layout.label(text=info.alias)
+            menu.layout.label(text="已收录名称，尚无 Blender 实现")
+
+        ctx.window_manager.popup_menu(draw, title="待实现", icon="INFO")
     elif op in {"fold", "stack_fold"}:
         parts = set(p.folded.split("|"))
         parts.symmetric_difference_update(args)
         p.folded = "|".join(sorted(parts))
-        if op == "fold":
-            p.library_scroll = 0
-        else:
+        if op == "stack_fold":
             p.inspector_scroll = 0
     elif op == "camera_view":
         workspace.refresh_camera(ctx)
@@ -162,7 +289,7 @@ def _run(ctx, cmd):
         return OK
     elif op == "expand":
         row = p.layers[args[0]]
-        row.expanded = "" if row.expanded else "APRSTIV" + ("M" if row.remap else "")
+        row.expanded = "" if row.expanded else "APRSTIVL" + ("M" if row.remap else "")
     elif op == "step":
         s.frame_set(t + args[0])
     elif op in {"first", "last"}:
@@ -317,8 +444,13 @@ def _run(ctx, cmd):
             return UI
         else:
             kind = "CUSTOM" if op == "custom" else args[0]
-            item = materials.add(r.obj, kind)
-            p.tab = "FX"
+            item = catalog.apply(s, r, kind) if kind in catalog.RECORDS else materials.add(r.obj, kind)
+            if kind in catalog.ANIM:
+                canvas.key_selection.clear()
+                p.scroll = max(0, (p.layers.find(r.name) - 2) * 19)
+                canvas.status["text"] = f"{catalog.RECORDS[kind].label} · 已写入 {item} 个关键帧"
+            else:
+                p.tab = "FX"
             p.inspector_scroll = 0
             if kind in {"CUSTOM", "NODES"}:
                 workspace.show_nodes(ctx, item.node_tree if kind == "CUSTOM" else item.node_group, r.obj)
@@ -334,13 +466,15 @@ class BAE_OT_action(bpy.types.Operator):
     bl_label = "图层操作"
     bl_options = {"UNDO"}
     action: StringProperty(options={"SKIP_SAVE"})
+    uid: StringProperty(options={"SKIP_SAVE"})
+    option: StringProperty(options={"SKIP_SAVE"})
 
     @classmethod
     def poll(cls, ctx):
         return workspace.here(ctx)
 
     def execute(self, ctx):
-        return run(ctx, (self.action,), self.report)
+        return run(ctx, (self.action, self.uid, self.option) if self.uid else (self.action,), self.report)
 
 
 class BAE_MT_layer(bpy.types.Menu):

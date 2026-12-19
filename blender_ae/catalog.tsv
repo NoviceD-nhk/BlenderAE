@@ -1,0 +1,978 @@
+id	category	label	alias
+E00.00	3D 通道	3D 通道提取	3D Channel Extract
+E00.01	3D 通道	加密遮罩	Cryptomatte
+E00.02	3D 通道	深度遮罩	Depth Matte
+E00.03	3D 通道	景深	Depth of Field
+E00.04	3D 通道	提取器	Extractor
+E00.05	3D 通道	雾 3D	Fog 3D
+E00.06	3D 通道	ID 遮罩	ID Matte
+E00.07	3D 通道	标识符	IDentifier
+E01.00	音频	倒放	Backwards
+E01.01	音频	低音和高音	Bass & Treble
+E01.02	音频	延迟	Delay
+E01.03	音频	变调与合声	Flange & Chorus
+E01.04	音频	高通/低通	High-Low Pass
+E01.05	音频	调制器	Modulator
+E01.06	音频	参数均衡	Parametric EQ
+E01.07	音频	混响	Reverb
+E01.08	音频	立体声混合器	Stereo Mixer
+E01.09	音频	音调	Tone
+E02.00	模糊和锐化	双向模糊	Bilateral Blur
+E02.01	模糊和锐化	摄像机镜头模糊	Camera Lens Blur
+E02.02	模糊和锐化	摄像机抖动去模糊	Camera-Shake Deblur
+E02.03	模糊和锐化	CC 交叉模糊	CC Cross Blur
+E02.04	模糊和锐化	CC 径向模糊	CC Radial Blur
+E02.05	模糊和锐化	CC 径向快速模糊	CC Radial Fast Blur
+E02.06	模糊和锐化	CC 矢量模糊	CC Vector Blur
+E02.07	模糊和锐化	通道模糊	Channel Blur
+E02.08	模糊和锐化	复合模糊	Compound Blur
+E02.09	模糊和锐化	定向模糊	Directional Blur
+E02.10	模糊和锐化	快速方框模糊	Fast Box Blur
+E02.11	模糊和锐化	高斯模糊	Gaussian Blur
+E02.12	模糊和锐化	径向模糊	Radial Blur
+E02.13	模糊和锐化	锐化	Sharpen
+E02.14	模糊和锐化	智能模糊	Smart Blur
+E02.15	模糊和锐化	反差保留锐化	Unsharp Mask
+E03.00	Boris FX Mocha	Mocha AE 平面跟踪	Mocha AE
+E04.00	通道	算术	Arithmetic
+E04.01	通道	混合	Blend
+E04.02	通道	计算	Calculations
+E04.03	通道	CC 合成	CC Composite
+E04.04	通道	通道合成器	Channel Combiner
+E04.05	通道	复合运算	Compound Arithmetic
+E04.06	通道	反转	Invert
+E04.07	通道	最小/最大	Minimax
+E04.08	通道	移除颜色遮罩	Remove Color Matting
+E04.09	通道	设置通道	Set Channels
+E04.10	通道	设置遮罩	Set Matte
+E04.11	通道	转换通道	Shift Channels
+E04.12	通道	固态层合成	Solid Composite
+E05.00	Cinema 4D	CINEWARE 场景	CINEWARE
+E06.00	颜色校正	自动颜色	Auto Color
+E06.01	颜色校正	自动对比度	Auto Contrast
+E06.02	颜色校正	自动色阶	Auto Levels
+E06.03	颜色校正	黑色和白色	Black & White
+E06.04	颜色校正	亮度和对比度	Brightness & Contrast
+E06.05	颜色校正	广播颜色	Broadcast Colors
+E06.06	颜色校正	CC 颜色中和剂	CC Color Neutralizer
+E06.07	颜色校正	CC 色彩偏移	CC Color Offset
+E06.08	颜色校正	CC 内核	CC Kernel
+E06.09	颜色校正	CC 调色器	CC Toner
+E06.10	颜色校正	更改颜色	Change Color
+E06.11	颜色校正	更改为颜色	Change to Color
+E06.12	颜色校正	通道混合器	Channel Mixer
+E06.13	颜色校正	颜色平衡	Color Balance
+E06.14	颜色校正	颜色平衡 (HLS)	Color Balance (HLS)
+E06.15	颜色校正	颜色链接	Color Link
+E06.16	颜色校正	颜色稳定器	Color Stabilizer
+E06.17	颜色校正	色光	Colorama
+E06.18	颜色校正	曲线	Curves
+E06.19	颜色校正	色调均化	Equalize
+E06.20	颜色校正	曝光度	Exposure
+E06.21	颜色校正	伽马、基值和增益	Gamma/Pedestal/Gain
+E06.22	颜色校正	色相/饱和度	Hue/Saturation
+E06.23	颜色校正	保留颜色	Leave Color
+E06.24	颜色校正	色阶	Levels
+E06.25	颜色校正	色阶（单独控件）	Levels (Individual Controls)
+E06.26	颜色校正	Lumetri 颜色	Lumetri Color
+E06.27	颜色校正	照片滤镜	Photo Filter
+E06.28	颜色校正	PS 任意映射	PS Arbitrary Map
+E06.29	颜色校正	可选颜色	Selective Color
+E06.30	颜色校正	阴影/高光	Shadow/Highlight
+E06.31	颜色校正	色调	Tint
+E06.32	颜色校正	三色调	Tritone
+E06.33	颜色校正	自然饱和度	Vibrance
+E06.34	颜色校正	视频限幅器	Video Limiter
+E07.00	扭曲	贝塞尔曲线变形	Bezier Warp
+E07.01	扭曲	凸出	Bulge
+E07.02	扭曲	CC 区域弯曲	CC Bend It
+E07.03	扭曲	CC 弯曲变形	CC Bender
+E07.04	扭曲	CC 融化	CC Blobbylize
+E07.05	扭曲	CC 折叠运动	CC Flo Motion
+E07.06	扭曲	CC 网格变形	CC Griddler
+E07.07	扭曲	CC 镜头	CC Lens
+E07.08	扭曲	CC 翻页	CC Page Turn
+E07.09	扭曲	CC 四角扯动	CC Power Pin
+E07.10	扭曲	CC 波纹脉冲	CC Ripple Pulse
+E07.11	扭曲	CC 倾斜	CC Slant
+E07.12	扭曲	CC 旋涡条纹	CC Smear
+E07.13	扭曲	CC 拆分	CC Split
+E07.14	扭曲	CC 拆分 2	CC Split 2
+E07.15	扭曲	CC 拼贴	CC Tiler
+E07.16	扭曲	边角定位	Corner Pin
+E07.17	扭曲	保留细节放大	Detail-preserving Upscale
+E07.18	扭曲	置换图	Displacement Map
+E07.19	扭曲	液化	Liquify
+E07.20	扭曲	放大	Magnify
+E07.21	扭曲	网格变形	Mesh Warp
+E07.22	扭曲	镜像	Mirror
+E07.23	扭曲	偏移	Offset
+E07.24	扭曲	光学补偿	Optics Compensation
+E07.25	扭曲	极坐标	Polar Coordinates
+E07.26	扭曲	改变形状	Reshape
+E07.27	扭曲	波纹	Ripple
+E07.28	扭曲	果冻效应修复	Rolling Shutter Repair
+E07.29	扭曲	涂抹	Smear
+E07.30	扭曲	球面化	Spherize
+E07.31	扭曲	变换	Transform
+E07.32	扭曲	湍流置换	Turbulent Displace
+E07.33	扭曲	旋转扭曲	Twirl
+E07.34	扭曲	变形	Warp
+E07.35	扭曲	变形稳定器	Warp Stabilizer
+E07.36	扭曲	波形变形	Wave Warp
+E08.00	表达式控制	3D 点控制	3D Point Control
+E08.01	表达式控制	角度控制	Angle Control
+E08.02	表达式控制	复选框控制	Checkbox Control
+E08.03	表达式控制	颜色控制	Color Control
+E08.04	表达式控制	下拉菜单控件	Dropdown Menu Control
+E08.05	表达式控制	图层控制	Layer Control
+E08.06	表达式控制	点控制	Point Control
+E08.07	表达式控制	滑块控制	Slider Control
+E09.00	生成	四色渐变	4-Color Gradient
+E09.01	生成	高级闪电	Advanced Lightning
+E09.02	生成	音频频谱	Audio Spectrum
+E09.03	生成	音频波形	Audio Waveform
+E09.04	生成	光束	Beam
+E09.05	生成	CC 喷胶枪	CC Glue Gun
+E09.06	生成	CC 光线缩放 2.5	CC Light Burst 2.5
+E09.07	生成	CC 光束	CC Light Rays
+E09.08	生成	CC 光线扫描	CC Light Sweep
+E09.09	生成	CC 线状穿梭	CC Threads
+E09.10	生成	单元格图案	Cell Pattern
+E09.11	生成	棋盘格	Checkerboard
+E09.12	生成	圆形	Circle
+E09.13	生成	椭圆	Ellipse
+E09.14	生成	吸管填充	Eyedropper Fill
+E09.15	生成	填充	Fill
+E09.16	生成	分形	Fractal
+E09.17	生成	梯度渐变	Gradient Ramp
+E09.18	生成	网格	Grid
+E09.19	生成	镜头光晕	Lens Flare
+E09.20	生成	油漆桶	Paint Bucket
+E09.21	生成	无线电波	Radio Waves
+E09.22	生成	涂写	Scribble
+E09.23	生成	描边	Stroke
+E09.24	生成	勾画	Vegas
+E09.25	生成	写入	Write-on
+E10.00	沉浸式视频	VR 模糊	VR Blur
+E10.01	沉浸式视频	VR 色差	VR Chromatic Aberrations
+E10.02	沉浸式视频	VR 颜色渐变	VR Color Gradients
+E10.03	沉浸式视频	VR 转换器	VR Converter
+E10.04	沉浸式视频	VR 降噪	VR De-Noise
+E10.05	沉浸式视频	VR 数字故障	VR Digital Glitch
+E10.06	沉浸式视频	VR 分形杂色	VR Fractal Noise
+E10.07	沉浸式视频	VR 发光	VR Glow
+E10.08	沉浸式视频	VR 平面到球面	VR Plane to Sphere
+E10.09	沉浸式视频	VR 旋转球面	VR Rotate Sphere
+E10.10	沉浸式视频	VR 锐化	VR Sharpen
+E10.11	沉浸式视频	VR 球面到平面	VR Sphere to Plane
+E11.00	抠像	高级溢出抑制器	Advanced Spill Suppressor
+E11.01	抠像	CC 简单去除钢丝	CC Simple Wire Removal
+E11.02	抠像	颜色差值键	Color Difference Key
+E11.03	抠像	颜色范围	Color Range
+E11.04	抠像	差值遮罩	Difference Matte
+E11.05	抠像	提取	Extract
+E11.06	抠像	内部/外部键	Inner/Outer Key
+E11.07	抠像	抠像清除器	Key Cleaner
+E11.08	抠像	Keylight 抠像	Keylight (1.2)
+E11.09	抠像	线性颜色键	Linear Color Key
+E12.00	遮罩	遮罩阻塞工具	Matte Choker
+E12.01	遮罩	Mocha 形状	Mocha shape
+E12.02	遮罩	调整实边遮罩	Refine Hard Matte
+E12.03	遮罩	调整柔和遮罩	Refine Soft Matte
+E12.04	遮罩	简单阻塞工具	Simple Choker
+E13.00	杂色和颗粒	添加颗粒	Add Grain
+E13.01	杂色和颗粒	蒙尘与划痕	Dust & Scratches
+E13.02	杂色和颗粒	分形杂色	Fractal Noise
+E13.03	杂色和颗粒	匹配颗粒	Match Grain
+E13.04	杂色和颗粒	中间值	Median
+E13.05	杂色和颗粒	中间值（旧版）	Median (Legacy)
+E13.06	杂色和颗粒	杂色	Noise
+E13.07	杂色和颗粒	杂色 Alpha	Noise Alpha
+E13.08	杂色和颗粒	杂色 HLS	Noise HLS
+E13.09	杂色和颗粒	杂色 HLS 自动	Noise HLS Auto
+E13.10	杂色和颗粒	移除颗粒	Remove Grain
+E13.11	杂色和颗粒	湍流杂色	Turbulent Noise
+E14.00	旧版	基本 3D	Basic 3D
+E14.01	旧版	基本文字	Basic Text
+E14.02	旧版	颜色键	Color Key
+E14.03	旧版	高斯模糊（旧版）	Gaussian Blur (Legacy)
+E14.04	旧版	闪光	Lightning
+E14.05	旧版	亮度键	Luma Key
+E14.06	旧版	路径文本	Path Text
+E14.07	旧版	减少交错闪烁	Reduce Interlace Flicker
+E14.08	旧版	溢出抑制	Spill Suppressor
+E15.00	透视	3D 摄像机跟踪器	3D Camera Tracker
+E15.01	透视	3D 眼镜	3D Glasses
+E15.02	透视	斜面 Alpha	Bevel Alpha
+E15.03	透视	边缘斜面	Bevel Edges
+E15.04	透视	CC 圆柱体	CC Cylinder
+E15.05	透视	CC 环境	CC Environment
+E15.06	透视	CC 球体	CC Sphere
+E15.07	透视	CC 聚光灯	CC Spotlight
+E15.08	透视	投影	Drop Shadow
+E15.09	透视	径向阴影	Radial Shadow
+E16.00	模拟	卡片动画	Card Dance
+E16.01	模拟	焦散	Caustics
+E16.02	模拟	CC 滚珠操作	CC Ball Action
+E16.03	模拟	CC 气泡	CC Bubbles
+E16.04	模拟	CC 细雨	CC Drizzle
+E16.05	模拟	CC 毛发	CC Hair
+E16.06	模拟	CC 水银滴落	CC Mr. Mercury
+E16.07	模拟	CC 粒子系统 Ⅱ	CC Particle Systems Ⅱ
+E16.08	模拟	CC 粒子世界	CC Particle World
+E16.09	模拟	CC 像素多边形	CC Pixel Polly
+E16.10	模拟	CC 下雨	CC Rainfall
+E16.11	模拟	CC 散射	CC Scatterize
+E16.12	模拟	CC 下雪	CC Snowfall
+E16.13	模拟	CC 星爆	CC Star Burst
+E16.14	模拟	泡沫	Foam
+E16.15	模拟	粒子运动场	Particle Playground
+E16.16	模拟	碎片	Shatter
+E16.17	模拟	波形环境	Wave World
+E17.00	风格化	画笔描边	Brush Strokes
+E17.01	风格化	卡通	Cartoon
+E17.02	风格化	CC 块状载入	CC Block Load
+E17.03	风格化	CC 胶片灼烧	CC Burn Flim
+E17.04	风格化	CC 玻璃	CC Glass
+E17.05	风格化	CC 六边形拼贴	CC HexTile
+E17.06	风格化	CC 万花筒	CC Kaleida
+E17.07	风格化	CC 像素溶解	CC Mr. Smoothie
+E17.08	风格化	CC 塑料	CC Plastic
+E17.09	风格化	CC 边缘拼贴	CC RepeTile
+E17.10	风格化	CC 阈值	CC Threshold
+E17.11	风格化	CC 阈值 RGB	CC Threshold RGB
+E17.12	风格化	CC 晕影	CC Vignette
+E17.13	风格化	彩色浮雕	Color Emboss
+E17.14	风格化	浮雕	Emboss
+E17.15	风格化	查找边缘	Find Edges
+E17.16	风格化	发光	Glow
+E17.17	风格化	马赛克	Mosaic
+E17.18	风格化	动态拼贴	Motion Tile
+E17.19	风格化	色调分离	Posterize
+E17.20	风格化	毛边	Roughen Edges
+E17.21	风格化	散布	Scatter
+E17.22	风格化	闪光灯	Strobe Light
+E17.23	风格化	纹理化	Texturize
+E17.24	风格化	阈值	Threshold
+E18.00	文本	编号	Numbers
+E18.01	文本	时间码	Timecode
+E19.00	时间	CC 强制运动模糊	CC Force Motion Blur
+E19.01	时间	CC 宽泛时间	CC Wide Time
+E19.02	时间	残影	Echo
+E19.03	时间	像素运动模糊	Pixel Motion Blur
+E19.04	时间	抽帧	Posterize Time
+E19.05	时间	时差	Time Difference
+E19.06	时间	时间置换	Time Displacement
+E19.07	时间	时间扭曲	Timewarp
+E20.00	过渡	块溶解	Block Dissolve
+E20.01	过渡	卡片擦除	Card Wipe
+E20.02	过渡	CC 玻璃擦除	CC Glass Wipe
+E20.03	过渡	CC 网格擦除	CC Grid Wipe
+E20.04	过渡	CC 图像擦除	CC Image Wipe
+E20.05	过渡	CC 锯齿	CC Jaws
+E20.06	过渡	CC 照明式擦除	CC Light Wipe
+E20.07	过渡	CC 行扫描	CC Line Sweep
+E20.08	过渡	CC 径向缩放擦除	CC Radial ScaleWipe
+E20.09	过渡	CC 缩放擦除	CC Scale Wipe
+E20.10	过渡	CC 扭曲	CC Twister
+E20.11	过渡	CC 溶解	CC WarpoMatic
+E20.12	过渡	渐变擦除	Gradient Wipe
+E20.13	过渡	光圈擦除	Iris Wipe
+E20.14	过渡	线性擦除	Linear Wipe
+E20.15	过渡	径向擦除	Radial Wipe
+E20.16	过渡	百叶窗	Venetian Blinds
+E21.00	实用工具	应用颜色 LUT	Apply Color LUT
+E21.01	实用工具	CC 过亮	CC Overbrights
+E21.02	实用工具	Cineon 转换器	Cineon Converter
+E21.03	实用工具	颜色配置文件转换器	Color Profile Converter
+E21.04	实用工具	范围扩散	Grow Bounds
+E21.05	实用工具	HDR 压缩扩展器	HDR Compander
+E21.06	实用工具	HDR 高光压缩	HDR Highlight Compression
+P00.00	快速动画 · 进入	蹦入	Bungee In
+P00.01	快速动画 · 进入	淡入	Fade In
+P00.02	快速动画 · 进入	闪入	Flicker In
+P00.03	快速动画 · 进入	缓入	Grow In
+P00.04	快速动画 · 进入	弹入	Pop In
+P00.05	快速动画 · 进入	缩入	Shrink In
+P00.06	快速动画 · 进入	滑入	Slide In
+P00.07	快速动画 · 进入	旋入	Spin In
+P00.08	快速动画 · 进入	翻入	Tumble In
+P01.00	快速动画 · 循环播放	闪光循环	Blinking Loop
+P01.01	快速动画 · 循环播放	上下浮动循环	Bob Loop
+P01.02	快速动画 · 循环播放	呼吸循环	Breathe Loop
+P01.03	快速动画 · 循环播放	闪烁循环	Flicker Loop
+P01.04	快速动画 · 循环播放	抖动循环	Jitter Loop
+P01.05	快速动画 · 循环播放	脉冲循环	Pulse Loop
+P01.06	快速动画 · 循环播放	旋转循环	Spin Loop
+P01.07	快速动画 · 循环播放	摆动循环	Wiggle Loop
+P01.08	快速动画 · 循环播放	溜溜循环	Yoyo Loop
+P02.00	快速动画 · 退出	蹦出	Bungee Out
+P02.01	快速动画 · 退出	淡出	Fade Out
+P02.02	快速动画 · 退出	闪出	Flicker Out
+P02.03	快速动画 · 退出	缓出	Grow Out
+P02.04	快速动画 · 退出	弹出	Pop Out
+P02.05	快速动画 · 退出	缩出	Shrink Out
+P02.06	快速动画 · 退出	滑出	Slide Out
+P02.07	快速动画 · 退出	旋出	Spin Out
+P02.08	快速动画 · 退出	翻出	Tumble Out
+P03.00	背景	幻影	Apparitions
+P03.01	背景	积木	Blocks
+P03.02	背景	尘渣	Cinders
+P03.03	背景	电路	Circuit
+P03.04	背景	宇宙能量	Cosmic Power
+P03.05	背景	恐怖	Creepy
+P03.06	背景	窗帘	Curtain
+P03.07	背景	深层组织	Deep Tissue
+P03.08	背景	雾化灯	Fog Lights
+P03.09	背景	细菌	Germs
+P03.10	背景	绿色晶体	Green Crystals
+P03.11	背景	消化不良	Indigestion
+P03.12	背景	感染	Infection
+P03.13	背景	扭曲闪电	Lightning Bend
+P03.14	背景	岩浆	Magma
+P03.15	背景	球体	Orb
+P03.16	背景	像素	Pixels
+P03.17	背景	疾行矩形	Racing Rectangles
+P03.18	背景	红色速度	Red Speed
+P03.19	背景	河流	River
+P03.20	背景	玫瑰之光	Rose Light
+P03.21	背景	丝绸	Silk
+P03.22	背景	烟雾升腾	Smoke Rising
+P03.23	背景	曲线扫除	Sweeping Curves
+P03.24	背景	径向动画	Anime Radial
+P03.25	背景	速度线条	Speed Lines
+P04.00	行为	自动滚动 · 水平	Autoscroll - horizontal
+P04.01	行为	自动滚动 · 垂直	Autoscroll - vertical
+P04.02	行为	闪光不透明度	Blinking Opacity
+P04.03	行为	随时间漂移	Drift Over Time
+P04.04	行为	在下层图层上淡入	Fade In Over Layer Below
+P04.05	行为	淡入淡出（帧）	Fade In+Out - frames
+P04.06	行为	淡入淡出（毫秒）	Fade In+Out - msec
+P04.07	行为	在下层图层上淡出	Fade Out Over Layer Below
+P04.08	行为	强制锚点	Force Anchor Point
+P04.09	行为	不透明闪烁 · 图层标记	Opacity Flash - layer markers
+P04.10	行为	不透明闪烁 · 随机	Opacity Flash - random
+P04.11	行为	随时间旋转	Rotate Over Time
+P04.12	行为	缩放回弹 · 图层标记	Scale Bounce - layer markers
+P04.13	行为	缩放回弹 · 随机	Scale Bounce - random
+P04.14	行为	修剪路径 · 在图层中	Trim Paths - at layer in
+P04.15	行为	时间路径 · 在图层外	Time Paths - at layer out
+P04.16	行为	摆动 · 凝结	Wiggle - gelatin
+P04.17	行为	摆动 · 位置	Wiggle - position
+P04.18	行为	摆动 · 旋转	Wiggle - rotation
+P04.19	行为	摆动 · 缩放	Wiggle - scale
+P04.20	行为	摆动 · 修剪	Wiggle - shear
+P04.21	行为	摆动的罗摩	Wigglerama
+P04.22	行为	随机颜色	Random Colors
+P04.23	行为	随机开关	Random On-Off
+P04.24	行为	随机整数	Random Whole Numbers
+P04.25	行为	波形值生成器	Wave Value Generator
+P04.26	行为	分离 XYZ 比例	Separate XYZ Scale
+P05.00	图像 · 创意	开花 · 亮	Bloom - brights
+P05.01	图像 · 创意	开花 · 亮+暗	Bloom - brights+darks
+P05.02	图像 · 创意	开花 · 晶格化	Bloom - crystallize
+P05.03	图像 · 创意	着色 · 涂蓝色	Colorize - blue wash
+P05.04	图像 · 创意	着色 · 浸金色	Colorize - gold dip
+P05.05	图像 · 创意	着色 · 红外线	Colorize - infrared
+P05.06	图像 · 创意	着色 · 月影	Colorize - moonshadows
+P05.07	图像 · 创意	着色 · 红色手迹	Colorize - red hand tint
+P05.08	图像 · 创意	着色 · 蓝紫色	Colorize - royal purple
+P05.09	图像 · 创意	着色 · 深褐色	Colorize - sepia
+P05.10	图像 · 创意	着色 · 天蓝色	Colorize - sky blue
+P05.11	图像 · 创意	着色 · 天空橙色	Colorize - sky orange
+P05.12	图像 · 创意	着色 · 夕阳余晖渐变	Colorize - sunset gradient
+P05.13	图像 · 创意	着色 · 明亮度	Contrast - luminance
+P05.14	图像 · 创意	着色 · 饱和度	Contrast - saturation
+P05.15	图像 · 创意	尺寸 · 斜面+阴影	Dimension - bevel+shadow
+P05.16	图像 · 创意	尺寸 · 发光+阴影	Dimension - glow+shadow
+P05.17	图像 · 创意	灰度	Grayscale
+P05.18	图像 · 创意	手绘效果	Hand Drawn Effect
+P05.19	图像 · 创意	插入视频 · 加框	Inset Video - framed
+P05.20	图像 · 创意	插入视频 · 撕边	Inset Video - torn edges
+P05.21	图像 · 创意	左侧三分之一 · 汲取蒙版 NTSC	Left Third - scoop mask NTSC
+P05.22	图像 · 创意	左侧三分之一 · 汲取蒙版 PAL	Left Third - scoop mask PAL
+P05.23	图像 · 创意	下方三分之一 · 汲取蒙版 NTSC	Lower Third - scoop mask NTSC
+P05.24	图像 · 创意	下方三分之一 · 汲取蒙版 PAL	Lower Third - scoop mask PAL
+P05.25	图像 · 创意	下方三分之一保持 · 变暗	Lower Third Holdout - darken
+P05.26	图像 · 创意	下方三分之一保持 · 饱和	Lower Third Holdout - saturate
+P05.27	图像 · 创意	情绪照明 · 无定形	Mood Lighting - amorphous
+P05.28	图像 · 创意	情绪照明 · 数字化	Mood Lighting - digital
+P05.29	图像 · 创意	情绪照明 · 窄条光线	Mood Lighting - streaks
+P05.30	图像 · 创意	杂点晕影	Noisy Vignette
+P05.31	图像 · 创意	堆叠投影	Stacked Drop Shadows
+P05.32	图像 · 创意	VHS 闪烁效果	VHS Flicker Effect
+P05.33	图像 · 创意	晕影照明	Vignette Lighting
+P06.00	图像 · 特殊效果	不良电视信号 1 · 变形	Bad TV 1 - warp
+P06.01	图像 · 特殊效果	不良电视信号 2 · 老旧	Bad TV 2 - old
+P06.02	图像 · 特殊效果	不良电视信号 3 · 弱	Bad TV 3 - weak
+P06.03	图像 · 特殊效果	碎砖块拼贴	Cracked Tiles
+P06.04	图像 · 特殊效果	浮雕状多次曝光	Embossed Multiple Exposure
+P06.05	图像 · 特殊效果	漏光 · 图层标记	Light Leaks - layer markers
+P06.06	图像 · 特殊效果	漏光 · 随机	Light Leaks - random
+P06.07	图像 · 特殊效果	运动注册错误	Motion Registration Errors
+P06.08	图像 · 特殊效果	夜视	Night Vision
+P07.00	图像 · 实用效果	亮度的 Alpha 值 (Unmult)	Alpha From Lightness (Unmult)
+P07.01	图像 · 实用效果	压缩-扩展动态范围	Compress-Expand Dynamic Range
+P07.02	图像 · 实用效果	裁切边缘	Crop Edges
+P07.03	图像 · 实用效果	翻转	Flip
+P07.04	图像 · 实用效果	翻转 + 垂直翻转	Flip + Flop
+P07.05	图像 · 实用效果	垂直翻转	Flop
+P07.06	图像 · 实用效果	反转 Alpha	Invert Alpha
+P07.07	图像 · 实用效果	抠像 · 蓝色模糊	Keying - blue blur
+P07.08	图像 · 实用效果	抠像 · 绿色模糊	Keying - green blur
+P07.09	图像 · 实用效果	Keylight + 抠像清除器 + 高级溢出抑制器	Keylight + Key Cleaner + Advanced Spill Suppressor
+P07.10	图像 · 实用效果	色阶 · 计算机到视频	Levels - computer to video
+P07.11	图像 · 实用效果	色阶 · 视频到计算机	Levels - video to computer
+P07.12	图像 · 实用效果	降低 DV 色块阻塞量	Reduce DV blockiness
+P07.13	图像 · 实用效果	样本图像表达式	Sample Image Expression
+P07.14	图像 · 实用效果	放大并保留 Alpha	Magnify & Preserve Alpha
+P08.00	旧版	3D 线性放大	3D Lines Zoom In
+P08.01	旧版	3D 绕圆旋转	3D Rotate around Circle
+P08.02	旧版	闪烁条	Bars Blinky
+P08.03	旧版	蓝色闪光	Blue Flash
+P08.04	旧版	方框 · 同轴 NTSC	Boxes - concentric NTSC
+P08.05	旧版	方框 · 同轴 PAL	Boxes - concentric PAL
+P08.06	旧版	方框 · 随机 1 NTSC	Boxes - random 1 NTSC
+P08.07	旧版	方框 · 随机 1 PAL	Boxes - random 1 PAL
+P08.08	旧版	方框 · 随机 2 NTSC	Boxes - random 2 NTSC
+P08.09	旧版	方框 · 随机 2 PAL	Boxes - random 2 PAL
+P08.10	旧版	方框 · 随机 3 NTSC	Boxes - random 3 NTSC
+P08.11	旧版	方框 · 随机 3 PAL	Boxes - random 3 PAL
+P08.12	旧版	方框 · 描边 NTSC	Boxes - stroked NTSC
+P08.13	旧版	方框 · 描边 PAL	Boxes - stroked PAL
+P08.14	旧版	蜈蚣	Centipede
+P08.15	旧版	缩短 · 展开	Contract - Expand
+P08.16	旧版	拨号音 · 美国	DialTone - US
+P08.17	旧版	数字化	Digital
+P08.18	旧版	随机缩小入屏	Drop Bounce
+P08.19	旧版	浮雕状多次曝光	Embossed Multiple Exposure
+P08.20	旧版	浮现	Emerge
+P08.21	旧版	飘渺	Ethereal
+P08.22	旧版	波动	Fluctuate
+P08.23	旧版	要插入的 Flv	Flv to Inset
+P08.24	旧版	狂乱	Frenzv
+P08.25	旧版	前 · 后	Front - Back
+P08.26	旧版	前面 · 后面	Frontside - Backside
+P08.27	旧版	绿点	Green Dots
+P08.28	旧版	引入	Incoming
+P08.29	旧版	发光	Inflammation
+P08.30	旧版	插入视频 · 加框	Inset Video - framed
+P08.31	旧版	插入视频 · 撕边	Inset Video - torn edges
+P08.32	旧版	左侧三分之一 · 汲取蒙版 NTSC	Left Third - scoop mask NTSC
+P08.33	旧版	左侧三分之一 · 汲取蒙版 PAL	Left Third - scoop mask PAL
+P08.34	旧版	闪电 · 水平	Lightning - Horizontal
+P08.35	旧版	闪电 · 垂直	Lightning - Vertical
+P08.36	旧版	下方三分之一 · 汲取蒙版 NTSC	Lower Third - scoop mask NTSC
+P08.37	旧版	下方三分之一 · 汲取蒙版 PAL	Lower Third - scoop mask PAL
+P08.38	旧版	下方三分之一保持 · 变暗	Lower Third Holdout - darken
+P08.39	旧版	下方三分之一保持 · 饱和	Lower Third Holdout - saturate
+P08.40	旧版	欢欣	Lyrical
+P08.41	旧版	多行翻转	Multi-Line Flip
+P08.42	旧版	有机物	Organism
+P08.43	旧版	引出 · 引入	Outgoing - Incoming
+P08.44	旧版	椭圆形 · 同轴 NTSC	Ovals - concentric NTSC
+P08.45	旧版	椭圆形 · 同轴 PAL	Ovals - concentric PAL
+P08.46	旧版	椭圆形 · 随机 1 NTSC	Ovals - random 1 NTSC
+P08.47	旧版	椭圆形 · 随机 1 PAL	Ovals - random 1 PAL
+P08.48	旧版	椭圆形 · 随机 2 NTSC	Ovals - random 2 NTSC
+P08.49	旧版	椭圆形 · 随机 2 PAL	Ovals - random 2 PAL
+P08.50	旧版	纸夹	Paper Clip
+P08.51	旧版	风车	Pinwheel
+P08.52	旧版	脉冲曝光	Pulse Exposure
+P08.53	旧版	降低 DV 色块阻塞量	Reduce DV blockiness
+P08.54	旧版	分离 XYZ 位置	Separate XYZ Position
+P08.55	旧版	阴影	Shadows
+P08.56	旧版	轮廓	Silhouettes
+P08.57	旧版	声纳	Sonar Ping
+P08.58	旧版	旋转闪烁	Spin Flash
+P08.59	旧版	螺旋图形	Spirograph
+P08.60	旧版	扭曲丝带	Twisty Ribbons
+P08.61	旧版	扭曲丝带 2	Twisty Ribbons 2
+P08.62	旧版	星形漫步	Walk Of Stars
+P08.63	旧版	白色装饰	White Trim
+P08.64	旧版	文字闪烁	Word Flash
+P09.00	形状 · 元素	2D 文本框	2D Text Box
+P09.01	形状 · 元素	60 年代文本栏	60s Text Bar
+P09.02	形状 · 元素	模拟时钟	Analogue Clock
+P09.03	形状 · 元素	跳动的地图图标	Bouncing Map Icons
+P09.04	形状 · 元素	绽开爆裂	Burst Pop
+P09.05	形状 · 元素	雕刻线 · 方框	Chasing Line - Boxes
+P09.06	形状 · 元素	雕刻线 · 点	Chasing Line - Dots
+P09.07	形状 · 元素	DNA 螺旋	DNA Helix
+P09.08	形状 · 元素	交叉线网格	Grid of Crosses
+P09.09	形状 · 元素	选框追踪	Marquee Chasers
+P09.10	形状 · 元素	模块框	Mod Boxes
+P09.11	形状 · 元素	弹出的地图图钉	Popping Map Pin
+P09.12	形状 · 元素	重复线条	Repeating Lines
+P09.13	形状 · 元素	环形图表	Ring Chart
+P09.14	形状 · 元素	简单地图标记	Simple Map Marker
+P09.15	形状 · 元素	蠕动线框	Wireframe Worm
+P09.16	形状 · 元素	写入箭头	Write on Arrow
+P09.17	形状 · 元素	定界框	Bounding Box
+P09.18	形状 · 元素	波状切割贴纸	Crinkle Cut Sticker
+P09.19	形状 · 元素	邮票	Postage Stamp
+P09.20	形状 · 元素	扇形框架	Scalloped Frame
+P09.21	形状 · 元素	2D 文本框（形状）	2D Text Box (Shape)
+P09.22	形状 · 元素	可切换光标元素	Switchable Cursor Element
+P09.23	形状 · 元素	复古之星	Vintage Star
+P09.24	形状 · 元素	条形图	Bar Graph
+P09.25	形状 · 元素	线条图	Line Graph
+P09.26	形状 · 元素	径向图	Radial Graph
+P10.00	形状 · 精灵 - 静止图像	异形书法	Alien Calligraphy
+P10.01	形状 · 精灵 - 静止图像	异形面孔	Alien Face
+P10.02	形状 · 精灵 - 静止图像	方框 · 虚线	Box - dashed lines
+P10.03	形状 · 精灵 - 静止图像	牛眼	Bullseye
+P10.04	形状 · 精灵 - 静止图像	循环 · 半圆	Circular - half round
+P10.05	形状 · 精灵 - 静止图像	循环 · 三段虚线	Circular - tri dash
+P10.06	形状 · 精灵 - 静止图像	十字形状 · 括号	Crosshair - brackets
+P10.07	形状 · 精灵 - 静止图像	十字形状 · 圆	Crosshair - round
+P10.08	形状 · 精灵 - 静止图像	十字形状 · 方形	Crosshair - square
+P10.09	形状 · 精灵 - 静止图像	风扇叶片	Fan Blades
+P10.10	形状 · 精灵 - 静止图像	花之力量	Flower Power
+P10.11	形状 · 精灵 - 静止图像	齿轮	Gear
+P10.12	形状 · 精灵 - 静止图像	圣光	Holy Light
+P10.13	形状 · 精灵 - 静止图像	印第安太阳	Indian Sun
+P10.14	形状 · 精灵 - 静止图像	曼陀罗	Mandala
+P10.15	形状 · 精灵 - 静止图像	星状射线 4	RayStar-4
+P10.16	形状 · 精灵 - 静止图像	星状射线 8	RayStar-8
+P10.17	形状 · 精灵 - 静止图像	圆括号 · 斜面	Rounded Bracket - beveled
+P10.18	形状 · 精灵 - 静止图像	圆括号 · 双重	Rounded Bracket - double
+P10.19	形状 · 精灵 - 静止图像	海边雏菊	Seaside Daisy
+P10.20	形状 · 精灵 - 静止图像	三齿轮	Tri Cog
+P11.00	形状 · 精灵 - 动画	异形面孔 · 动画	Alien Face - animated
+P11.01	形状 · 精灵 - 动画	循环 · 细胞分解	Circular - cellular division
+P11.02	形状 · 精灵 - 动画	舞蹈结	Dancing Knot
+P11.03	形状 · 精灵 - 动画	曼陀罗 · 动画	Mandala - animated
+P11.04	形状 · 精灵 - 动画	相位范围	Phase Scope
+P11.05	形状 · 精灵 - 动画	螺旋形曼陀罗	SpiroMandala
+P11.06	形状 · 精灵 - 动画	星状闪烁	TwinkleStar
+P12.00	形状 · 背景	方框云集	Box Swarm
+P12.01	形状 · 背景	合成边框	Composition Border
+P12.02	形状 · 背景	万花筒	Kaleidoscopic
+P12.03	形状 · 背景	神经网 · 循环	Nerve Net - Circular
+P12.04	形状 · 背景	神经网 · 线性	Nerve Net - Linear
+P12.05	形状 · 背景	神经网 · 五芒星	Nerve Net - Penta
+P12.06	形状 · 背景	云隙阳光	Sunburst
+P13.00	声音效果	冲击波	Blaster
+P13.01	声音效果	忙音	Busy
+P13.02	声音效果	呼叫 Adobe	CallAdobe
+P13.03	声音效果	拨号音 · 美国	DialTone-US
+P13.04	声音效果	双音多频	DTMF
+P13.05	声音效果	电话公司	PhoneCompany
+P13.06	声音效果	电话铃声 · 美国	RingingPhone-US
+P14.00	合成纹理	蓝条	Blue Bars
+P14.01	合成纹理	单元格	Cells
+P14.02	合成纹理	数字化	Digital
+P14.03	合成纹理	飘渺	Ethereal
+P14.04	合成纹理	金色环境	Gold Ambiance
+P14.05	合成纹理	闪电 · 水平	Lightning - Horizontal
+P14.06	合成纹理	闪电 · 垂直	Lightning - Vertical
+P14.07	合成纹理	马赛克	Mosaic
+P14.08	合成纹理	橙色条纹	Orange Streaks
+P14.09	合成纹理	烟 · 飘游	Smoke - Drifting
+P14.10	合成纹理	星爆旋转	Starburst Spin
+P14.11	合成纹理	CD 背面	CD Back
+P14.12	合成纹理	碎金属箔纹	Chip Foil
+P14.13	合成纹理	全息金属箔纹	Holographic Foil
+P14.14	合成纹理	地形线	Topographic Lines
+P15.00	文本 · 3D 文本	3D 基本位置 Z 层叠	3D Basic Position Z Cascade
+P15.01	文本 · 3D 文本	3D 基本位置 Z 打字	3D Basic Position Z Typeon
+P15.02	文本 · 3D 文本	3D 基础旋转 X 层叠	3D Basic Rotate X Cascade
+P15.03	文本 · 3D 文本	3D 基础旋转 Y 层叠	3D Basic Rotate Y Cascade
+P15.04	文本 · 3D 文本	3D 居中反弹	3D Bouncing In Centered
+P15.05	文本 · 3D 文本	3D 回落缩放和倾斜	3D Fall Back Scale & Skew
+P15.06	文本 · 3D 文本	3D 回落混杂和模糊	3D Fall Back Scramble & Blur
+P15.07	文本 · 3D 文本	3D 翻转进入旋转 X	3D Flip In Rotate X
+P15.08	文本 · 3D 文本	3D 翻转退出旋转 X	3D Flip Out Rotate X
+P15.09	文本 · 3D 文本	3D 向上翻转反射	3D Flip Up Reflection
+P15.10	文本 · 3D 文本	3D 从左侧振动进入	3D Flutter In From Left
+P15.11	文本 · 3D 文本	3D 按随机顺序振动进入	3D Flutter In Random Order
+P15.12	文本 · 3D 文本	3D 从右侧振动退出	3D Flutter Out From Right
+P15.13	文本 · 3D 文本	3D 下飞和展开	3D Fly Down & Unfold
+P15.14	文本 · 3D 文本	3D 从摄像机后下飞	3D Fly Down Behind Camera
+P15.15	文本 · 3D 文本	3D 随机下飞和旋转 Y	3D Fly Down Random & Rotate Y
+P15.16	文本 · 3D 文本	3D 线性放大	3D Lines Zoom In
+P15.17	文本 · 3D 文本	3D 下雨词和颜色	3D Rain Down Words & Colors
+P15.18	文本 · 3D 文本	3D 随机固定翻滚	3D Random Spike Tumble
+P15.19	文本 · 3D 文本	3D 位置解析	3D Resolve Position
+P15.20	文本 · 3D 文本	3D 绕圆旋转	3D Rotate around Circle
+P15.21	文本 · 3D 文本	3D 字符旋转进入	3D Rotate in by Character
+P15.22	文本 · 3D 文本	3D 词旋转退出	3D Rotate out by Word
+P15.23	文本 · 3D 文本	3D 在位置 Z 飞入	3D Scramble in Position Z
+P15.24	文本 · 3D 文本	3D 向下盘旋和展开	3D Spiral Down & Unfold
+P15.25	文本 · 3D 文本	3D 行盘旋进入	3D Spiral Rotate In by Line
+P15.26	文本 · 3D 文本	3D 行盘旋退出	3D Spiral Rotate Out by Line
+P15.27	文本 · 3D 文本	3D 在路径上回摆	3D Swing Around on Path
+P15.28	文本 · 3D 文本	3D 词前滚	3D Tumble Words Forward
+P15.29	文本 · 3D 文本	3D 字符扭曲和着色	3D Twist & Color Characters
+P16.00	文本 · 动画进入	居中螺旋	Center Spiral
+P16.01	文本 · 动画进入	字符拖入	Characters Shuffle In
+P16.02	文本 · 动画进入	解码淡入	Decoder Fade In
+P16.03	文本 · 动画进入	字符落入	Drop In By Character
+P16.04	文本 · 动画进入	蒸汽视力表	Espresso Eye Chart
+P16.05	文本 · 动画进入	淡化上升并翻转	Fade Up And Flip
+P16.06	文本 · 动画进入	字符淡化上升	Fade Up Characters
+P16.07	文本 · 动画进入	行淡化上升	Fade Up Lines
+P16.08	文本 · 动画进入	词淡化上升	Fade Up Words
+P16.09	文本 · 动画进入	从底部飞入	Fly In From Bottom
+P16.10	文本 · 动画进入	扭转飞入	Fly In With A Twist
+P16.11	文本 · 动画进入	弹出无意义文字	Pop Buzz Words
+P16.12	文本 · 动画进入	下雨字符入	Raining Characters In
+P16.13	文本 · 动画进入	随机淡化上升	Random Fade Up
+P16.14	文本 · 动画进入	随机拖入	Random Shuffle In
+P16.15	文本 · 动画进入	随机单词拖入	Random Word Shuffle In
+P16.16	文本 · 动画进入	缓慢淡化打开	Slow Fade On
+P16.17	文本 · 动画进入	平滑移入	Smooth Move In
+P16.18	文本 · 动画进入	按字符旋转进入	Spin In By Character
+P16.19	文本 · 动画进入	按单词旋转进入	Spin In By Word
+P16.20	文本 · 动画进入	按字符直接进入	Straight In By Character
+P16.21	文本 · 动画进入	按单词直接进入	Straight In By Word
+P16.22	文本 · 动画进入	直接进入多行	Straight In Multi-Line
+P16.23	文本 · 动画进入	伸缩进入每行	Stretch In Each Line
+P16.24	文本 · 动画进入	伸缩进入每个单词	Stretch In Each Word
+P16.25	文本 · 动画进入	旋转每行	Twirl On Each Line
+P16.26	文本 · 动画进入	旋转每个单词	Twirl On Each Word
+P16.27	文本 · 动画进入	打字机	Typewriter
+P16.28	文本 · 动画进入	划入到中央	Wipe In To Center
+P17.00	文本 · 动画退场	编码器淡出	Encoder Fade Out
+P17.01	文本 · 动画退场	按字符淡出	Fade Out By Character
+P17.02	文本 · 动画退场	淡出缓慢	Fade Out Slow
+P17.03	文本 · 动画退场	大量字符离开	Raining Characters Out
+P17.04	文本 · 动画退场	随机飞离	Random Fly Off
+P17.05	文本 · 动画退场	随机单词飞离	Random Word Fly Off
+P17.06	文本 · 动画退场	按字符向右滑出	Slide Off Right By Character
+P17.07	文本 · 动画退场	按单词向右滑出	Slide Off Right By Word
+P17.08	文本 · 动画退场	伸缩每行	Stretch Out Each Line
+P17.09	文本 · 动画退场	伸缩每个单词	Stretch Out Each Word
+P17.10	文本 · 动画退场	旋转出每行	Twirl Off Each Line
+P17.11	文本 · 动画退场	旋转出每个单词	Twirl Off Each Word
+P18.00	文本 · 曲线和旋转	花开	Bloom Flower
+P18.01	文本 · 曲线和旋转	顺时针进入	Clockwise Entry
+P18.02	文本 · 曲线和旋转	逆时针旋转	Counter Rotate
+P18.03	文本 · 曲线和旋转	尘暴	Dust Devil
+P18.04	文本 · 曲线和旋转	套索翻滚	Lasso Tumble
+P18.05	文本 · 曲线和旋转	套索	Lasso
+P18.06	文本 · 曲线和旋转	音乐椅子	Musical Chairs
+P18.07	文本 · 曲线和旋转	牛顿	Newton
+P18.08	文本 · 曲线和旋转	风车	Pinwheel
+P18.09	文本 · 曲线和旋转	径向闪光	Radial Flare
+P18.10	文本 · 曲线和旋转	倒退	Retrograde
+P18.11	文本 · 曲线和旋转	旋转	Rotate
+P18.12	文本 · 曲线和旋转	翻跟头	Somersault
+P18.13	文本 · 曲线和旋转	快速旋转	Spin Fast
+P18.14	文本 · 曲线和旋转	螺旋出	Spiral Exit
+P18.15	文本 · 曲线和旋转	螺旋入	Spiral In
+P18.16	文本 · 曲线和旋转	螺旋图形	Spirograph
+P18.17	文本 · 曲线和旋转	俯冲入	Swoopy Entry
+P18.18	文本 · 曲线和旋转	茶叶	Tea Leaves
+P18.19	文本 · 曲线和旋转	轮圈	Tire Rim
+P18.20	文本 · 曲线和旋转	回旋入	Whirl In
+P19.00	文本 · 图形	闪烁条	Bars Blinky
+P19.01	文本 · 图形	柠檬条	Bars Lime
+P19.02	文本 · 图形	蓝调	Blue Note
+P19.03	文本 · 图形	剪切形状	Cut Shapes
+P19.04	文本 · 图形	交换	Exchange
+P19.05	文本 · 图形	绿点	Green Dots
+P19.06	文本 · 图形	危险	Hazard
+P19.07	文本 · 图形	红色圆周	Red Circles
+P19.08	文本 · 图形	擦刮胶片	Scratchy Film
+P19.09	文本 · 图形	雪花	Snowflakes
+P19.10	文本 · 图形	白色修剪	White Trim
+P19.11	文本 · 图形	黄色框	Yellow Boxes
+P20.00	文本 · 表达式	无意义文字	Buzz Words
+P20.01	文本 · 表达式	当前时间格式	Current Time Format
+P20.02	文本 · 表达式	词典	Dictionary
+P20.03	文本 · 表达式	显示合成时间	Display Comp Time
+P20.04	文本 · 表达式	帧编号	Frame Number
+P20.05	文本 · 表达式	蠕动前进	Inch Worm
+P20.06	文本 · 表达式	文本回弹	Text Bounce
+P20.07	文本 · 表达式	2D 文本框（蒙版和效果）	2D Text Box (Mask & Effects)
+P21.00	文本 · 填充和描边	雕刻描边	Chasing Strokes
+P21.01	文本 · 填充和描边	填充颜色擦除	Fill Color Wipe
+P21.02	文本 · 填充和描边	闪烁颜色 · 缩放	Flicker Color - scale
+P21.03	文本 · 填充和描边	闪烁颜色	Flicker Color
+P21.04	文本 · 填充和描边	闪烁绿色	Flicker Green
+P21.05	文本 · 填充和描边	燃烧	Inflammation
+P21.06	文本 · 填充和描边	蓝色脉冲	Pulse Blue
+P21.07	文本 · 填充和描边	橘红脉冲	Pulse Orange
+P21.08	文本 · 填充和描边	脉冲描边	Pulsing Strokes
+P21.09	文本 · 填充和描边	旋转色相	Rotate Hue
+P21.10	文本 · 填充和描边	滑行颜色闪烁	Sliding Color Flicker
+P21.11	文本 · 填充和描边	向下柔缓描边	Stroke Ease Down
+P21.12	文本 · 填充和描边	按行的摆动描边宽度	Wiggly Stroke Width By Line
+P21.13	文本 · 填充和描边	摆动描边宽度	Wiggly Stroke Width
+P22.00	文本 · 机械	算法循环	Algorithm Loop
+P22.01	文本 · 机械	算法	Algorithm
+P22.02	文本 · 机械	自动化	Automation
+P22.03	文本 · 机械	不良接收	Bad Reception
+P22.04	文本 · 机械	多普勒	Doppler
+P22.05	文本 · 机械	电磁铁	Electro Magnet
+P22.06	文本 · 机械	直升机	Helicopter
+P22.07	文本 · 机械	插入文本	Insert Text
+P22.08	文本 · 机械	运动学	Kinematic
+P22.09	文本 · 机械	机械	Mechanical
+P22.10	文本 · 机械	活塞	Pistons
+P22.11	文本 · 机械	机架和齿轮	Rack & Pinion
+P22.12	文本 · 机械	道路	Roadtrip
+P22.13	文本 · 机械	缩放回弹	Scale Bounce
+P22.14	文本 · 机械	屏幕滚动	Screen Roll
+P22.15	文本 · 机械	梯级	Stairstep
+P22.16	文本 · 机械	潜水艇	Submarine
+P22.17	文本 · 机械	下划线	Underscore
+P22.18	文本 · 机械	变形 9.8	Warp 9.8
+P23.00	文本 · 光线和视觉	蓝色闪光灯	Blue Flash
+P23.01	文本 · 光线和视觉	百老汇	Broadway
+P23.02	文本 · 光线和视觉	气泡脉冲	Bubble Pulse
+P23.03	文本 · 光线和视觉	浮现	Emerge
+P23.04	文本 · 光线和视觉	曝光度	Exposure
+P23.05	文本 · 光线和视觉	闪光灯	Flash
+P23.06	文本 · 光线和视觉	闪烁曝光	Flicker Exposure
+P23.07	文本 · 光线和视觉	波动	Fluctuate
+P23.08	文本 · 光线和视觉	荧光灯	Fluorescent Light
+P23.09	文本 · 光线和视觉	办公室灯光	Office Light
+P23.10	文本 · 光线和视觉	叠加	Overlay
+P23.11	文本 · 光线和视觉	脉冲曝光	Pulse Exposure
+P23.12	文本 · 光线和视觉	阴影	Shadows
+P23.13	文本 · 光线和视觉	轮廓	Silhouettes
+P23.14	文本 · 光线和视觉	声纳	Sonar Ping
+P23.15	文本 · 光线和视觉	旋转闪烁	Spin Flash
+P23.16	文本 · 光线和视觉	单词闪烁	Word Flash
+P24.00	文本 · 多行	字母汤	Alphabet Soup
+P24.01	文本 · 多行	缩短 · 展开	Contract - Expand
+P24.02	文本 · 多行	电流	Currents
+P24.03	文本 · 多行	数据包	Data Packet
+P24.04	文本 · 多行	数据流	Data Stream
+P24.05	文本 · 多行	经销商	Dealer
+P24.06	文本 · 多行	加密	Encryption
+P24.07	文本 · 多行	按字符飞入	Fly In By Characters
+P24.08	文本 · 多行	按单词飞入	Fly In By Words
+P24.09	文本 · 多行	前 · 后	Front - Back
+P24.10	文本 · 多行	前面 · 后面	Frontside - Backside
+P24.11	文本 · 多行	构想	Ideas
+P24.12	文本 · 多行	引入	Incoming
+P24.13	文本 · 多行	喷气流 2	Jetstream 2
+P24.14	文本 · 多行	喷气流	Jetstream
+P24.15	文本 · 多行	多行翻转	Multi-Line Flip
+P24.16	文本 · 多行	引出 · 引入	Outgoing - Incoming
+P24.17	文本 · 多行	气动	Pneumatic
+P24.18	文本 · 多行	作品	Production
+P24.19	文本 · 多行	左右堆积	Stack Right Left
+P24.20	文本 · 多行	工作日	Weekdays
+P24.21	文本 · 多行	单词处理程序	Word Processor
+P24.22	文本 · 多行	喜悦	Zippy
+P25.00	文本 · 路径	360 度循环	360 Loop
+P25.01	文本 · 路径	羚羊	Antelope
+P25.02	文本 · 路径	蚂蚁	Ants
+P25.03	文本 · 路径	后台	Back Stage
+P25.04	文本 · 路径	平衡	Balance
+P25.05	文本 · 路径	气球人	Balloon Man
+P25.06	文本 · 路径	气球	Balloon
+P25.07	文本 · 路径	跳跃	Bouncing
+P25.08	文本 · 路径	冒泡	Bubble Pop
+P25.09	文本 · 路径	碰撞并滑开	Bump And Slide On
+P25.10	文本 · 路径	蜈蚣	Centipede
+P25.11	文本 · 路径	电路板	Circuit Board
+P25.12	文本 · 路径	传送带	Conveyor Belt
+P25.13	文本 · 路径	双重螺旋	Double Spiral
+P25.14	文本 · 路径	向下向外	Down And Out
+P25.15	文本 · 路径	斜向下滑出	Downhill Slide Off
+P25.16	文本 · 路径	斜向下滑入	Downhill Slide On
+P25.17	文本 · 路径	疯狂	Frenzy
+P25.18	文本 · 路径	障碍	Hurdles
+P25.19	文本 · 路径	空手砍削	Karate Chop
+P25.20	文本 · 路径	循环开与关	Loop On And Off
+P25.21	文本 · 路径	愉快	Lyrical
+P25.22	文本 · 路径	有机物	Organism
+P25.23	文本 · 路径	纸夹	Paper Clip
+P25.24	文本 · 路径	管状	Pipes
+P25.25	文本 · 路径	壁球	Raquetball
+P25.26	文本 · 路径	鼠巢	Rat Nest
+P25.27	文本 · 路径	卷到卷	Reel To Reel
+P25.28	文本 · 路径	索桥	Rope Bridge
+P25.29	文本 · 路径	蛇状	Serpent
+P25.30	文本 · 路径	滑坡效应	Slippery Slope
+P25.31	文本 · 路径	长螺旋	Spiral Long
+P25.32	文本 · 路径	螺旋形	Spiral
+P25.33	文本 · 路径	有弹性	Springy
+P25.34	文本 · 路径	蠕动	Squirmy
+P25.35	文本 · 路径	自动扶梯	Stairwell
+P25.36	文本 · 路径	对称	Symmetry
+P25.37	文本 · 路径	摇摆	Tchotchke
+P25.38	文本 · 路径	星形漫步	Walk Of Stars
+P25.39	文本 · 路径	锯齿化	Zig-Zag
+P26.00	文本 · 自然	秋天	Autumn
+P26.01	文本 · 自然	沸腾	Boiling
+P26.02	文本 · 自然	回飞标	Boomerang
+P26.03	文本 · 自然	对角线回弹	Bounce Diagonal
+P26.04	文本 · 自然	口香糖	Chewing Gum
+P26.05	文本 · 自然	爬山者	Climber
+P26.06	文本 · 自然	下沉回弹	Dip-Bounce
+P26.07	文本 · 自然	双螺旋	Double-Helix
+P26.08	文本 · 自然	随机缩小入屏	Drop Bounce
+P26.09	文本 · 自然	鱼饵	Fish Bait
+P26.10	文本 · 自然	振动	Flutter
+P26.11	文本 · 自然	编队飞行	Flying Formation
+P26.12	文本 · 自然	马蝇	Horsefly
+P26.13	文本 · 自然	蜂鸟	Hummingbird
+P26.14	文本 · 自然	昆虫擦除	Insect Wipe
+P26.15	文本 · 自然	昆虫	Insects
+P26.16	文本 · 自然	拉布拉多	Labrador
+P26.17	文本 · 自然	跨越式	Leapfrog
+P26.18	文本 · 自然	松散线	Loose Line
+P26.19	文本 · 自然	潮汐	Ocean Tide
+P26.20	文本 · 自然	颤动	Quiver
+P26.21	文本 · 自然	波纹	Ripple
+P26.22	文本 · 自然	橡胶板	Rubber Floor
+P26.23	文本 · 自然	橡胶	Rubber
+P26.24	文本 · 自然	晕船	Sea-Sick
+P26.25	文本 · 自然	拖曳	Shuffle
+P26.26	文本 · 自然	即将沸腾	Simmer
+P26.27	文本 · 自然	切片与骰子	Slice And Dice
+P26.28	文本 · 自然	发芽	Sprouts
+P26.29	文本 · 自然	标记组	Tag Team
+P26.30	文本 · 自然	麦田	Wheatfield
+P26.31	文本 · 自然	风海流	Wind Current
+P26.32	文本 · 自然	摇摆	Wobble
+P27.00	文本 · 缩放	大比例缩放	Large Scale
+P27.01	文本 · 缩放	跳舞	Let's Dance
+P27.02	文本 · 缩放	逐词缩小	Scale Down Word
+P27.03	文本 · 缩放	缩小	Scale Down
+P27.04	文本 · 缩放	逐词放大	Scale Up Word
+P27.05	文本 · 缩放	放大	Scale Up
+P27.06	文本 · 缩放	摆动缩放擦除	Wiggly Scale Wipe
+P27.07	文本 · 缩放	缩放拉开	Zoom Away
+P27.08	文本 · 缩放	缩放推进	Zoom Forward
+P28.00	文本 · 旋转	滴落	Drip Down
+P28.01	文本 · 旋转	上翻	Flip Up
+P28.02	文本 · 旋转	完全旋转	Full Rotation
+P28.03	文本 · 旋转	一圈一圈循环	Loopy Loop
+P28.04	文本 · 旋转	随机旋转	Random Rotation
+P28.05	文本 · 旋转	字符旋转	Rotate Chars
+P28.06	文本 · 旋转	逐词旋转	Rotate Per Word
+P28.07	文本 · 旋转	旋转进入	Spin In
+P28.08	文本 · 旋转	涡旋旋转	Swirly Rotation
+P28.09	文本 · 旋转	旋风	Whirlwind
+P29.00	文本 · 字间距	收缩	Contract
+P29.01	文本 · 字间距	减小字符间距	Decrease Tracking
+P29.02	文本 · 字间距	扩展	Extend
+P29.03	文本 · 字间距	增加字符间距	Increase Tracking
+P29.04	文本 · 字间距	放大	Magnify
+P29.05	文本 · 字间距	痉挛	Spasm
+P29.06	文本 · 字间距	有弹性	Stretchy
+P30.00	文本 · 模糊	按单词模糊	Blur By Word
+P30.01	文本 · 模糊	子弹列车	Bullet Train
+P30.02	文本 · 模糊	蒸发	Evaporate
+P30.03	文本 · 模糊	多雾	Foggy
+P30.04	文本 · 模糊	活跃	Jiggy
+P30.05	文本 · 模糊	运输	Transporter
+P31.00	文本 · 杂项	边角飞入	Angle Fly-In
+P31.01	文本 · 杂项	后翻	Back Flip
+P31.02	文本 · 杂项	吹走	Blow Away
+P31.03	文本 · 杂项	弹入	Bounce In
+P31.04	文本 · 杂项	橡皮筋	Bungee
+P31.05	文本 · 杂项	混乱	Chaotic
+P31.06	文本 · 杂项	陶土飞靶	Clay Pigeons
+P31.07	文本 · 杂项	点号组合	Dot.Com
+P31.08	文本 · 杂项	施展空间	Elbow Room
+P31.09	文本 · 杂项	爆炸	Explosion
+P31.10	文本 · 杂项	跳跳跳	Hop, Skip, And A Jump
+P31.11	文本 · 杂项	钟摆	Pendulum
+P31.12	文本 · 杂项	吊袋	Punching Bag
+P31.13	文本 · 杂项	问题	Question
+P31.14	文本 · 杂项	卡嗒声	Rattle
+P31.15	文本 · 杂项	滚动回弹	Roll Bounce
+P31.16	文本 · 杂项	连续跳跃	Sequential Jump
+P31.17	文本 · 杂项	六连发	Six-Shooter
+P31.18	文本 · 杂项	滑动回弹	Slide Bounce
+P31.19	文本 · 杂项	滑入滑出	Slip In Out
+P31.20	文本 · 杂项	烟状	Smokey
+P31.21	文本 · 杂项	挤压	Squeeze
+P31.22	文本 · 杂项	超级英雄	Superhero
+P31.23	文本 · 杂项	上摆	Swing Up
+P31.24	文本 · 杂项	扭曲丝带	Twisty Ribbons
+P31.25	文本 · 杂项	消失点	Vanishing Point
+P31.26	文本 · 杂项	蠕动线	Wiggly Lines
+P31.27	文本 · 杂项	溜溜球	Yo-Yo
+P32.00	文本 · 计数器	等间隔倒计时计数器	Counter Countdown Monospaced
+P32.01	文本 · 计数器	等间隔货币计数器	Currency Counter Monospaced
+P32.02	文本 · 计数器	等间隔百分比计数器	Percentage Counter Monospaced
+P32.03	文本 · 计数器	等间隔倒计时计时器	Timer Countdown Monospaced
+P33.00	过渡 · 溶解	块溶解 · 数字化	Block Dissolve - digital
+P33.01	过渡 · 溶解	块溶解 · 随机	Block Dissolve - random
+P33.02	过渡 · 溶解	块溶解 · 扫描线	Block Dissolve - scanlines
+P33.03	过渡 · 溶解	方框 · 同轴 NTSC	Boxes - concentric NTSC
+P33.04	过渡 · 溶解	方框 · 同轴 PAL	Boxes - concentric PAL
+P33.05	过渡 · 溶解	方框 · 随机 NTSC	Boxes - random NTSC
+P33.06	过渡 · 溶解	方框 · 随机 PAL	Boxes - random PAL
+P33.07	过渡 · 溶解	方框 · 描边 NTSC	Boxes - stroked NTSC
+P33.08	过渡 · 溶解	方框 · 描边 PAL	Boxes - stroked PAL
+P33.09	过渡 · 溶解	溶解 · 斑点	Dissolve - blobs
+P33.10	过渡 · 溶解	溶解 · 仿色	Dissolve - dither
+P33.11	过渡 · 溶解	溶解 · 波纹	Dissolve - ripple
+P33.12	过渡 · 溶解	溶解 · 沙粒	Dissolve - sand
+P33.13	过渡 · 溶解	溶解 · 凝固	Dissolve - unmelt
+P33.14	过渡 · 溶解	溶解 · 蒸汽	Dissolve - vapor
+P33.15	过渡 · 溶解	淡化 · 下沉到黑场	Fade - dip to black
+P33.16	过渡 · 溶解	淡化 · 闪烁到白场	Fade - flash to white
+P33.17	过渡 · 溶解	淡化 · 感光过度	Fade - overexposed
+P33.18	过渡 · 溶解	椭圆形 · 同轴 NTSC	Ovals - concentric NTSC
+P33.19	过渡 · 溶解	椭圆形 · 同轴 PAL	Ovals - concentric PAL
+P33.20	过渡 · 溶解	椭圆形 · 随机 NTSC	Ovals - random NTSC
+P33.21	过渡 · 溶解	椭圆形 · 随机 PAL	Ovals - random PAL
+P33.22	过渡 · 溶解	墨迹溶解	Inky Dissolve
+P33.23	过渡 · 溶解	像素化溶解	Pixelated Dissolve
+P34.00	过渡 · 移动	卡片擦除 · 2D 断裂	Card Wipe - 2D fractured
+P34.01	过渡 · 移动	卡片擦除 · 3D 像素风暴	Card Wipe - 3D pixelstorm
+P34.02	过渡 · 移动	卡片擦除 · 3D 摇摆	Card Wipe - 3D swing
+P34.03	过渡 · 移动	飞动嵌入	Fly to Inset
+P34.04	过渡 · 移动	滑动 · 下拉	Slide - drop
+P34.05	过渡 · 移动	滑动 · 直线	Slide - straight
+P34.06	过渡 · 移动	滑动 · 俯冲	Slide - swoop
+P34.07	过渡 · 移动	滑动 · 变量	Slide - variable
+P34.08	过渡 · 移动	伸缩和模糊	Stretch & Blur
+P34.09	过渡 · 移动	伸缩和滑动	Stretch & Slide
+P34.10	过渡 · 移动	伸缩 · 下方对角线	Stretch - diagonal bottom
+P34.11	过渡 · 移动	伸缩 · 上方对角线	Stretch - diagonal top
+P34.12	过渡 · 移动	伸缩 · 水平	Stretch - horizontal
+P34.13	过渡 · 移动	伸缩 · 垂直	Stretch - vertical
+P34.14	过渡 · 移动	伸缩超过 · 水平	Stretch Over - horizontal
+P34.15	过渡 · 移动	伸缩超过 · 垂直	Stretch Over - vertical
+P34.16	过渡 · 移动	缩放 · 2D 旋转	Zoom - 2D spin
+P34.17	过渡 · 移动	缩放 · 3D 翻滚	Zoom - 3D tumble
+P34.18	过渡 · 移动	缩放 · 气泡	Zoom - bubble
+P34.19	过渡 · 移动	缩放 · 螺旋	Zoom - spiral
+P34.20	过渡 · 移动	缩放 · 摇摆	Zoom - wobbling
+P35.00	过渡 · 擦除	带形擦除 · 生成 NTSC	Band Wipe - build NTSC
+P35.01	过渡 · 擦除	带形擦除 · 生成 PAL	Band Wipe - build PAL
+P35.02	过渡 · 擦除	带形擦除 · 交错 NTSC	Band Wipe - crossing NTSC
+P35.03	过渡 · 擦除	带形擦除 · 交错 PAL	Band Wipe - crossing PAL
+P35.04	过渡 · 擦除	带形擦除 · 锯齿 NTSC	Band Wipe - zigzag NTSC
+P35.05	过渡 · 擦除	带形擦除 · 锯齿 PAL	Band Wipe - zigzag PAL
+P35.06	过渡 · 擦除	双侧平推门	Barn Doors
+P35.07	过渡 · 擦除	方格擦除 · NTSC	Checker Wipe - NTSC
+P35.08	过渡 · 擦除	方格擦除 · PAL	Checker Wipe - PAL
+P35.09	过渡 · 擦除	蚌壳	Clam Shell
+P35.10	过渡 · 擦除	时钟式划出	Clock Wipe
+P35.11	过渡 · 擦除	边角显示	Corner Reveal
+P35.12	过渡 · 擦除	网格擦除	Grid Wipe
+P35.13	过渡 · 擦除	光圈 · 交叉	Iris - cross
+P35.14	过渡 · 擦除	光圈 · 菱形	Iris - diamond
+P35.15	过渡 · 擦除	光圈 · 点	Iris - points
+P35.16	过渡 · 擦除	光圈 · 圆	Iris - round
+P35.17	过渡 · 擦除	光圈 · 方形	Iris - square
+P35.18	过渡 · 擦除	光圈 · 星形绽开	Iris - star unfold
+P35.19	过渡 · 擦除	光圈 · 星形	Iris - star
+P35.20	过渡 · 擦除	光圈 · 云隙阳光绽开	Iris - sunburst unfold
+P35.21	过渡 · 擦除	光圈 · 云隙阳光	Iris - sunburst
+P35.22	过渡 · 擦除	线性擦除	Linear Wipe
+P35.23	过渡 · 擦除	绘画 · NTSC	Paint On - NTSC
+P35.24	过渡 · 擦除	绘画 · PAL	Paint On - PAL
+P35.25	过渡 · 擦除	径向擦除 · 底部	Radial Wipe - bottom
+P35.26	过渡 · 擦除	径向擦除 · 顶层	Radial Wipe - top
+P35.27	过渡 · 擦除	百叶窗	Venetian Blinds
+P35.28	过渡 · 擦除	楔形划出	Wedge Wipe
+P35.29	过渡 · 擦除	墨迹光圈擦除	Inky Iris Wipe
+P35.30	过渡 · 擦除	墨迹线性擦除	Inky Linear Wipe
+P35.31	过渡 · 擦除	像素化光圈擦除	Pixelated Iris Wipe
+P35.32	过渡 · 擦除	像素化线性擦除	Pixelated Linear Wipe

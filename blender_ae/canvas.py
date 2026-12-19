@@ -3,6 +3,7 @@
 
 from functools import lru_cache
 from math import cos, hypot, sin, tau
+from pathlib import Path
 
 import blf
 import gpu
@@ -10,28 +11,28 @@ from gpu_extras.batch import batch_for_shader
 
 from . import icons
 
-# Native Blender 5.3 dark theme in display-referred colors.
-BG = "181818"
-PANEL = "303030"
-TOP = "282828"
-FIELD = "1d1d1d"
-BORDER = "161616"
-LINE = "545454"
-CARD = "3d3d3d"
-TEXT = "e6e6e6"
-DIM = "bcbcbc"
-QUIET = "929292"
-BLUE = "91baff"
-ACCENT = "4772b3"
-PICK = "4772b3"
-FOCUS = "334d80"
-KEY = "e4e4e4"
-GOLD = "ffaf29"
-HOVER = "686868"
-OBJECT = "e19658"
-DATA = "65c9ae"
-MODIFIER = "8faeff"
-SHADING = "e58f98"
+# Flat panel chrome. Values are in display space, independent of scene exposure.
+BG = "2d2d2d"
+PANEL = "1e1e1e"
+TOP = PANEL
+FIELD = "101010"
+BORDER = "0c0c0c"
+LINE = "383838"
+CARD = "333333"
+TEXT = "c4c4c4"
+DIM = "aaaaaa"
+QUIET = "858585"
+BLUE = "208ff3"
+ACCENT = "287cc2"
+PICK = "a2a2a2"
+FOCUS = "515151"
+KEY = "bdbdbd"
+GOLD = "e0b770"
+HOVER = "424242"
+OBJECT = "b3b3b3"
+DATA = "aca38d"
+MODIFIER = "b2b2b2"
+SHADING = "adaaa7"
 hover = {}
 FONT = 0
 FONT_PATH = ""
@@ -44,12 +45,26 @@ typing = {}
 
 
 def init_font():
-    # Font 0 is Blender's own UI font with its native CJK fallback.
+    global FONT, FONT_PATH
+    # Load a system UI font without bundling it, or use Blender's CJK fallback.
+    import os
+
+    path = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/msyhl.ttc"
+    if path.exists() and not FONT_PATH:
+        try:
+            handle = blf.load(str(path))
+            if handle > 0:
+                FONT, FONT_PATH = handle, str(path)
+        except (OSError, RuntimeError):
+            pass
     text_width.cache_clear()
 
 
 def shutdown():
-    global SHADER
+    global SHADER, FONT, FONT_PATH
+    if FONT_PATH:
+        blf.unload(FONT_PATH)
+        FONT, FONT_PATH = 0, ""
     icons.shutdown()
     hover.clear()
     SHADER = None
@@ -99,6 +114,7 @@ class Canvas:
         self.scale = min(3, max(0.8, ctx.preferences.system.ui_scale))
         self.hover = hover.get(self.id, ())
         self.glyphs = []
+        self.image = None
         self.width = ctx.region.width / self.scale
         self.height = ctx.region.height / self.scale
         self.px_height = ctx.region.height
@@ -199,7 +215,33 @@ class Canvas:
         )
 
     def arrow(self, x, y, down, col=TEXT):
-        self.icon(x, y, "DOWNARROW_HLT" if down else "RIGHTARROW", col, 14)
+        if down:
+            self.polygon(((x - 3.9, y - 2), (x + 3.9, y - 2), (x, y + 2.9)), col)
+        else:
+            self.polygon(((x - 1.9, y - 3.7), (x + 2.7, y), (x - 1.9, y + 3.7)), col)
+
+    def menu(self, x, y, *cmd):
+        col = TEXT if self.hover != cmd else "ffffff"
+        for line in (-3, 0, 3):
+            self.rect(x - 3.8, y + line, 7.6, 0.85, col)
+        if cmd:
+            self.hit(x - 8, y - 9, 16, 18, *cmd)
+
+    def search(self, x, y, w, text, scope="search"):
+        self.rounded(x, y, w, 18, "526a7f" if self.hover == (scope,) else "363636", 1.9)
+        self.rounded(x + 0.8, y + 0.8, w - 1.6, 16.4, FIELD, 1.4)
+        self.icon(x + 10, y + 9, "VIEWZOOM", DIM, 12)
+        self.polygon(((x + 15, y + 10), (x + 21, y + 10), (x + 18, y + 13)), DIM)
+        self.hit(x, y, w, 18, scope)
+        if text:
+            self.label(x + 25, y + 8.5, text, TEXT, 10.5, w - 45)
+            self.iconbtn(x + w - 19, y, 18, 18, "X", "clear", scope, col=DIM, size=11)
+
+    def tab(self, x, y, w, name, active, *cmd):
+        self.label(x + 1, y + 12, name, TEXT if active or self.hover == cmd else QUIET, 11.6, w - 3)
+        if active:
+            self.rect(x, y + 22.5, w, 1.55, TEXT)
+        self.hit(x - 3, y, w + 6, 24, *cmd)
 
     def eye(self, x, y, shown, bg):
         self.icon(x, y, "HIDE_OFF" if shown else "HIDE_ON", TEXT if shown else QUIET, 14)
@@ -212,7 +254,7 @@ class Canvas:
 
     def iconbtn(self, x, y, w, h, name, *cmd, col=TEXT, bg=None, size=15):
         if bg or self.hover == cmd:
-            self.rounded(x, y, w, h, HOVER if self.hover == cmd else bg, 3)
+            self.rect(x, y, w, h, HOVER if self.hover == cmd else bg)
         self.icon(x + w * 0.5, y + h * 0.5, name, col, size)
         self.hit(x, y, w, h, *cmd)
 
@@ -228,12 +270,18 @@ class Canvas:
             w = text_width(text, px)
             left -= w if align == "RIGHT" else w * 0.5
         self.texts.append(
-            (round(left), round(self.px_height - y * self.scale - px * 0.355), text, px, rgba(col))
+            (
+                round(left),
+                round(self.px_height - y * self.scale - px * (0.32 if FONT else 0.355)),
+                text,
+                px,
+                rgba(col),
+            )
         )
 
     def btn(self, x, y, w, h, text, *cmd, col=TEXT, bg=LINE, size=10.5, icon=None, icon_col=None):
         if bg or self.hover == cmd:
-            self.rounded(x, y, w, h, HOVER if self.hover == cmd else bg, 3.4)
+            self.rect(x, y, w, h, HOVER if self.hover == cmd else bg)
         if icon:
             self.icon(x + 10, y + h * 0.5, icon, icon_col or col, 14)
             self.label(x + 20 + (w - 22) * 0.5, y + h * 0.5, text, col, size, w - 22, "CENTER")
@@ -246,8 +294,8 @@ class Canvas:
         if maximum > 0:
             length = max(18, h * h / (h + maximum))
             v = y + (h - length) * min(1, value / maximum)
-            self.rounded(x + 0.5, y, 5, h, "1b1b1b66", 2.5)
-            self.rounded(x + 0.5, v, 5, length, "767676", 2.5)
+            self.rect(x + 0.5, y, 5, h, "1b1b1b66")
+            self.rect(x + 1, v, 3.7, length, "707070")
             self.hit(x - 4, v, 12, length, "scroll", h - length, maximum)
 
     def finish(self):
@@ -260,6 +308,11 @@ class Canvas:
             if self.vertices:
                 batch = batch_for_shader(SHADER, "TRIS", {"pos": self.vertices, "color": self.colors})
                 batch.draw(SHADER)
+            if self.image:
+                from gpu_extras.presets import draw_texture_2d
+
+                draw_texture_2d(*self.image)
+                self.image = None
             icons.draw(self.glyphs)
             size = None
             for x, y, t, sz, c in self.texts:

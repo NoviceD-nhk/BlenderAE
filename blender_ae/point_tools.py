@@ -235,8 +235,8 @@ def draw():
         )
     else:
         message = "单击放置图钉  ·  拖动自动打帧  ·  Esc 退出"
-    c.rect(12, 12, 254, 24, "15191eea")
-    c.label(22, 24, message, canvas.TEXT, 10.8, 236)
+    c.rect(12, 48, 254, 22, "151515d8")
+    c.label(22, 59, message, canvas.TEXT, 10.8, 236)
     c.finish()
 
 
@@ -250,6 +250,14 @@ class BAE_OT_points(bpy.types.Operator):
         return bool(current(ctx) and ctx.region_data)
 
     def invoke(self, ctx, event):
+        c = canvas.current(ctx)
+        if (
+            event.type == "LEFTMOUSE"
+            and c
+            and c.role == "PREVIEW"
+            and c.find(*c.coords(event.mouse_region_x, event.mouse_region_y))
+        ):
+            return {"PASS_THROUGH"}
         r = current(ctx)
         pen = ctx.scene.bae.tool == "PEN"
         if event.type in {"ESC", "RIGHTMOUSE"}:

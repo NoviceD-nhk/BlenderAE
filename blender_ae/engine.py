@@ -642,6 +642,9 @@ def delete(scene, row):
     from . import expressions
 
     expressions.removing(scene, row)
+    from . import references
+
+    references.removing(scene, row)
     p = scene.bae
     i = p.layers.find(row.name)
     strip = sound_strip(scene, row)

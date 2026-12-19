@@ -6,7 +6,7 @@ from statistics import NormalDist
 
 import bpy
 
-from . import catalog, layerfx, sampling
+from . import catalog, channels, layerfx, sampling
 from .deform import new_socket
 from .shaderfx import Shader
 
@@ -221,7 +221,7 @@ def shadow(g, obj):
 
 RADIALS = {"RADIAL_BLUR", "FAST_RADIAL", "CC_RADIAL_BLUR"}
 POINTWISE = {"UNPREMULT", "SPACE", "KEYLIGHT"}
-KINDS.update(RADIALS | POINTWISE | {"CHANNEL_BLUR"})
+KINDS.update(channels.KINDS | RADIALS | POINTWISE | {"CHANNEL_BLUR"})
 
 
 def radial_blur(g, obj):
@@ -550,7 +550,9 @@ def build(obj, kind):
     t = bpy.data.node_groups.new(catalog.RECORDS[code].label, "ShaderNodeTree")
     try:
         g = Filter(t, kind, obj)
-        if kind in layerfx.SHADOWS:
+        if kind in channels.KINDS:
+            color = channels.build(g)
+        elif kind in layerfx.SHADOWS:
             color = shadow(g, obj)
         elif kind in RADIALS:
             color = radial_blur(g, obj)

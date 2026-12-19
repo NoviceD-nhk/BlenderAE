@@ -10,7 +10,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import blender_ae as ba
-from blender_ae import catalog, engine, filters, materials
+from blender_ae import catalog, channels, engine, filters, materials, references
 
 ba.register()
 scene = engine.new_scene(width=120, height=96)
@@ -23,6 +23,7 @@ r = engine.create(scene, "RECT", size=(6, 5))
 r.obj.location.z = -0.2
 r.obj.color = (0.04, 0.04, 0.04, 1)
 materials.add(r.obj, "CHECK")
+control = r.name
 img = bpy.data.images.new("前景测试卡", 72, 60, alpha=True, float_buffer=True)
 yy, xx = np.mgrid[0:60, 0:72]
 data = np.empty((60, 72, 4))
@@ -72,7 +73,17 @@ for code, kind in catalog.FX.items():
     if kind not in filters.KINDS:
         continue
     print("Testing", kind, flush=True)
+    prior = materials.add(r.obj, "INVERT") if kind == "CC_COMPOSITE" else None
     n = catalog.apply(scene, r, code)
+    if kind in channels.KINDS:
+        if kind == "CC_COMPOSITE":
+            n.inputs["不透明度"].default_value = 50
+        else:
+            references.choose(scene, r.obj, n, 0, control, 3)
+        if kind == "SET_MATTE":
+            n.inputs["用于遮罩"].default_value = 1
+        elif kind == "DIFFERENCE_MATTE":
+            n.inputs["匹配容差"].default_value = 40
     for key, val in settings.get(kind, {}).items():
         n.inputs[key].default_value = val
     tree = materials.tree_for(r.obj)
@@ -86,6 +97,8 @@ for code, kind in catalog.FX.items():
     if delta.max() < 0.002 or delta[:3, :3].max() > 0.008 or delta[-3:, -3:].max() > 0.008:
         fails.append(kind)
     materials.change(r.obj, n["bae_fx"], "delete")
+    if prior:
+        materials.change(r.obj, prior["bae_fx"], "delete")
     assert not materials.effects(r.obj) and len(r.obj.modifiers) == 1, kind
 print("FILTERS ERRORS", fails, flush=True)
 assert not fails, fails

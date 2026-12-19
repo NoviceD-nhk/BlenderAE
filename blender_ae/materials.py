@@ -372,6 +372,10 @@ def add(obj, kind):
     n["bae_fx"] = unique()
     n["kind"] = kind
     n.width = 190
+    if built.get("bae_inputs"):
+        from . import references
+
+        references.refresh(references.scene_of(obj), obj, n)
     rewire(obj, stack + [n])
     if built.get("bae_signal"):
         from . import sound_view
@@ -455,6 +459,9 @@ def fx_controls(n):
                     "屏幕平衡",
                     "剪切黑色",
                     "剪切白色",
+                    "匹配容差",
+                    "匹配柔和度",
+                    "第二个图层不透明度",
                 }:
                     ch.unit, ch.step = "%", 0.5
                 elif ch.label in {"方向", "描边角度", "旋转"} and not ch.choices:
@@ -469,6 +476,10 @@ def fx_controls(n):
                     "模糊长度",
                     "羽化",
                     "宽度",
+                    "最大水平置换",
+                    "最大垂直置换",
+                    "最大模糊",
+                    "差值前模糊",
                     "半径 X",
                     "半径 Y",
                 }:
@@ -614,6 +625,10 @@ def controls(obj):
     for m in modifiers(obj):
         yield from mod_controls(m)
     for n in effects(obj):
+        if n.node_tree.get("bae_inputs"):
+            from . import references
+
+            yield from references.controls(obj, n)
         yield from fx_controls(n)
 
 

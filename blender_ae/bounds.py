@@ -70,14 +70,22 @@ def install(obj, parts):
     for var in list(d.variables):
         d.variables.remove(var)
     values = []
-    for i, (socket, factor) in enumerate(parts):
+
+    def variable(socket):
+        i = len(d.variables)
         v = d.variables.new()
         v.name = "a" + str(i)
         v.type = "SINGLE_PROP"
         v.targets[0].id_type = "MATERIAL"
         v.targets[0].id = obj.active_material
         v.targets[0].data_path = "node_tree." + socket.path_from_id("default_value")
-        values.append(f"abs({v.name})*{factor:.10g}")
+        return v.name
+
+    for socket, factor, *switch in parts:
+        term = f"abs({variable(socket)})*{factor:.10g}"
+        if switch:
+            term += "*" + variable(switch[0])
+        values.append(term)
     d.expression = "+".join(values)
 
 
@@ -117,7 +125,12 @@ def sync(obj, stack, alpha):
             if n.mute:
                 continue
             kind = n.get("kind")
-            if kind == "SHADOW":
+            if kind == "DISPLACE" and n.inputs.get("扩展输出"):
+                toggle = n.inputs["扩展输出"]
+                padding.extend(
+                    [(n.inputs["最大水平置换"], pixel, toggle), (n.inputs["最大垂直置换"], pixel, toggle)]
+                )
+            elif kind == "SHADOW":
                 padding.extend([(n.inputs["距离"], pixel), (n.inputs["柔和度"], pixel * 0.7)])
             elif kind == "RADIAL_SHADOW":
                 padding.extend(

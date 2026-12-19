@@ -52,7 +52,11 @@ def update_movie(src, dst):
 
 def samplers(tree):
     for n in tree.nodes:
-        if n.get("bae_tap") and n.node_tree and n.node_tree.get("bae_sampler"):
+        if (
+            (n.get("bae_tap") or n.get("bae_remote") is not None)
+            and n.node_tree
+            and n.node_tree.get("bae_sampler")
+        ):
             yield n.node_tree
 
 
@@ -62,6 +66,8 @@ def refresh_image(node):
         if not group.get("bae_fx") or not group.node_tree:
             continue
         for tree in set(samplers(group.node_tree)):
+            if tree.get("bae_external"):
+                continue
             dest = tree.nodes.get("BA.Image")
             if dest:
                 dest.image = node.image
@@ -71,7 +77,15 @@ def refresh_image(node):
 def cleanup(trees):
     for t in set(trees):
         if t and not t.users and t.get("bae_sampler"):
+            extra = [
+                n.node_tree
+                for n in t.nodes
+                if getattr(n, "node_tree", None) and n.node_tree.get("bae_view_copy")
+            ]
             bpy.data.node_groups.remove(t)
+            for nt in set(extra):
+                if not nt.users:
+                    bpy.data.node_groups.remove(nt)
 
 
 def connect_parameter(node, sock):
@@ -135,7 +149,10 @@ class Source(Shader):
                 local.inputs[i].default_value = sock.default_value
         return local
 
-    def build(self, prefix):
+    def base(self):
+        return self.make("ObjectInfo").outputs["Color"]
+
+    def build(self, prefix, *, mask_enabled=True, clip=False):
         prefix = [n for n in prefix if not n.mute]
         uv = self.coord
         coords = {}
@@ -144,8 +161,7 @@ class Source(Shader):
                 uv = self.instance(node, uv).outputs[0]
             else:
                 coords[node] = uv
-        info = self.make("ObjectInfo")
-        color, alpha = info.outputs["Color"], 1.0
+        color, alpha = self.base(), 1.0
         art = self.mat.nodes.get("BA.ArtColor")
         if art:
             attr = self.make("Attribute")
@@ -166,12 +182,12 @@ class Source(Shader):
             update_movie(pic, tex)
             color = tex.outputs["Color"]
             alpha = tex.outputs["Alpha"]
-        if self.mat.nodes.get("BA.Bounds"):
+        if clip or self.mat.nodes.get("BA.Bounds"):
             from . import bounds
 
             alpha = self.mul(alpha, bounds.clipping(self.t, self.coord))
         mask = self.mat.nodes.get("BA.Mask")
-        if mask:
+        if mask and mask_enabled:
             alpha = self.mul(alpha, self.instance(mask, uv).outputs[0])
         for node in prefix:
             if node.node_tree.get("bae_mapping"):

@@ -46,6 +46,17 @@ FX = {
 FX.update(
     {
         "E04.00": "ARITHMETIC",
+        "E02.08": "COMPOUND_BLUR",
+        "E04.01": "BLEND_LAYERS",
+        "E04.02": "CALCULATIONS",
+        "E04.03": "CC_COMPOSITE",
+        "E04.04": "COMBINER",
+        "E04.05": "COMPOUND_MATH",
+        "E04.09": "SET_CHANNELS",
+        "E04.10": "SET_MATTE",
+        "E07.18": "DISPLACE",
+        "E11.04": "DIFFERENCE_MATTE",
+        "E17.23": "TEXTURE",
         "E04.11": "SHIFT_CHANNELS",
         "E04.12": "SOLID_COMP",
         "E06.05": "BROADCAST",

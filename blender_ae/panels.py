@@ -475,6 +475,11 @@ def inspector(c, ctx, r):
             )
         )
     for n in materials.effects(obj):
+        inputs = []
+        if n.node_tree.get("bae_inputs"):
+            from . import references
+
+            inputs = list(references.controls(obj, n))
         items.append(
             (
                 "图层效果",
@@ -484,7 +489,7 @@ def inspector(c, ctx, r):
                 icons.EFFECT.get(n.get("kind"), "SHADERFX"),
                 True,
                 materials.edited(n),
-                list(materials.fx_controls(n)),
+                inputs + list(materials.fx_controls(n)),
             )
         )
     if not items:

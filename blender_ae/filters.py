@@ -554,8 +554,13 @@ def build(obj, kind):
         from . import photofx, references
         from .timing import rate
 
-        if kind in photofx.KINDS:
-            g.fps = rate(references.scene_of(obj) or bpy.context.scene)
+        g.fps = rate(references.scene_of(obj) or bpy.context.scene)
+        if kind in catalog.FILTER_MODULE:
+            from importlib import import_module
+
+            module = import_module("." + catalog.FILTER_MODULE[kind], __package__)
+            color = module.build(g)
+        elif kind in photofx.KINDS:
             color = photofx.build(g)
         elif kind in channels.KINDS:
             color = channels.build(g)

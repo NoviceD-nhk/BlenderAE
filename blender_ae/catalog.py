@@ -221,6 +221,25 @@ LETTER_PRESETS = {
     "P32.03",
 }
 FX.update(LETTER_FX)
+
+# These use the same layer-local, re-sampleable shader as the other filters.
+# Keep this registry importable by the offline catalog without importing bpy.
+FILTERS = {
+    "perspective": {
+        "E14.00": "BASIC_3D",
+        "E15.01": "GLASSES",
+        "E15.02": "BEVEL_ALPHA",
+        "E15.03": "BEVEL_EDGES",
+        "E15.04": "CC_CYLINDER",
+        "E15.05": "ENVIRONMENT",
+        "E15.06": "CC_SPHERE",
+        "E17.04": "CC_GLASS",
+        "E17.08": "CC_PLASTIC",
+    },
+}
+FILTER_MODULE = {kind: module for module, mapping in FILTERS.items() for kind in mapping.values()}
+for mapping in FILTERS.values():
+    FX.update(mapping)
 BASIC = {"INVERT", "CHECK", "BRIGHT", "HUE", "EXPOSURE", "MONO"}
 AUDIO = {f"E01.{i:02d}" for i in range(10)} | {f"P13.{i:02d}" for i in range(7)} | {"P08.16"}
 VECTORS = {k for k in RECORDS if k[:3] in {"P09", "P10", "P11", "P12"}}

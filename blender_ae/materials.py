@@ -365,7 +365,11 @@ def add(obj, kind):
 
         built = fractal.build(obj, kind)
     else:
-        built = filters.build(obj, kind) if kind in filters.KINDS or kind in photofx.KINDS else group(kind)
+        built = (
+            filters.build(obj, kind)
+            if kind in filters.KINDS or kind in photofx.KINDS or kind in catalog.FILTER_MODULE
+            else group(kind)
+        )
     n = node(t, "ShaderNodeGroup", -220, 0)
     n.node_tree = built
     n.label = n.node_tree.name.split(".")[0]
@@ -497,6 +501,11 @@ def fx_controls(n):
                     "半径 Y",
                 }:
                     ch.unit, ch.step = "px", 0.5
+                props = n.node_tree
+                if (unit := props.get("bae_unit_" + socket.identifier)) is not None:
+                    ch.unit = unit
+                    ch.step = {"px": 0.5, "%": 0.5, "°": 0.5, "m": 0.005}.get(unit, ch.step)
+                ch.section = props.get("bae_section_" + socket.identifier, ch.section)
             yield f"fx:{uid}:{socket.identifier}", ch
     if not edited(n):
         return

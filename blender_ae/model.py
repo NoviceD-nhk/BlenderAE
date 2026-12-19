@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Serializable composition state. Layer.name is a stable ID, never a list index."""
+import uuid
+import bpy
+from bpy.props import (BoolProperty, CollectionProperty, FloatProperty, IntProperty,
+                       PointerProperty, StringProperty)
+
+# Order doubles as the colour key in the timeline.
+LABELS = {
+    "IMAGE": ("图像", "b49ade"), "MOVIE": ("视频", "a28bdd"), "PSD": ("PSD", "56c7bc"),
+    "SOUND": ("音频", "84c399"), "SOLID": ("纯色层", "d08077"), "TEXT": ("文字", "e89b87"),
+    "SHAPE": ("形状", "79c1cb"), "MESH": ("模型", "80b1e2"), "LIGHT": ("灯光", "edc171"),
+    "CAMERA": ("摄像机", "9faadb"), "NULL": ("空对象", "df807c"),
+    "COMP": ("预合成", "8397ec"), "OBJECT": ("物体", "8cb9df"),
+    "FIELD": ("力场", "fbab78"), "GEOMETRY": ("几何节点", "86c991"),
+}
+CARDS = {"IMAGE", "MOVIE", "SOLID", "SHAPE", "PSD", "TEXT"}
+
+
+class BAELayer(bpy.types.PropertyGroup):
+    obj: PointerProperty(type=bpy.types.Object)
+    source: PointerProperty(type=bpy.types.Scene)
+    kind: StringProperty(default="OBJECT")
+    path: StringProperty(subtype='FILE_PATH')
+    label: StringProperty()
+    sound: StringProperty()
+    media_length: FloatProperty(default=0)
+    media_fps: FloatProperty(default=0)
+    first: IntProperty()
+    end: IntProperty(default=1)
+    origin: FloatProperty()
+    stretch: FloatProperty(default=100, min=0.01, max=10000)
+    enabled: BoolProperty(default=True)
+    solo: BoolProperty(default=False)
+    locked: BoolProperty(default=False)
+    selected: BoolProperty(default=False)
+    expanded: StringProperty()
+    managed: BoolProperty(default=True)
+    # Mirror visibility only for properties which are not already animated.
+    vis_channels: StringProperty()
+    initial_hide: BoolProperty()
+    initial_render_hide: BoolProperty()
+    initial_lock: BoolProperty()
+    remap: BoolProperty()
+    original_layer_id: StringProperty()
+
+    @property
+    def title(self):
+        if self.label:
+            return self.label
+        if self.obj:
+            return self.obj.name
+        return "源物体已移除"
+
+
+class BAEProject(bpy.types.PropertyGroup):
+    version: IntProperty()
+    layers: CollectionProperty(type=BAELayer)
+    focus: StringProperty()
+    width: FloatProperty(default=10, min=0.1)
+    auto_camera: BoolProperty(default=True)
+    is_source: BoolProperty()
+    nav_parent: StringProperty()
+    nav_layer: StringProperty()
+    nav_time: IntProperty()
+    # Non-animated editor state kept per composition rather than per screen.
+    zoom: FloatProperty(default=1.0, min=1, max=4096)
+    view_start: FloatProperty()
+    scroll: IntProperty(min=0)
+    split: FloatProperty(default=0.35, min=0.23, max=0.68)
+    tab: StringProperty(default='PROJECT')
+    inspector_scroll: IntProperty(min=0)
+    library_scroll: IntProperty(min=0)
+    query: StringProperty()
+    folded: StringProperty()
+    show_help: BoolProperty(default=False)
+
+
+def active(scene):
+    p = scene.bae
+    return p.layers.get(p.focus)
+
+
+def selection(scene, *, unlocked=False):
+    return [r for r in scene.bae.layers if r.selected and (not unlocked or not r.locked)]
+
+
+def unique():
+    return uuid.uuid4().hex
+
+
+def select(scene, row, *, toggle=False, extend=False, sync=True):
+    p = scene.bae
+    if row and row.locked:
+        return
+    if extend and p.focus and p.layers.find(p.focus) != -1 and row:
+        a, b = sorted([p.layers.find(p.focus), p.layers.find(row.name)])
+        for i, r in enumerate(p.layers):
+            r.selected = not r.locked and a <= i <= b
+    elif toggle and row:
+        row.selected = not row.selected
+    else:
+        for r in p.layers:
+            r.selected = bool(row and row.name == r.name and not r.locked)
+    if not extend or not p.focus:
+        p.focus = row.name if row and row.selected else next((r.name for r in p.layers if r.selected), "")
+    p.inspector_scroll = 0
+    if sync:
+        sync_view(scene)
+
+
+def sync_view(scene):
+    if bpy.context.scene != scene or bpy.context.mode != 'OBJECT':
+        return
+    vl = bpy.context.view_layer
+    current = active(scene)
+    objects = {r.obj for r in selection(scene) if r.obj and not r.locked}
+    for obj in list(bpy.context.selected_objects or ()):
+        if obj not in objects:
+            obj.select_set(False, view_layer=vl)
+    for obj in objects:
+        if obj.name in vl.objects and obj.visible_get(view_layer=vl):
+            obj.select_set(True, view_layer=vl)
+    if current and current.obj and current.obj.name in vl.objects:
+        vl.objects.active = current.obj
+    elif not objects:
+        vl.objects.active = None
+
+
+def classes():
+    return [BAELayer, BAEProject]
+
+
+def register():
+    bpy.types.Scene.bae = PointerProperty(type=BAEProject)
+
+
+def unregister():
+    del bpy.types.Scene.bae

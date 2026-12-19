@@ -1,0 +1,246 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Native 5.3 action slots only. Never access another object's slot by index."""
+import math
+from dataclasses import dataclass
+import bpy
+from bpy_extras.anim_utils import animdata_get_channelbag_for_assigned_slot
+
+EPSILON = 0.0001
+
+
+def bag(owner):
+    data = owner.animation_data if owner else None
+    if data and data.action and data.action_slot:
+        return animdata_get_channelbag_for_assigned_slot(data)
+    return None
+
+
+def isolate(owner):
+    """Keep the same slot, including for multi-slot native actions."""
+    data = owner.animation_data if owner else None
+    if not data or not data.action or data.action.users < 2:
+        return
+    slot = data.action_slot.identifier if data.action_slot else None
+    data.action = data.action.copy()
+    if slot:
+        data.action_slot = data.action.slots.get(slot)
+
+
+def owners(obj):
+    if not obj:
+        return
+    yield obj
+    if obj.data and obj.data.users == 1:
+        yield obj.data
+        if getattr(obj.data, 'shape_keys', None):
+            yield obj.data.shape_keys
+    seen = set()
+    for slot in obj.material_slots:
+        m = slot.material
+        if m and m.users == 1 and m not in seen:
+            seen.add(m)
+            yield m
+            if m.node_tree:
+                yield m.node_tree
+                for n in m.node_tree.nodes:
+                    if n.get("bae_fx") and n.node_tree and n.node_tree.users == 1:
+                        yield n.node_tree
+
+
+def curves(obj):
+    for owner in owners(obj):
+        b = bag(owner)
+        if b:
+            yield from b.fcurves
+
+
+def transform_keys(obj, pivot, scale=1.0, delta=0.0):
+    if not obj or (not delta and scale == 1):
+        return
+    for owner in owners(obj):
+        isolate(owner)
+        b = bag(owner)
+        if not b:
+            continue
+        for fc in b.fcurves:
+            for k in fc.keyframe_points:
+                x, left, right = k.co.x, k.handle_left.x, k.handle_right.x
+                k.co.x = pivot + (x - pivot) * scale + delta
+                k.handle_left.x = pivot + (left - pivot) * scale + delta
+                k.handle_right.x = pivot + (right - pivot) * scale + delta
+            fc.update()
+        owner.update_tag()
+
+
+def anchor_info(obj):
+    for m in obj.modifiers:
+        if m.type == 'NODES' and m.node_group and m.node_group.get('bae_anchor'):
+            return m, m.node_group['bae_anchor']
+    return None, None
+
+
+@dataclass
+class Channel:
+    holder: object
+    attr: str
+    label: str
+    indices: tuple = (0,)
+    factor: float = 1.0
+    step: float = .01
+    unit: str = ""
+    lower: float = -1e6
+    upper: float = 1e6
+    indexed: bool = False
+    custom: bool = False
+    integer: bool = False
+
+    @property
+    def owner(self):
+        return self.holder.id_data
+
+    @property
+    def path(self):
+        if self.custom:
+            prefix = '' if self.holder == self.owner else self.holder.path_from_id()
+            return prefix + '["' + self.attr + '"]'
+        return self.holder.path_from_id(self.attr)
+
+    def values(self):
+        raw = self.holder[self.attr] if self.custom else getattr(self.holder, self.attr)
+        return [self.factor * (raw[i] if self.indexed else raw) for i in self.indices]
+
+    def set(self, i, shown):
+        if not math.isfinite(shown):
+            raise ValueError("请输入有效数字")
+        val = max(self.lower, min(self.upper, shown)) / self.factor
+        if self.integer:
+            val = round(val)
+        if self.custom:
+            if self.indexed:
+                self.holder[self.attr][i] = val
+            else:
+                self.holder[self.attr] = val
+            self.owner.update_tag()
+        elif self.indexed:
+            getattr(self.holder, self.attr)[i] = val
+        else:
+            setattr(self.holder, self.attr, val)
+
+    def fcurves(self, index=None):
+        b = bag(self.owner)
+        if not b:
+            return []
+        return [fc for fc in b.fcurves if fc.data_path == self.path and
+                fc.array_index in self.indices and (index is None or fc.array_index == index)]
+
+    def times(self):
+        return sorted({round(k.co.x, 4) for f in self.fcurves() for k in f.keyframe_points})
+
+    def insert(self, frame, index=None):
+        isolate(self.owner)
+        for i in self.indices if index is None else [index]:
+            self.owner.keyframe_insert(data_path=self.path, index=i if self.indexed else -1, frame=frame)
+        for fc in self.fcurves(index):
+            for k in fc.keyframe_points:
+                if abs(k.co.x - frame) < EPSILON:
+                    k.interpolation = 'LINEAR'
+            fc.update()
+
+    def auto(self, frame, index):
+        armed = self.fcurves()
+        if not armed:
+            return
+        # A combined stopwatch keys the entire vector. Individually armed axes stay separate.
+        animated = {fc.array_index for fc in armed}
+        if len(animated) == len(self.indices):
+            self.insert(frame)
+        elif index in animated:
+            self.insert(frame, index)
+
+    def disable(self, index=None):
+        isolate(self.owner)
+        b = bag(self.owner)
+        for fc in self.fcurves(index):
+            b.fcurves.remove(fc)
+        self.owner.update_tag()
+
+    def toggle(self, frame, index=None):
+        if self.fcurves(index):
+            self.disable(index)
+        else:
+            self.insert(frame, index)
+
+    def keys_at(self, t):
+        return [(fc, pt) for fc in self.fcurves() for pt in fc.keyframe_points
+                if abs(t - pt.co.x) < EPSILON]
+
+    def delete(self, t):
+        isolate(self.owner)
+        b = bag(self.owner)
+        for fc, k in self.keys_at(t):
+            fc.keyframe_points.remove(k)
+            if not fc.keyframe_points:
+                b.fcurves.remove(fc)
+            else:
+                fc.update()
+        self.owner.update_tag()
+
+    def move(self, start, target):
+        if abs(start - target) < EPSILON:
+            return False
+        isolate(self.owner)
+        if self.keys_at(target):
+            return False
+        keys = self.keys_at(start)
+        for fc, pt in keys:
+            x, lh, rh = pt.co.x, pt.handle_left.x, pt.handle_right.x
+            d = target - x
+            pt.co.x = target
+            pt.handle_left.x, pt.handle_right.x = lh + d, rh + d
+            fc.update()
+        self.owner.update_tag()
+        return bool(keys)
+
+    def ease(self, time, interpolation):
+        isolate(self.owner)
+        for fc, pt in self.keys_at(time):
+            pt.interpolation = interpolation
+            if interpolation == 'BEZIER':
+                pt.handle_left_type = pt.handle_right_type = 'AUTO_CLAMPED'
+            fc.update()
+        self.owner.update_tag()
+
+
+def channels(row):
+    obj = row.obj if row else None
+    if not obj:
+        return {}
+    if row.kind == 'SOUND':
+        return {"T": Channel(obj, "color", "音量", (3,), 100, 0.5, "%", 0, 100, True)}
+    xyz = (0, 1, 2)
+    result = {}
+    mod, key = anchor_info(obj)
+    if mod:
+        socket = getattr(mod.properties.inputs, key, None)
+        if socket:
+            result["A"] = Channel(socket, "value", "锚点", xyz, 1, .01, "m", indexed=True)
+    result["P"] = Channel(obj, "location", "位置", xyz, 1, .01, "m", indexed=True)
+    if obj.rotation_mode not in {'QUATERNION', 'AXIS_ANGLE'}:
+        result["R"] = Channel(obj, "rotation_euler", "旋转", xyz, 180 / math.pi, .5, "°", indexed=True)
+    result["S"] = Channel(obj, "scale", "缩放", xyz, 100, .5, "%", indexed=True)
+    if row.kind == 'LIGHT':
+        result["T"] = Channel(obj.data, "energy", "功率", step=2, unit="W", lower=0)
+    elif row.kind == 'CAMERA':
+        result["T"] = Channel(obj.data, "lens", "焦距", step=.25, unit="mm", lower=1)
+    elif row.kind not in {'NULL', 'COMP', 'FIELD'} and obj.active_material and obj.active_material.get("bae"):
+        result["T"] = Channel(obj, "color", "不透明度", (3,), 100, .5, "%", 0, 100, True)
+    if row.remap:
+        result['M'] = Channel(obj, 'bae_seconds', '时间重映射', step=.01, unit='s', lower=0, custom=True)
+    return result
+
+
+def resolve(row, tag):
+    if tag.startswith(("fx:", "mod:")):
+        from .materials import controls
+        return dict(controls(row.obj)).get(tag)
+    return channels(row).get(tag)

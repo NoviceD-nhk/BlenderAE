@@ -1,0 +1,551 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Scene editing operations. Operators in ui.py own undo boundaries."""
+import os
+import math
+import bpy
+import bmesh
+from mathutils import Vector
+from . import animation, model, materials
+from .timing import Span, nearest, rate
+
+SHAPES = {'RECT': '矩形', 'ELLIPSE': '椭圆', 'STAR': '星形', 'TRIANGLE': '三角形',
+          'CUBE': '立方体', 'SPHERE': '球体', 'CONE': '圆锥', 'CYLINDER': '圆柱', 'TORUS': '圆环'}
+SOUND = {'.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac', '.opus'}
+MOVIES = {'.mov', '.mp4', '.avi', '.mkv', '.webm', '.m4v', '.mpeg', '.mpg', '.mxf'}
+STILLS = {'.png', '.jpg', '.jpeg', '.tif', '.tiff', '.webp', '.bmp', '.exr', '.tga', '.hdr'}
+EXTS = ';'.join(sorted(SOUND | MOVIES | STILLS | {'.psd'}))
+
+
+def configure(scene, *, width=1920, height=1080, fps=30, duration=300):
+    scene.bae.version = 1
+    scene.frame_start, scene.frame_end = 0, duration-1
+    scene.render.fps, scene.render.fps_base = fps, 1.0
+    scene.render.resolution_x, scene.render.resolution_y = width, height
+    scene.render.resolution_percentage = 100
+    scene.render.engine = 'BLENDER_EEVEE'
+    scene.view_settings.view_transform = 'Standard'
+    scene.render.film_transparent = True
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA"
+    scene.sync_mode = 'AUDIO_SYNC'
+    scene.render.use_sequencer = False
+    if not scene.world:
+        scene.world = bpy.data.worlds.new(scene.name + ' · 环境')
+        scene.world.color = (.13, .13, .13)
+    scene.frame_set(0)
+
+
+def new_scene(name="主合成", camera=True, **kwargs):
+    scene = bpy.data.scenes.new(name)
+    configure(scene, **kwargs)
+    if camera:
+        create(scene, 'CAMERA', '摄像机')
+    return scene
+
+
+def container(scene):
+    for c in scene.collection.children:
+        if c.get("bae_objects") and c.users <= 1:
+            return c
+    c = bpy.data.collections.new("BA · " + scene.name)
+    c["bae_objects"] = True
+    scene.collection.children.link(c)
+    return c
+
+
+def add_row(scene, obj, kind, *, managed=True, first=None, duration=None, index=0):
+    p = scene.bae
+    p.version = 1
+    rows = p.layers
+    uid = model.unique()
+    r = rows.add()
+    r.name, r.obj, r.kind, r.managed = uid, obj, kind, managed
+    r.initial_hide = obj.hide_viewport
+    r.initial_render_hide = obj.hide_render
+    r.initial_lock = obj.hide_select
+    r.enabled = not obj.hide_viewport
+    r.locked = obj.hide_select
+    r.first = scene.frame_start if first is None else first
+    r.origin = r.first
+    r.end = max(r.first+1, scene.frame_end+1) if duration is None else r.first+max(1, duration)
+    if managed:
+        obj['bae_id'] = uid
+    rows.move(len(rows)-1, min(index, len(rows)-1))
+    r = rows[uid]
+    model.select(scene, r, sync=False)
+    return r
+
+
+def adopt(scene, objects=None):
+    """Explicit opt-in for native objects. No deletion or replacement of native materials."""
+    scene.bae.version = 1
+    rows = scene.bae.layers
+    existing = {r.obj for r in rows}
+    for obj in list(scene.objects if objects is None else objects):
+        if obj in existing or obj.library or obj.get('bae_proxy') or obj.get('bae_helper'):
+            continue
+        k = {'CAMERA': 'CAMERA', 'LIGHT': 'LIGHT', 'EMPTY': 'NULL', 'MESH': 'MESH',
+             'FONT': 'TEXT'}.get(obj.type, 'OBJECT')
+        add_row(scene, obj, k, managed=False, index=len(rows))
+    refresh(scene)
+
+
+def aspect(scene):
+    r = scene.render
+    return r.resolution_y * r.pixel_aspect_y / (r.resolution_x * r.pixel_aspect_x)
+
+
+def flat_mesh(name, w, h, form='RECT'):
+    mesh = bpy.data.meshes.new(name)
+    if form == 'RECT':
+        points = [(-.5,-.5),(.5,-.5),(.5,.5),(-.5,.5)]
+    else:
+        n = {'STAR': 10, 'ELLIPSE': 96, 'TRIANGLE': 3}[form]
+        points = []
+        for i in range(n):
+            r = .23 if form == 'STAR' and i%2 else .5
+            a = math.pi*.5 + i*2*math.pi/n
+            points.append((r*math.cos(a), r*math.sin(a)))
+    mesh.from_pydata([(x*w,y*h,0) for x,y in points], [], [list(range(len(points)))])
+    mesh.update()
+    uv = mesh.uv_layers.new(name='UVMap')
+    for loop in mesh.loops:
+        x,y = points[loop.vertex_index]
+        uv.uv[loop.index].vector = (x+.5,y+.5)
+    return mesh
+
+
+def solid_mesh(name, form):
+    mesh = bpy.data.meshes.new(name)
+    bm = bmesh.new()
+    if form == 'SPHERE':
+        bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=24, radius=1)
+    elif form == 'CUBE':
+        bmesh.ops.create_cube(bm, size=1.8)
+    elif form == 'TORUS':
+        n, m = 64, 20
+        verts = []
+        for i in range(n):
+            a = 2*math.pi*i/n
+            for j in range(m):
+                b = 2*math.pi*j/m
+                r = .95+.26*math.cos(b)
+                verts.append(bm.verts.new((r*math.cos(a),r*math.sin(a),.26*math.sin(b))))
+        for i in range(n):
+            for j in range(m):
+                bm.faces.new([verts[(u%n)*m+(v%m)] for u,v in
+                              ((i,j),(i+1,j),(i+1,j+1),(i,j+1))])
+    else:
+        bmesh.ops.create_cone(bm,cap_ends=True,segments=48,radius1=1,
+                              radius2=0 if form == 'CONE' else 1,depth=2)
+    bm.normal_update()
+    bm.to_mesh(mesh)
+    bm.free()
+    if form in {'SPHERE','TORUS'}:
+        for p in mesh.polygons:
+            p.use_smooth = True
+    # A stable local projection for procedural effects even on generated geometry.
+    uv = mesh.uv_layers.new(name='UVMap')
+    for l in mesh.loops:
+        v = mesh.vertices[l.vertex_index].co
+        uv.uv[l.index].vector = (v.x*.4+.5,v.y*.4+.5)
+    return mesh
+
+
+def text_data(name, text):
+    d = bpy.data.curves.new(name, 'FONT')
+    d.body = text
+    d.align_x, d.align_y = 'CENTER', 'CENTER'
+    d.size = 1.0
+    if any(ord(ch) > 255 for ch in text):
+        for path in (os.path.join(os.environ.get("WINDIR","C:/Windows"),"Fonts/msyh.ttc"),
+                     "/System/Library/Fonts/PingFang.ttc",
+                     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"):
+            if os.path.isfile(path):
+                try:
+                    d.font = bpy.data.fonts.load(path, check_existing=True)
+                    break
+                except RuntimeError:
+                    pass
+    return d
+
+
+def create(scene, form, name=None, *, color=(.28,.53,.94,1), size=None,
+           text="Blender AE", image=None, first=None, duration=None):
+    kind = form
+    name = name or SHAPES.get(form, model.LABELS.get(form, ('图层',))[0])
+    if form in {'SOLID','IMAGE','MOVIE','PSD','RECT','ELLIPSE','STAR','TRIANGLE'}:
+        if form in SHAPES:
+            kind = 'SHAPE'
+        w = scene.bae.width
+        if size is None:
+            size = (2, 2) if kind == 'SHAPE' else (w, w*aspect(scene))
+        data = flat_mesh(name, *size, form if kind == 'SHAPE' else 'RECT')
+    elif form in SHAPES or form == 'GEOMETRY':
+        kind = 'GEOMETRY' if form == 'GEOMETRY' else 'MESH'
+        data = solid_mesh(name, 'CUBE' if form == 'GEOMETRY' else form)
+    elif form == 'LIGHT':
+        data = bpy.data.lights.new(name, 'AREA')
+        data.energy, data.size = 700, 5
+    elif form == 'CAMERA':
+        data = bpy.data.cameras.new(name)
+        data.sensor_fit = 'HORIZONTAL'
+        data.sensor_width, data.lens = 36, 36
+        data.display_size = .6
+    elif form == 'TEXT':
+        data = text_data(name, text)
+    elif form in {'NULL','SOUND','COMP'}:
+        data = None
+    else:
+        raise ValueError('不支持的图层类型')
+    obj = bpy.data.objects.new(name, data)
+    container(scene).objects.link(obj)
+    obj.color = color
+    if form == 'CAMERA':
+        obj.location.z = scene.bae.width
+        scene.camera = obj
+    elif form == 'LIGHT':
+        obj.location = (-2, 3, 6)
+        obj.rotation_euler = (-obj.location).to_track_quat('-Z','Y').to_euler()
+    elif data is None:
+        obj.empty_display_type = 'PLAIN_AXES'
+        obj.empty_display_size = .5 if form != 'SOUND' else .001
+    else:
+        if data and obj.type == 'MESH':
+            materials.add_anchor(obj)
+        materials.create(obj, image=image, lit=kind in {'MESH','GEOMETRY'})
+        if kind == 'GEOMETRY':
+            materials.add(obj, 'NODES')
+    r = add_row(scene, obj, kind, first=first, duration=duration)
+    refresh(scene)
+    return r
+
+
+def sound_strip(scene, r):
+    seq = scene.sequence_editor
+    return seq.strips.get(r.sound) if r.sound and seq else None
+
+
+def attach_audio(scene, obj, filepath, first):
+    seq = scene.sequence_editor_create()
+    used = {s.channel for s in seq.strips}
+    track = next((i for i in range(1,129) if i not in used), None)
+    if not track:
+        raise ValueError('没有空闲音频通道')
+    strip = seq.strips.new_sound('BA · ' + obj.name, filepath, track, first)
+    strip.show_waveform = True
+    return strip
+
+
+def load(scene, path, first=None):
+    filepath = os.path.abspath(bpy.path.abspath(path))
+    if not os.path.isfile(filepath):
+        raise ValueError('素材不存在 ' + filepath)
+    name = os.path.basename(filepath)
+    suffix = os.path.splitext(name)[1].lower()
+    first = scene.frame_current if first is None else first
+    if suffix == '.psd':
+        from .psd import import_psd
+        return import_psd(scene, filepath, first)
+    if suffix in SOUND:
+        r = create(scene, 'SOUND', name, color=(1,1,1,1), first=first)
+        try:
+            strip = attach_audio(scene,r.obj,filepath,first)
+        except Exception:
+            delete(scene,r)
+            raise
+        r.sound = strip.name
+        r.media_length = strip.content_duration
+        r.end = first + strip.content_duration
+    elif suffix in STILLS | MOVIES:
+        img = bpy.data.images.load(filepath, check_existing=True)
+        w,h = img.size
+        if not w or not h:
+            raise ValueError("无法解码 " + name)
+        kind = 'MOVIE' if suffix in MOVIES or img.source == 'MOVIE' else 'IMAGE'
+        fps = rate(scene)
+        if kind == 'MOVIE':
+            # Blender's Image does not report the source fps. Read clip metadata once.
+            clip = bpy.data.movieclips.load(filepath, check_existing=False)
+            fps, frames = clip.fps or rate(scene), clip.frame_duration
+            bpy.data.movieclips.remove(clip)
+        scale = scene.bae.width / scene.render.resolution_x
+        r = create(scene,kind,name,size=(w*scale,h*scale),color=(1,1,1,1),image=img,first=first)
+        if kind == 'MOVIE':
+            r.media_fps = fps
+            r.media_length = frames*rate(scene)/fps
+            r.end = first + max(1,math.ceil(r.media_length-1e-5))
+            try:
+                strip = attach_audio(scene,r.obj,filepath,first)
+                r.sound = strip.name
+            except (ValueError,RuntimeError):
+                pass  # A movie without an audio stream is valid.
+    else:
+        raise ValueError('不支持该素材类型')
+    r.path = filepath
+    update_media(scene, r)
+    refresh(scene)
+    return r
+
+
+def update_media(scene, row):
+    strip = sound_strip(scene, row)
+    if strip:
+        offset = nearest(row.origin)
+        keys = strip.retiming_keys
+        keys.reset()
+        strip.content_start = offset
+        strip.left_handle = offset
+        strip.right_handle = offset + max(1,strip.content_duration)
+        if abs(row.stretch-100) > .001 and strip.content_duration > 1:
+            duration = max(1,nearest(strip.content_duration * row.stretch / 100))
+            keys.add(timeline_frame=offset)
+            if len(keys) >= 2:
+                keys[-1].timeline_frame = offset + duration
+        strip.right_handle = min(row.end, offset + strip.content_duration)
+        strip.left_handle = min(row.first,strip.right_handle-1)
+        if row.kind == "SOUND":
+            # A strip is owned by a scene. Drive volume from this layer's object.
+            fc = strip.driver_add('volume')
+            bind(fc.driver, row.obj, 'color[3]', 'gain')
+            fc.driver.expression = 'gain'
+    if row.kind != 'MOVIE' or not row.obj:
+        return
+    t = materials.tree_for(row.obj)
+    node = t.nodes.get("BA.Image") if t else None
+    if not node:
+        return
+    u = node.image_user
+    u.use_auto_refresh = True
+    u.use_cyclic = True
+    u.frame_start = 0
+    u.frame_duration = max(1, nearest(row.media_length * row.media_fps / rate(scene)))
+    fc = u.driver_add('frame_offset')
+    d = fc.driver
+    d.variables.clear() if hasattr(d.variables, "clear") else None
+    if row.remap:
+        bind(d,row.obj,'["bae_seconds"]','src')
+        value = f"src*{row.media_fps:.10g}"
+    else:
+        clear_variables(d)
+        value = f"(frame-({row.origin:.10g}))*{row.media_fps/rate(scene)*100/row.stretch:.10g}"
+    d.expression = f"max(0,min({u.frame_duration-1},floor({value}+0.00001)))-frame"
+
+
+def clear_variables(driver):
+    for v in list(driver.variables):
+        driver.variables.remove(v)
+
+
+def bind(driver, obj, path, name):
+    clear_variables(driver)
+    v = driver.variables.new()
+    v.name = name
+    v.type = 'SINGLE_PROP'
+    v.targets[0].id = obj
+    v.targets[0].data_path = path
+
+
+def driver_for(obj, attr):
+    data = obj.animation_data
+    return data.drivers.find(attr) if data else None
+
+
+def set_range(row, enabled):
+    obj = row.obj
+    if not obj:
+        return
+    span = Span.read(row)
+    expr = f"frame < {span.first} or frame >= {span.end}" if enabled else "True"
+    for key,code in (('hide_render','R'),('hide_viewport','V')):
+        d = driver_for(obj, key)
+        if code not in row.vis_channels:
+            b = animation.bag(obj)
+            if d or (b and b.fcurves.find(key)):
+                continue
+            row.vis_channels += code
+        if not d:
+            d = obj.driver_add(key)
+        if d.driver.expression != expr:
+            d.driver.expression = expr
+            obj.update_tag()
+    if obj.hide_select != row.locked:
+        obj.hide_select = row.locked
+
+
+def refresh(scene):
+    rows = scene.bae.layers
+    solo = any(r.solo for r in rows if r.kind != 'CAMERA')
+    for i,r in enumerate(rows):
+        if not r.obj:
+            continue
+        enabled = r.enabled and (not solo or r.solo or r.kind == 'CAMERA')
+        set_range(r, enabled)
+        # Generated coplanar cards get a sub-millimetre tie-breaker outside user position.
+        if r.managed and r.kind in model.CARDS:
+            z = 0.000025 * (len(rows)-1-i)
+            if abs(r.obj.delta_location.z - z) > 1e-8:
+                r.obj.delta_location.z = z
+        strip = sound_strip(scene,r)
+        if strip:
+            strip.mute = not enabled or r.remap
+    switch_camera(scene)
+
+
+def switch_camera(scene):
+    if not scene.bae.auto_camera:
+        return
+    for r in scene.bae.layers:
+        if (r.kind == 'CAMERA' and r.obj and r.enabled and
+                r.first <= scene.frame_current < r.end):
+            if scene.camera != r.obj:
+                scene.camera = r.obj
+            return
+
+
+def change_span(scene, row, new):
+    old = Span.read(row)
+    if new == old:
+        return
+    scale = new.stretch / old.stretch
+    delta = new.origin - old.origin
+    if scale != 1:
+        animation.transform_keys(row.obj, old.first, scale)
+    elif abs(delta) > 1e-6:
+        animation.transform_keys(row.obj, 0, delta=delta)
+    new.store(row)
+    if row.sound or row.kind == 'MOVIE':
+        update_media(scene, row)
+    set_range(row, row.enabled and (row.solo or row.kind == 'CAMERA' or not any(r.solo for r in scene.bae.layers)))
+
+
+def copy_object(src):
+    clone = src.copy()
+    animation.isolate(clone)
+    if src.data:
+        clone.data = src.data.copy()
+        animation.isolate(clone.data)
+        if getattr(clone.data,'shape_keys',None):
+            animation.isolate(clone.data.shape_keys)
+    for slot in clone.material_slots:
+        mat = slot.material
+        if mat:
+            m = mat.copy()
+            slot.material = m
+            animation.isolate(m)
+            t = m.node_tree
+            if t:
+                animation.isolate(t)
+                for n in t.nodes:
+                    if n.get('bae_fx') and n.node_tree:
+                        n.node_tree = n.node_tree.copy()
+                        animation.isolate(n.node_tree)
+    for m in clone.modifiers:
+        if m.type == 'NODES' and m.node_group and not m.node_group.get("bae_anchor"):
+            m.node_group = m.node_group.copy()
+            animation.isolate(m.node_group)
+    return clone
+
+
+def duplicate(scene, row, cut=None):
+    if row.locked or not row.obj:
+        raise ValueError('图层已锁定或源物体已移除')
+    if cut is not None and not row.first < cut < row.end:
+        raise ValueError('请将播放头放在图层内部')
+    rows = scene.bae.layers
+    uid, index = row.name, rows.find(row.name)
+    fields = ('kind','source','path','media_length','media_fps','first','end','origin','stretch',
+              'enabled','solo','expanded','vis_channels','remap','original_layer_id')
+    record = {k:getattr(row,k) for k in fields}
+    with_sound = bool(row.sound)
+    clone = copy_object(row.obj)
+    container(scene).objects.link(clone)
+    copy = add_row(scene,clone,record['kind'],index=index)
+    for name,value in record.items():
+        setattr(copy,name,value)
+    if with_sound:
+        try:
+            copy.sound = attach_audio(scene,clone,bpy.path.abspath(copy.path), nearest(copy.origin)).name
+        except Exception:
+            delete(scene,copy)
+            raise
+    if cut is not None:
+        rows[uid].end, copy.first = cut,cut
+        update_media(scene,rows[uid])
+    update_media(scene, copy)
+    refresh(scene)
+    return copy
+
+
+def detach(row):
+    obj = row.obj
+    if obj:
+        for attr, code, value in [('hide_viewport','V',row.initial_hide),('hide_render','R',row.initial_render_hide)]:
+            if code in row.vis_channels:
+                obj.driver_remove(attr)
+                setattr(obj,attr,value)
+        obj.hide_select = row.initial_lock
+
+
+def delete(scene, row):
+    if row.locked:
+        raise ValueError('请先解锁图层')
+    p = scene.bae
+    i = p.layers.find(row.name)
+    strip = sound_strip(scene, row)
+    if strip:
+        strip.driver_remove('volume')
+        scene.sequence_editor.strips.remove(strip)
+    obj, owned = row.obj, row.managed
+    if row.kind == 'COMP':
+        from . import compositions
+        compositions.remove_proxies(scene,row.name)
+    detach(row)
+    p.layers.remove(i)
+    if owned and obj:
+        collections = list(obj.users_collection)
+        if len(collections) == 1 and collections[0].get("bae_objects") and len(obj.users_scene) == 1:
+            bpy.data.objects.remove(obj,do_unlink=True)
+        else:
+            for c in collections:
+                if c in list(scene.collection.children) and c.get('bae_objects') and c.users == 1:
+                    c.objects.unlink(obj)
+    model.select(scene,None,sync=False)
+    refresh(scene)
+
+
+def set_parent(row, parent):
+    if not row.obj or row.locked:
+        raise ValueError("目标图层不可用")
+    obj = row.obj
+    target = parent.obj if parent else None
+    t = target
+    while t:
+        if t == obj:
+            raise ValueError("父级关系不能形成循环")
+        t = t.parent
+    world = obj.matrix_world.copy()
+    obj.parent = target
+    obj.matrix_parent_inverse = target.matrix_world.inverted_safe() if target else obj.matrix_parent_inverse.Identity(4)
+    obj.matrix_world = world
+
+
+def remap(scene, row):
+    if row.kind not in {'COMP','MOVIE'}:
+        raise ValueError('普通物体请先预合成')
+    o = row.obj
+    if row.remap:
+        animation.channels(row)['M'].disable()
+        row.remap = False
+        row.expanded = row.expanded.replace("M","")
+    else:
+        row.remap = True
+        o['bae_seconds'] = 0.0
+        ch = animation.channels(row)['M']
+        span = Span.read(row)
+        for f in (row.first,row.end):
+            ch.set(0,span.source(f)/rate(scene))
+            ch.insert(f)
+        row.expanded = "M"
+    update_media(scene,row)
+    refresh(scene)

@@ -230,7 +230,8 @@ def rewire(obj, stack):
     if t.nodes.get("BA.ArtSource"):
         color = t.nodes["BA.ArtSource"].outputs[0]
     alpha = None
-    if t.get("bae_alpha_chain") or any(n.node_tree.get("bae_alpha") for n in stack):
+    simulation = bool(obj.get("bae_sim"))
+    if t.get("bae_alpha_chain") or simulation or any(n.node_tree.get("bae_alpha") for n in stack):
         # Use the mask as a source for neighbourhood samples. Matte and
         # transform opacity belong after the whole layer, including its shadow.
         alpha_dest = t.nodes["BA.Opacity"].inputs[0]
@@ -248,7 +249,7 @@ def rewire(obj, stack):
         alpha = mult.outputs[0] if mult else t.nodes["BA.Info"].outputs["Alpha"]
         post = t.nodes.get("BA.LayerOpacity")
         neutral = t.nodes.get("BA.SourceAlpha")
-        if any(n.node_tree.get("bae_filter") for n in stack):
+        if simulation or any(n.node_tree.get("bae_filter") for n in stack):
             if not post:
                 post = node(t, "ShaderNodeMath", 32, -270, "LayerOpacity")
                 post.operation = "MULTIPLY"
@@ -275,7 +276,11 @@ def rewire(obj, stack):
         if mask:
             t.links.new(alpha, mask.inputs[0])
             alpha = mask.outputs[0]
-        t["bae_alpha_chain"] = any(n.node_tree.get("bae_alpha") for n in stack)
+        if simulation or t.nodes.get("BA.Simulation"):
+            from . import simgeo
+
+            color, alpha = simgeo.surface(t, color, alpha, simulation)
+        t["bae_alpha_chain"] = simulation or any(n.node_tree.get("bae_alpha") for n in stack)
     src.location.x = -920 - len(stack) * 230
     from . import distortions
 
@@ -329,8 +334,12 @@ def add(obj, kind):
         return adjustment.add(obj, kind)
     if not obj or obj.type not in {"MESH", "CURVE", "FONT"}:
         raise ValueError("请先选择画面图层")
-    from . import layerfx
+    from . import catalog, layerfx
 
+    if kind in catalog.SIMULATION.values():
+        from . import simgeo
+
+        return simgeo.add(obj, kind)
     if kind in layerfx.CORNERS:
         return layerfx.add_corner(obj, kind)
     if kind in layerfx.SHADOWS:
@@ -579,6 +588,10 @@ def modifiers(obj):
 
 def mod_controls(m):
     if m.type == "NODES" and m.node_group:
+        if m.node_group.get("bae_geometry_simulation"):
+            from . import simgeo
+
+            yield from simgeo.sources(m)
         kinds = {
             "NodeSocketFloat": "VALUE",
             "NodeSocketInt": "INT",
@@ -688,6 +701,8 @@ def mod_controls(m):
                         }.get(s.name, ch.unit)
                         if kind == "VALUE":
                             ch.step = 0.5
+                    if m.node_group.get("bae_geometry_simulation"):
+                        simgeo.decorate(m.node_group, s, ch)
                     yield f"mod:{m.name}:{s.identifier}", ch
         if m.node_group.get("bae_grid"):
             from . import warp
@@ -795,6 +810,13 @@ def change(obj, uid, action):
             text = layerfx.kind_of(n) == "TEXT_MOTION"
             art = layerfx.kind_of(n) == "VECTOR_ART"
             obj.modifiers.remove(n)
+            if group and group.get("bae_geometry_simulation"):
+                from . import references, simgeo
+
+                scene = references.scene_of(obj)
+                if scene:
+                    simgeo.refresh(scene, scene.bae.layers.get(obj.get("bae_id", "")))
+                simgeo.sync_material(obj)
             if shadow:
                 layerfx.shadow_material(obj)
             elif art:

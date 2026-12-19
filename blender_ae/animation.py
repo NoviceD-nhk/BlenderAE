@@ -54,7 +54,26 @@ def owners(obj):
     seen = set()
     for slot in obj.material_slots:
         m = slot.material
-        if m and m.users == 1 and m not in seen:
+        # The object's own Set Material nodes count as users, yet do not
+        # make this material shared with another layer.
+        own = 0
+        if m and m.users > 1:
+            for mod in obj.modifiers:
+                if mod.type != "NODES" or not mod.node_group or mod.node_group.users != 1:
+                    continue
+                candidates = (
+                    (mod.node_group.nodes.get("BA.SimMaterial"),)
+                    if mod.node_group.get("bae_geometry_simulation")
+                    else mod.node_group.nodes
+                )
+                own += sum(
+                    1
+                    for n in candidates
+                    if n
+                    and n.bl_idname == "GeometryNodeSetMaterial"
+                    and n.inputs["Material"].default_value == m
+                )
+        if m and m.users == 1 + own and m not in seen:
             seen.add(m)
             yield m
             if m.node_tree:

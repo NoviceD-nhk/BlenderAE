@@ -204,9 +204,15 @@
 2. 给池底图片加「焦散」。将「水面」指定为波形环境所在层，把「水面 · 输入」切到「效果和蒙版」。可以关掉波形层的眼睛。「底部」默认取当前层的源图。「天空」可另选图层。折射率为 1 时池底没有折射变形。
 3. 按 [Adobe 模拟效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/simulation-effects.html)处理取样范围。焦散忽略作用层自身的蒙版及源 Alpha。波形环境采用有限差分计算传播和反射，长边最多 384 个采样点。缓存仅在内存中，回拖或修改较早的关键帧可能触发重算。焦散通过波高的一阶和二阶变化估算折射和聚光。
 
+## 卡片、滚珠和像素碎片
+
+- 给图片、视频或纯色层加「卡片动画」，选择背面图层。可把一张灰度图设为「渐变图层 1」，将 X 旋转来源设为「强度 1」，给旋转倍增打帧。每张卡按中心像素取值，白色正转、灰色不转、黑色反转。可选两张控制图、各轴来源、倍增、偏移和变换顺序。
+- 「CC 滚珠操作」只从完全不透明的区域取色生成球体。支持散射运动、扭曲、按颜色置换和球面化。球面化时置换值 100 表示完全包成球面。为控制几何开销，网格约有 2.4 万个球的上限。「CC 像素多边形」可在方块、三角碎片以及纹理和单色间切换，网格间距是初始参数。
+- 三项均用几何节点，在合成相机下旋转和投影。使用原始图层颜色或图像像素，暂未纳入取色源的效果和蒙版。参考 [Adobe 卡片动画](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/simulation-effects.html)和 [Cycore FX HD 手册](https://www.cycorefx.com/downloads/cfx_hd_std/CycoreFX%20HD%201.8.9%20Manual.pdf)。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 275 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 278 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

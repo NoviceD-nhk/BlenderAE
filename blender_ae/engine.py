@@ -582,6 +582,10 @@ def copy_object(src):
 
                 warp.copy_points(m.node_group)
     if clone.active_material and clone.active_material.get("bae"):
+        if clone.get("bae_sim"):
+            from . import simgeo
+
+            simgeo.sync_material(clone)
         if clone.active_material.node_tree.nodes.get("BA.ArtSource"):
             from . import vector_art
 

@@ -93,6 +93,8 @@ class Selection(animation.Channel):
 def controls(obj, fx):
     scene = scene_of(obj)
     rows = candidates(scene, obj)
+    if fx.get("kind") == "MATCH_GRAIN":
+        rows = [r for r in rows if materials.tree_for(r.obj).nodes.get("BA.Image")]
     base = ("本图层", *(r.title for r in rows))
     targets = (LOCAL, *(r.name for r in rows))
     for slot, label in enumerate(slots(fx)):
@@ -101,7 +103,7 @@ def controls(obj, fx):
         optional = fallback(fx, slot) == NONE
         names = ("无", *base) if optional else base
         for switch in (False, True):
-            if switch and uid(fx, slot) in {LOCAL, NONE}:
+            if switch and (uid(fx, slot) in {LOCAL, NONE} or fx.get("kind") == "MATCH_GRAIN"):
                 continue
             prop = "bae_mode_" if switch else "bae_source_"
             key = prop + str(slot)

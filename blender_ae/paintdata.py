@@ -94,7 +94,11 @@ def refresh(scene, row):
         kind = fx.node_tree.get("bae_local_data")
         if not kind:
             continue
-        if kind == "INK":
+        if kind == "GRAIN":
+            from . import grain
+
+            grain.update(scene, row, fx)
+        elif kind == "INK":
             from . import ink
 
             ink.update(scene, row, fx)

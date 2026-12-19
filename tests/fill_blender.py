@@ -60,4 +60,51 @@ p.add("E09.20", 填充选择器=3)
 assert p.render()[48, 72, 0] > 0.99
 assert p.render(填充选择器=2)[48, 72, 3] < 0.01
 p.clear()
+from blender_ae import engine, film
+from blender_ae.timing import Span
+
+engine.delete(p.scene, p.row)
+p.scene.render.fps = 12
+path = next(WORK.glob("testmovie*.mp4"))
+p.row = engine.load(p.scene, str(path), 0)
+with film.Decoder(path) as decoder:
+    first = decoder.read(0)
+    assert first[17, 28, 0] > 225 and first[17, 28, 2] < 30
+    assert decoder.read(5)[17, 28, 2] > 225
+    assert np.array_equal(first, decoder.read(0))
+with film.Decoder(path, gray=True, size=(48, 32)) as decoder:
+    assert decoder.read(3).shape == (32, 48)
+engine.change_span(p.scene, p.row, Span.read(p.row).retime(200))
+assert [film.frame_at(p.scene, p.row, i) for i in range(12)] == [i // 2 for i in range(12)]
+n = p.add("E09.20", 填充颜色=(0, 1, 0, 1))
+assert p.render(7)[48, 72, 1] > 0.9
+k = n.node_tree["bae_data_key"]
+assert p.render(0)[48, 72, 1] > 0.9 and n.node_tree["bae_data_key"] != k
+p.clear()
+from film_fixture import write_video
+
+from blender_ae import animation
+
+engine.delete(p.scene, p.row)
+frames = np.zeros((4, 96, 144, 3), np.uint8)
+frames[:, :, :] = 200
+for i, cut in enumerate([46, 62, 85, 101]):
+    frames[i, :, cut : cut + 6] = 20
+    frames[i, 2:8, 4:12] = [200, 5, 0]
+path = write_video(WORK / "移动边界.avi", frames, 12)
+with film.Decoder(path) as decoder:
+    assert np.array_equal(decoder.read(1)[..., :3], frames[1])
+p.row = engine.load(p.scene, str(path), 0)
+engine.change_span(p.scene, p.row, Span.read(p.row).retime(200))
+n = p.add("E09.20", 填充颜色=(0, 1, 0, 1), 填充点=(-0.3 * p.scene.bae.width, 0, 0), 描边=1)
+for t in (0, 1, 2, 5, 7, 2):
+    out = p.render(t)
+    boundary = (out[45, :, 0] < 0.01) & (out[45, :, 1] > 0.95)
+    assert abs(boundary.sum() - [46, 62, 85, 101][t // 2]) < 2, (t, boundary.sum())
+engine.remap(p.scene, p.row)
+ch = animation.channels(p.row)["M"]
+ch.set(0, 3 / 12)
+ch.insert(1)
+assert p.render(1)[45, 90, 1] > 0.95
 p.finish("fill")
+assert not film.STREAMS

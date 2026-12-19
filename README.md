@@ -154,11 +154,19 @@
 
 在图层的效果控件里给“画笔位置”打关键帧，写入和 CC 喷胶枪会按图层时间留下笔迹。可以倒放、跳帧或只保留最近几秒，复制后单独修改。写入可选择保留落笔时的颜色和大小。笔迹采用最多 28 段的曲线采样，转折特别密集时会简化。
 
-油漆桶在图片、PSD 分层或纯色层的原始像素上，以填充点为起点按上下左右查找相连区域。可以用“查看阈值”检查匹配范围，再调整描边、扩展或羽化。它目前不会重新读取上游特效或视频每帧的像素。参数对照 [Adobe 生成效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/generate-effects.html)。
+油漆桶在图片、PSD 分层、视频或纯色层的原始像素上，以填充点为起点按上下左右查找相连区域。可以用“查看阈值”检查匹配范围，再调整描边、扩展或羽化。视频取样遵循图层伸缩和时间重映射，不包含上游特效。参数对照 [Adobe 生成效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/generate-effects.html)。
+
+## 放大与颗粒匹配
+
+“保留细节放大”在当前图层的像素网格上重建细节，可用“适合宽度”“适合高度”设置缩放并保留对象的三维变换。放大时可以减噪，选择双线性或双三次 Alpha 插值。重建方式为预乘颜色的双三次插值和高频增强。
+
+“匹配颗粒”选择时间轴中的杂色源图层，在目标入点读取双方原始图片或视频帧，估计 36 个区域的噪声强度和通道相关性。补偿已有颗粒后只增加缺少的部分，不做降噪。样本采用固定网格，源图层在目标入点尚未开始、已经结束或采样区域透明时跳过采样。可查看杂色样本、补偿样本和局部预览。算法为独立实现，参数对照 [Adobe 扭曲效果](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)和[杂色与颗粒](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/noise-grain-effects.html)。
+
+视频像素分析通过 [FFmpeg libavfilter](https://ffmpeg.org/doxygen/8.0/group__lavfi.html) 读取 Blender 5.3 安装目录自带的动态库，使用本地文件解码，保留两个解码器，回拖时从片头重新定位。实测平台为 Windows 上的 Blender 5.3.1。没有单独提供这些动态库的发行版无法使用视频像素分析，图片处理不依赖它。
 
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 258 个效果、577 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 260 个效果、577 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

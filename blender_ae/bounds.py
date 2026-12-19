@@ -82,7 +82,15 @@ def install(obj, parts):
         return v.name
 
     for socket, factor, *switch in parts:
-        term = f"abs({variable(socket)})*{factor:.10g}"
+        var = variable(socket)
+        if socket.node.get("kind") == "UPSCALE":
+            # Also scale existing padding (for instance a shadow under the cut-out).
+            scale = f"max(1,{var}*.01)"
+            base = f"{factor:.10g}"
+            term = f"({'+'.join(values) or '0'}+{base})*{scale}-{base}"
+            values = [term]
+            continue
+        term = f"abs({var})*{factor:.10g}"
         if switch:
             term += "*" + variable(switch[0])
         values.append(term)
@@ -130,6 +138,8 @@ def requirements(obj, stack):
                 padding.extend(
                     [(n.inputs["最大水平置换"], pixel, toggle), (n.inputs["最大垂直置换"], pixel, toggle)]
                 )
+            elif kind == "UPSCALE":
+                padding.append((n.inputs["缩放"], max(obj["bae_size"]) * 0.5))
             elif kind == "SHADOW":
                 padding.extend([(n.inputs["距离"], pixel), (n.inputs["柔和度"], pixel * 0.7)])
             elif kind == "RADIAL_SHADOW":

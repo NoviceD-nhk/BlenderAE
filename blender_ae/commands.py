@@ -87,6 +87,14 @@ def _run(ctx, cmd):
         expressions.bind(s, row, args[1])
         finish(ctx, sync=False)
         return OK
+    if op == "fit_fx":
+        if not r or not r.obj or r.locked:
+            return UI
+        from . import enhance
+
+        enhance.fit(s, r, args[0], int(args[1]))
+        finish(ctx, sync=False)
+        return OK
     if op == "lettering":
         bpy.ops.bae.lettering("INVOKE_DEFAULT", uid=args[0], modifier=args[1])
         return UI

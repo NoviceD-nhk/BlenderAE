@@ -34,7 +34,17 @@ def frame_start(scene, *args):
             if row.obj and row.obj.get("bae_local_data"):
                 from . import paintdata
 
-                paintdata.refresh(scene, row)
+                try:
+                    paintdata.refresh(scene, row)
+                except (OSError, ValueError, RuntimeError) as exc:
+                    # An offline source must not interrupt other layers' clocks.
+                    detail = str(exc)
+                    if row.obj.get("bae_media_error") != detail:
+                        print(f"Blender AE · {row.title} · {detail}")
+                        row.obj["bae_media_error"] = detail
+                else:
+                    if "bae_media_error" in row.obj:
+                        del row.obj["bae_media_error"]
             if row.obj and row.obj.get("bae_has_sampling"):
                 from . import point_sample
 
@@ -43,8 +53,9 @@ def frame_start(scene, *args):
 
 @persistent
 def invalidate(*_):
-    from . import preview
+    from . import film, preview
 
+    film.clear()
     preview.reset()
     global _previous
     _previous = None
@@ -108,6 +119,9 @@ def register():
 
 
 def unregister():
+    from . import film
+
+    film.clear()
     if bpy.app.timers.is_registered(follow_selection):
         bpy.app.timers.unregister(follow_selection)
     workspace.stop()

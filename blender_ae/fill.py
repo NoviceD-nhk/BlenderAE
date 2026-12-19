@@ -133,14 +133,39 @@ def update(scene, row, fx):
         return
     rect = row.obj["bae_size"]
     x, y = [math.floor(size * (0.5 + v / length)) for v, length, size in zip(xy, rect, (w, h))]
+    video = image and image.source == "MOVIE"
+    if video:
+        from . import film
+
+        index = film.frame_at(scene, row, frame)
+    else:
+        index = -1
     key = repr(
-        (image.as_pointer() if image else 0, w, h, x, y, mode, tolerance, stroke, soft, radius, width)
+        (
+            index,
+            image.as_pointer() if image else 0,
+            w,
+            h,
+            x,
+            y,
+            mode,
+            tolerance,
+            stroke,
+            soft,
+            radius,
+            width,
+        )
     )
     if t.get("bae_data_key") == key and dataset.has_data:
         return
     out = np.zeros((h, w, 4), np.float32)
     if 0 <= x < w and 0 <= y < h:
-        buffer = source_data(image) if image else np.ones((1, 1, 4), np.float32)
+        if video:
+            buffer = film.pixels(image, index).astype(np.float32) / 255.0
+            if buffer.shape[:2] != (h, w):
+                raise ValueError("视频尺寸和图层不符")
+        else:
+            buffer = source_data(image) if image else np.ones((1, 1, 4), np.float32)
         if image and image.is_float and image.alpha_mode == "PREMUL":
             buffer[..., :3] /= np.maximum(0.000001, buffer[..., 3:4])
         match = matching(buffer, x, y, mode, tolerance / 255)
@@ -149,18 +174,14 @@ def update(scene, row, fx):
         out[..., 0] = edges(data, stroke, soft, radius, width)
         out[..., 1] = match
     out[..., 3] = 1
-    paintdata.store(dataset, out)
+    paintdata.store(dataset, out, pack=not video)
     t["bae_data_key"] = key
 
 
 def build(g):
     src = materials.tree_for(g.obj).nodes.get("BA.Image")
-    if (
-        not g.obj.get("bae_size")
-        or (src and (not src.image or src.image.source in {"MOVIE", "SEQUENCE"}))
-        or g.flat
-    ):
-        raise ValueError("油漆桶读取图片、分层 PSD 或纯色的原始像素")
+    if not g.obj.get("bae_size") or (src and (not src.image or src.image.source == "SEQUENCE")) or g.flat:
+        raise ValueError("油漆桶读取图片、分层 PSD、视频或纯色的原始像素")
     g.t["bae_local_data"] = "FILL"
     coord = point(g, SEED)
     mode = g.option("填充选择器", 1, ("颜色和 Alpha", "直接颜色", "透明", "不透明", "Alpha 通道"))

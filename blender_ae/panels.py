@@ -651,7 +651,7 @@ def inspector(c, ctx, r):
                         y + 1,
                         18,
                         18,
-                        "TIME",
+                        "UI_STOPWATCH_ON" if ch.fcurves() else "UI_STOPWATCH",
                         "clock",
                         r.name,
                         tag,

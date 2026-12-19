@@ -3,7 +3,7 @@ import traceback
 
 import bpy
 
-from . import canvas, motion, panels, preview, timeline, workspace
+from . import canvas, motion, panels, preview, timeline, toolbar, workspace
 
 handlers = []
 errors = set()
@@ -13,6 +13,7 @@ drawers = {
     "RIGHT": panels.draw_right,
     "PREVIEW": preview.draw,
     "MOTION": motion.draw,
+    "TOOLS": toolbar.draw,
 }
 
 

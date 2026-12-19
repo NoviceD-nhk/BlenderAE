@@ -13,8 +13,10 @@ from . import (
     markers,
     model,
     paint,
+    picking,
     point_tools,
     tracking,
+    viewer,
     workspace,
 )
 
@@ -29,7 +31,8 @@ _previous = None
 
 
 def menu(self, ctx):
-    self.layout.operator("bae.start", text="Blender AE")
+    if not workspace.here(ctx):
+        self.layout.operator("bae.start", text="Blender AE")
 
 
 @persistent
@@ -77,6 +80,9 @@ def invalidate(*_):
     from . import dynamics, film, preview, waveworld
 
     tracking.cancel_all()
+    viewer.state.clear()
+    picking.pixels.clear()
+    point_tools.state.clear()
     dynamics.clear()
     waveworld.clear()
     film.clear()
@@ -87,6 +93,7 @@ def invalidate(*_):
     canvas.typing.clear()
     canvas.drag.clear()
     canvas.views.clear()
+    canvas.active_panel = None
     workspace.redraw()
 
 
@@ -146,6 +153,9 @@ def unregister():
     from . import dynamics, film, waveworld
 
     tracking.cancel_all()
+    viewer.state.clear()
+    picking.pixels.clear()
+    point_tools.state.clear()
     dynamics.clear()
     waveworld.clear()
     film.clear()

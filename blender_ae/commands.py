@@ -110,6 +110,11 @@ def _run(ctx, cmd):
         cineware.action(s, r, *args)
         finish(ctx)
         return OK
+    if op == "viewer":
+        from . import toolbar
+
+        toolbar.choose(ctx, *args)
+        return UI
     if op == "track":
         from . import tracking
 

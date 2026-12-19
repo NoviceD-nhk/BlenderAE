@@ -34,6 +34,7 @@ DATA = "aca38d"
 MODIFIER = "b2b2b2"
 SHADING = "adaaa7"
 hover = {}
+active_panel = None
 FONT = 0
 FONT_PATH = ""
 SHADER = None
@@ -61,7 +62,8 @@ def init_font():
 
 
 def shutdown():
-    global SHADER, FONT, FONT_PATH
+    global SHADER, FONT, FONT_PATH, active_panel
+    active_panel = None
     if FONT_PATH:
         blf.unload(FONT_PATH)
         FONT, FONT_PATH = 0, ""
@@ -163,10 +165,30 @@ class Canvas:
 
     def line(self, x, y, r, b, color, weight=1):
         length = hypot(r - x, b - y)
-        if length:
-            dy = (r - x) * weight / (2 * length)
-            dx = (y - b) * weight / (2 * length)
-            self.polygon(((x + dx, y + dy), (x - dx, y - dy), (r - dx, b - dy), (r + dx, b + dy)), color)
+        if not length or weight <= 0:
+            return
+        # One physical pixel of coverage at either edge, independent of UI zoom.
+        dx, dy = (y - b) / length, (r - x) / length
+        inner = max(0.0, (weight * self.scale - 1.0) * 0.5)
+        outer = inner + 1.0
+        red, green, blue, alpha = rgba(color)
+        edge = (red, green, blue, 0.0)
+        fill = (red, green, blue, alpha * min(1.0, weight * self.scale))
+
+        def side(d):
+            return (
+                (x * self.scale + dx * d, self.px_height - y * self.scale - dy * d),
+                (r * self.scale + dx * d, self.px_height - b * self.scale - dy * d),
+            )
+
+        a, u = side(-outer)
+        ca = edge
+        for width, cb in ((-inner, fill), (inner, fill), (outer, edge)):
+            d, v = side(width)
+            if d != a:
+                self.vertices.extend((a, d, v, a, v, u))
+                self.colors.extend((ca, cb, cb, ca, cb, ca))
+            a, u, ca = d, v, cb
 
     def stroke(self, x, y, w, h, color, thick=1):
         self.rect(x, y, w, thick, color)
@@ -244,10 +266,10 @@ class Canvas:
         self.hit(x - 3, y, w + 6, 24, *cmd)
 
     def eye(self, x, y, shown, bg):
-        self.icon(x, y, "HIDE_OFF" if shown else "HIDE_ON", TEXT if shown else QUIET, 14)
+        self.icon(x, y, "UI_VISIBILITY" if shown else "HIDE_ON", TEXT if shown else QUIET, 13.5)
 
     def stopwatch(self, x, y, on, bg):
-        self.icon(x, y, "TIME", BLUE if on else DIM, 14)
+        self.icon(x, y, "UI_STOPWATCH_ON" if on else "UI_STOPWATCH", BLUE if on else DIM, 13.3)
 
     def lock(self, x, y, enabled, bg):
         self.icon(x, y, "LOCKED" if enabled else "UNLOCKED", GOLD if enabled else DIM, 14)
@@ -300,6 +322,8 @@ class Canvas:
 
     def finish(self):
         global SHADER
+        if self.role not in {"POINTS", "TOOLS"} and self.id == active_panel:
+            self.stroke(0, 0, self.width, self.height, BLUE, 1 / self.scale)
         if SHADER is None:
             SHADER = gpu.shader.from_builtin("SMOOTH_COLOR")
         old = gpu.state.blend_get()

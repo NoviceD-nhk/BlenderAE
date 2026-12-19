@@ -133,6 +133,9 @@ def draw(c, ctx):
         elif not editing and not empty:
             sample(ctx, c, box)
             capture(ctx, c, box)
+    from . import viewer
+
+    viewer.draw(c, ctx)
     c.rect(0, 0, w, header, ui.PANEL)
     c.rect(0, header - 0.65, w, 0.65, ui.BORDER)
     c.rect(12, 8, 9, 9, "ac9b7d")
@@ -142,12 +145,16 @@ def draw(c, ctx):
     c.rect(9, 22.5, n + 22, 1.55, ui.TEXT)
     c.hit(7, 0, n + 8, 24, "settings")
     c.menu(n + 23, 12, "settings")
+    tools = any(workspace.role(a) == "TOOLS" for a in ctx.screen.areas)
     if w > 380:
         obj = model.active(s)
         c.label(n + 65, 12, "图层" + ("    " + obj.title if obj else "（无）"), ui.QUIET, 11.3, w - n - 152)
         if obj:
             c.hit(n + 61, 0, w - n - 145, 24, "layer_settings", obj.name)
-        c.btn(w - 76, 1, 71, 22, "编辑材质", "material", col=ui.DIM, bg=None, size=10.7, icon="MATERIAL")
+        if editing or not tools:
+            c.btn(
+                w - 76, 1, 71, 22, "编辑材质", "material", col=ui.DIM, bg=None, size=10.7, icon="MATERIAL"
+            )
     if header > 26:
         tx = 12
         if p.nav_parent:
@@ -158,7 +165,9 @@ def draw(c, ctx):
         c.label(tx + 8, 36, s.name, ui.BLUE, 10.8, cw - 16)
         c.hit(tx, 27, cw, 18, "settings")
         for k, (glyph, cmd) in enumerate(
-            (
+            ()
+            if tools
+            else (
                 ("ADD", ("create_menu",)),
                 ("GREASEPENCIL", ("tool", "PEN")),
                 ("PINNED", ("tool", "PIN")),

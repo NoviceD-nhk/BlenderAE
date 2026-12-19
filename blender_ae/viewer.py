@@ -1,0 +1,719 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Direct manipulation in the native rendered region. All screen coordinates
+are region pixels, with the origin at bottom left until the final draw call.
+"""
+
+import math
+
+import bpy
+from bpy_extras.view3d_utils import (
+    location_3d_to_region_2d,
+    region_2d_to_location_3d,
+    region_2d_to_origin_3d,
+    region_2d_to_vector_3d,
+)
+from mathutils import Quaternion, Vector
+
+from . import (
+    animation,
+    canvas,
+    compositions,
+    engine,
+    model,
+    picking,
+    point_tools,
+    toolbar,
+    workspace,
+)
+from .dialogs import finish
+
+state = {}
+PASS = {"PASS_THROUGH"}
+CANCEL = {"CANCELLED"}
+DONE = {"FINISHED"}
+MODAL = {"RUNNING_MODAL"}
+EXCLUDED = {"SOUND", "CAMERA"}
+COLOR = "83bcff"
+EDGE = "101519"
+SIDE = ((0, 0), (0.5, 0), (1, 0), (1, 0.5), (1, 1), (0.5, 1), (0, 1), (0, 0.5))
+
+
+def screen(ctx, world):
+    return location_3d_to_region_2d(ctx.region, ctx.region_data, world)
+
+
+def at(ctx, xy, origin):
+    return region_2d_to_location_3d(ctx.region, ctx.region_data, xy, origin)
+
+
+def under(ctx, xy, matrix):
+    base = region_2d_to_origin_3d(ctx.region, ctx.region_data, xy)
+    ray = region_2d_to_vector_3d(ctx.region, ctx.region_data, xy)
+    o = matrix @ base
+    d = matrix.to_3x3() @ ray
+    if abs(d.z) < 1.0e-7:
+        return None
+    return o - (o.z / d.z) * d
+
+
+def pixels(event):
+    return Vector((event.mouse_region_x, event.mouse_region_y))
+
+
+def bounds(ctx, row):
+    obj = row.obj
+    ev = obj.evaluated_get(ctx.evaluated_depsgraph_get())
+    world = ev.matrix_world
+    if row.kind == "COMP":
+        inverse = world.inverted_safe()
+        corners = []
+        for src in compositions.proxy_objects(ctx.scene, row.name):
+            if src.type not in {"MESH", "FONT", "CURVE"} or src.hide_viewport:
+                continue
+            child = src.evaluated_get(ctx.evaluated_depsgraph_get())
+            m = inverse @ child.matrix_world
+            corners.extend(m @ Vector(v) for v in child.bound_box)
+        if not corners:
+            return []
+    elif row.kind == "ADJUST":
+        w = ctx.scene.bae.width * 0.5
+        h = w * engine.aspect(ctx.scene)
+        corners = [(-w, -h, 0.0), (w, h, 0.0)]
+    elif obj.type in {"MESH", "FONT", "CURVE", "SURFACE"}:
+        corners = ev.bound_box
+    else:
+        return []
+    x, y, z = zip(*corners)
+    x0, x1 = min(x), max(x)
+    y0, y1 = min(y), max(y)
+    if x1 - x0 < 1.0e-6 or y1 - y0 < 1.0e-6:
+        return []
+    mid = (min(z) + max(z)) * 0.5
+    points = [
+        screen(ctx, world @ Vector((x0 + dx * (x1 - x0), y0 + dy * (y1 - y0), mid))) for dx, dy in SIDE
+    ]
+    return points if all(p is not None for p in points) else []
+
+
+def visible(ctx, r):
+    f = ctx.scene.frame_current
+    return (
+        r.obj
+        and r.kind not in EXCLUDED
+        and r.enabled
+        and r.first <= f < r.end
+        and (not r.obj.hide_viewport or r.kind == "COMP" and compositions.permitted(ctx.scene, r))
+    )
+
+
+def collapsed(extent):
+    return bool(
+        extent
+        and (
+            max(p.x for p in extent) - min(p.x for p in extent) < 16
+            or max(p.y for p in extent) - min(p.y for p in extent) < 16
+        )
+    )
+
+
+def tick(c, pos, radius, fill, border=EDGE):
+    u, v = c.coords(*pos)
+    size = 2 * radius
+    c.rect(u - radius, v - radius, size, size, border)
+    c.rect(u - radius + 0.7, v - radius + 0.7, size - 1.4, size - 1.4, fill)
+
+
+def segment(c, a, b, col, weight=1.0):
+    c.line(*c.coords(*a), *c.coords(*b), col, weight)
+
+
+def cross(c, p, col):
+    x, y = c.coords(*p)
+    for i in range(2):
+        shade = EDGE if i == 0 else col
+        weight = 1.85 if not i else 0.85
+        for dx, dy in ((1.0, 0.0), (0.0, 1.0)):
+            c.line(x - 7 * dx, y - 7 * dy, x + 7 * dx, y + 7 * dy, shade, weight)
+        for j in range(20):
+            u, v = j * math.tau / 20, (j + 1) * math.tau / 20
+            c.line(
+                x + 4 * math.cos(u),
+                y + 4 * math.sin(u),
+                x + 4 * math.cos(v),
+                y + 4 * math.sin(v),
+                shade,
+                weight,
+            )
+
+
+def draw(c, ctx):
+    s = ctx.scene
+    p = s.bae
+    if p.tool or workspace.node_area(ctx) or ctx.screen.is_animation_playing:
+        return
+    active = p.focus
+    if p.show_handles:
+        for row in p.layers:
+            if not row.selected or not visible(ctx, row):
+                continue
+            center = screen(ctx, row.obj.matrix_world.translation)
+            if center is None:
+                continue
+            col = COLOR if row.name == active and not row.locked else "93acc9"
+            extent = bounds(ctx, row)
+            if extent and not collapsed(extent):
+                for a, b in zip(extent[::2], extent[2::2] + extent[:1]):
+                    segment(c, a, b, "12202b77", 1.5)
+                    segment(c, a, b, col + "c0", 0.68)
+                if row.name == active and not row.locked:
+                    for q in extent:
+                        tick(c, q, 2.35, col)
+            if row.kind in {"NULL", "FIELD", "LIGHT"}:
+                x, y = c.coords(*center)
+                if row.kind == "NULL":
+                    c.stroke(x - 8, y - 8, 16, 16, "ed7774", 1.0)
+                else:
+                    c.icon(x, y, "LIGHT" if row.kind == "LIGHT" else "FORCE_FORCE", col, 18)
+            if row.name == active:
+                cross(c, center, col)
+    if state.get("region") != ctx.region.as_pointer():
+        return
+    mode = state.get("mode")
+    for axis, coord in enumerate(state.get("guides", ())):
+        if coord is None:
+            continue
+        if axis:
+            c.rect(0, c.coords(0, coord)[1], c.width, 0.7, "ea83cc")
+        else:
+            c.rect(coord / c.scale, 0, 0.7, c.height, "ea83cc")
+    if mode == "BRUSH":
+        trail = state["trail"]
+        for a, b in zip(trail, trail[1:]):
+            segment(c, a, b, "ffffff", 2.25)
+    if mode in {"MARQUEE", *toolbar.FORMS} and state.get("box"):
+        a, b = state["box"]
+        if mode == "MARQUEE":
+            x0, y0 = c.coords(*a)
+            x1, y1 = c.coords(*b)
+            x, y = min(x0, x1), min(y0, y1)
+            w, h = abs(x1 - x0), abs(y1 - y0)
+            c.rect(x, y, w, h, "238bde1f")
+            c.stroke(x, y, w, h, COLOR, 0.7)
+        else:
+            if mode == "RECT":
+                pts = [(a.x, a.y), (b.x, a.y), (b.x, b.y), (a.x, b.y)]
+            else:
+                n = {"ELLIPSE": 60, "STAR": 10, "TRIANGLE": 3}[mode]
+                pts = []
+                for i in range(n):
+                    t = i * math.tau / n
+                    r = 0.23 if mode == "STAR" and i % 2 else 0.5
+                    pts.append(
+                        (
+                            0.5 * (a.x + b.x) + r * abs(b.x - a.x) * math.sin(t),
+                            0.5 * (a.y + b.y) + r * abs(b.y - a.y) * math.cos(t),
+                        )
+                    )
+            for a, b in zip(pts, pts[1:] + pts[:1]):
+                segment(c, a, b, COLOR, 1.1)
+
+
+def handle(ctx, xy, r):
+    if not r or r.locked or not visible(ctx, r) or not ctx.scene.bae.show_handles:
+        return -1
+    limit = 5.0 * ctx.preferences.system.ui_scale
+    pts = bounds(ctx, r)
+    if pts and not collapsed(pts):
+        dist = [(pt - xy).length for pt in pts]
+        if min(dist) < limit:
+            return dist.index(min(dist))
+    return -1
+
+
+def hit(ctx, xy):
+    s = ctx.scene
+    rows = s.bae.layers
+    for r in rows:
+        if r.kind in {"NULL", "LIGHT", "FIELD"} and not r.locked and visible(ctx, r):
+            location = screen(ctx, r.obj.matrix_world.translation)
+            if location is not None and (xy - location).length < 9.0 * ctx.preferences.system.ui_scale:
+                return r
+    graph = ctx.evaluated_depsgraph_get()
+    origin = region_2d_to_origin_3d(ctx.region, ctx.region_data, xy)
+    direction = region_2d_to_vector_3d(ctx.region, ctx.region_data, xy)
+    # Camera-facing cards can be stacked less than a millimetre apart.
+    skipped = set()
+    for _ in range(max(32, 2 * len(rows))):
+        ok, position, normal, face, obj, matrix = s.ray_cast(graph, origin, direction)
+        if not ok or not obj:
+            return None
+        uid = obj.get(compositions.TAG) or obj.get("bae_id", "")
+        row = rows.get(uid) if uid else next((r for r in rows if r.obj == obj), None)
+        if row and not row.locked and visible(ctx, row) and row.kind != "ADJUST":
+            if picking.covers(ctx, row, graph, obj, matrix, face, position):
+                return row
+        key = obj.as_pointer(), face
+        origin = position + direction * (0.0001 if key in skipped else 0.000006)
+        skipped.add(key)
+    return None
+
+
+def targets(ctx, moving):
+    s = ctx.scene
+    c = canvas.current(ctx)
+    from .preview import frame
+
+    edges = [[], []]
+
+    def add(pts):
+        if not pts:
+            return
+        for i in (0, 1):
+            a = min(p[i] for p in pts)
+            b = max(p[i] for p in pts)
+            edges[i].extend([a, (a + b) * 0.5, b])
+
+    box = frame(ctx, c)
+    if box:
+        x, y, r, b = box
+        add([(x * c.scale, c.px_height - b * c.scale), (r * c.scale, c.px_height - y * c.scale)])
+    if len(s.bae.layers) < 150:
+        for r in s.bae.layers:
+            if r.name not in moving and visible(ctx, r):
+                add(bounds(ctx, r))
+    return edges
+
+
+def snap(op, delta, threshold):
+    guide = [None, None]
+    if not op.screen_box:
+        return delta
+    for i in (0, 1):
+        values = [q[i] for q in op.screen_box]
+        left, right = min(values) + delta[i], max(values) + delta[i]
+        center = (left + right) * 0.5
+        best = min(
+            ((abs(p - t), t - p, t) for t in op.targets[i] for p in (left, right, center)), default=None
+        )
+        if best and best[0] < threshold:
+            delta[i] += best[1]
+            guide[i] = best[2]
+    state["guides"] = guide
+    return delta
+
+
+class Start:
+    """One transform snapshot. F-curves are not touched until mouse release."""
+
+    def __init__(self, row):
+        self.uid = row.name
+        obj = row.obj
+        self.mw = obj.matrix_world.copy()
+        self.inv = self.mw.inverted_safe()
+        self.basis = obj.matrix_basis.to_3x3()
+        self.offset = self.basis @ self.inv.to_3x3()
+        self.center = self.mw.translation.copy()
+        self.values = {
+            key: Vector(ch.values())
+            for key, ch in animation.channels(row).items()
+            if key in {"A", "P", "S", "R"}
+        }
+        self.changed = set()
+
+    def set(self, row, key, value):
+        ch = animation.channels(row).get(key)
+        if not ch or ch.drivers():
+            return
+        for i in ch.indices:
+            ch.set(i, value[i])
+        self.changed.add(key)
+
+    def complete(self, row, t, cancel):
+        channels = animation.channels(row)
+        for key in self.changed:
+            ch = channels.get(key)
+            if not ch:
+                continue
+            if cancel:
+                for i in ch.indices:
+                    ch.set(i, self.values[key][i])
+            elif ch.fcurves():
+                for f in ch.fcurves():
+                    index = f.array_index
+                    if (
+                        len(ch.fcurves()) == len(ch.indices)
+                        or abs(ch.values()[index] - self.values[key][index]) > 1.0e-7
+                    ):
+                        ch.insert(t, index)
+
+
+def begin(op, ctx, event):
+    p = ctx.scene.bae
+    if p.tool or workspace.node_area(ctx) or ctx.screen.is_animation_playing:
+        return PASS
+    c = canvas.current(ctx)
+    op.xy = pixels(event)
+    y = c.coords(*op.xy)[1]
+    if y < 45 or y > c.height - 21:
+        return CANCEL
+    mode = p.pointer
+    r = model.active(ctx.scene)
+    op.handle = -1
+    op.transforms = []
+    op.target = ""
+    op.did_drag = False
+    op.shift = event.shift
+    op.angle = 0.0
+    op.axis = Vector((0.0, 0.0))
+    op.add = event.shift or event.ctrl
+    if mode == "SELECT":
+        op.handle = handle(ctx, op.xy, r)
+        if op.handle >= 0:
+            mode = "SCALE"
+        else:
+            target = hit(ctx, op.xy)
+            canvas.key_selection.clear()
+            if target:
+                if not target.selected or op.add:
+                    model.select(ctx.scene, target, toggle=op.add)
+                    if not target.selected:
+                        workspace.redraw(ctx)
+                        return CANCEL
+                p.focus = target.name
+                if not target.first <= ctx.scene.frame_current < target.end:
+                    return CANCEL
+                r = target
+                mode = "MOVE"
+            else:
+                mode = "MARQUEE"
+    elif mode == "TEXT":
+        loc = at(ctx, op.xy, Vector())
+        bpy.ops.bae.create(
+            "INVOKE_DEFAULT",
+            form="TEXT",
+            place_at=True,
+            cursor=loc,
+            view_angles=ctx.region_data.view_rotation.to_euler()[:],
+        )
+        return CANCEL
+    elif mode == "BRUSH":
+        if not r or not r.obj or r.locked or not r.obj.get("bae_size"):
+            op.report({"WARNING"}, "请先选择图片、视频或平面图层")
+            return CANCEL
+        op.target = r.name
+    if mode in {"SCALE", "MOVE", "ANCHOR", "SPIN"}:
+        if not r or not r.obj or r.locked or r.kind in EXCLUDED:
+            op.report({"WARNING"}, "请先选择可编辑的图层")
+            return CANCEL
+        if mode == "ANCHOR" and "A" not in animation.channels(r):
+            return CANCEL
+        op.target = r.name
+        rows = model.selection(ctx.scene, unlocked=True) if mode == "MOVE" else [r]
+        moving = {row.obj for row in rows if row.obj}
+        for row in rows:
+            if (
+                row.obj
+                and row.kind not in EXCLUDED
+                and "P" in animation.channels(row)
+                and row.obj.parent not in moving
+            ):
+                op.transforms.append(Start(row))
+        if not op.transforms:
+            return CANCEL
+        if mode == "SCALE":
+            op.local = under(ctx, op.xy, op.transforms[0].inv)
+            if op.local is None:
+                return CANCEL
+        elif mode == "SPIN":
+            op.pivot = screen(ctx, r.obj.matrix_world.translation)
+            if op.pivot is None:
+                return CANCEL
+            op.axis = op.xy - op.pivot
+        elif mode == "MOVE":
+            op.screen_box = bounds(ctx, r)
+            op.targets = targets(ctx, {a.uid for a in op.transforms}) if p.snapping or event.ctrl else None
+    rv = ctx.region_data
+    op.view = (
+        rv.view_camera_zoom,
+        Vector(rv.view_camera_offset),
+        rv.view_distance,
+        rv.view_location.copy(),
+        rv.view_rotation.copy(),
+        rv.view_perspective,
+    )
+    op.mode = mode
+    state.clear()
+    state.update(region=ctx.region.as_pointer(), mode=mode, trail=[op.xy])
+    workspace.redraw(ctx)
+    ctx.window_manager.modal_handler_add(op)
+    return MODAL
+
+
+def nav(op, ctx, xy, event, click=False):
+    rv = ctx.region_data
+    zoom, offset, dist, center, rot, persp = op.view
+    delta = xy - op.xy
+    if op.mode == "ORBIT":
+        if rv.view_perspective == "CAMERA":
+            rv.view_perspective = "PERSP"
+            obj = model.active(ctx.scene)
+            rv.view_location = (
+                obj.obj.matrix_world.translation if obj and obj.obj and obj.kind not in EXCLUDED else center
+            )
+        rv.view_rotation = (
+            Quaternion((0, 0, 1), -delta.x * 0.008) @ rot @ Quaternion((1, 0, 0), delta.y * 0.008)
+        )
+    elif op.mode == "HAND":
+        if persp == "CAMERA":
+            amount = (math.sqrt(2.0) + zoom / 50) ** 2 / 4
+            rv.view_camera_offset = (
+                offset.x - delta.x / (ctx.region.width * 2.0 * amount),
+                offset.y - delta.y / (ctx.region.height * 2.0 * amount),
+            )
+        else:
+            rv.view_location = center + at(ctx, op.xy, center) - at(ctx, xy, center)
+    elif op.mode == "ZOOM":
+        factor = (
+            (0.5 if event.alt else 2.0)
+            if click
+            else math.exp(min(5.0, max(-5.0, (delta.y + 0.25 * delta.x) * 0.009)))
+        )
+        if persp == "CAMERA":
+            old = (math.sqrt(2.0) + zoom / 50) ** 2 / 4
+            new = min(6.8, max(0.035, old * factor))
+            rv.view_camera_zoom = 50 * (2.0 * math.sqrt(new) - math.sqrt(2.0))
+            rv.view_camera_offset = (
+                offset.x + (op.xy.x / ctx.region.width - 0.5) * 0.5 * (1.0 / old - 1.0 / new),
+                offset.y + (op.xy.y / ctx.region.height - 0.5) * 0.5 * (1.0 / old - 1.0 / new),
+            )
+        else:
+            rv.view_distance = max(0.001, dist / factor)
+            where = at(ctx, op.xy, center)
+            rv.view_location = center + (where - center) * (factor - 1.0)
+
+
+def update(op, ctx, event):
+    p = ctx.scene.bae
+    xy = pixels(event)
+    delta = xy - op.xy
+    if not op.did_drag and delta.length < 2.5:
+        return
+    op.did_drag = True
+    mode = op.mode
+    if mode in {"HAND", "ZOOM", "ORBIT"}:
+        nav(op, ctx, xy, event)
+    elif mode in toolbar.FORMS:
+        if event.shift:
+            delta = Vector(
+                (
+                    math.copysign(max(abs(delta.x), abs(delta.y)), delta.x),
+                    math.copysign(max(abs(delta.x), abs(delta.y)), delta.y),
+                )
+            )
+        state["box"] = (op.xy - delta if event.alt else op.xy, op.xy + delta)
+    elif mode == "MARQUEE":
+        state["box"] = (op.xy, xy)
+    elif mode == "BRUSH":
+        if (state["trail"][-1] - xy).length > 1.0:
+            state["trail"].append(xy)
+    elif mode == "SPIN":
+        arm = xy - op.pivot
+        if arm.length > 1.0 and op.axis.length > 1.0:
+            op.angle += math.atan2(op.axis.x * arm.y - op.axis.y * arm.x, op.axis.dot(arm))
+        op.axis = arm
+        degrees = math.degrees(op.angle)
+        if event.shift:
+            degrees = 45 * round(degrees / 45.0)
+        item = op.transforms[0]
+        r = p.layers.get(item.uid)
+        if r and "R" in item.values:
+            value = item.values["R"].copy()
+            value.z += degrees
+            item.set(r, "R", value)
+    elif mode == "SCALE":
+        r = p.layers.get(op.target)
+        start = op.transforms[0]
+        active = under(ctx, xy, start.inv)
+        if r and active is not None:
+            scale = start.values["S"].copy()
+            ratios = []
+            for axis in (0, 1):
+                if SIDE[op.handle][axis] == 0.5 or abs(op.local[axis]) < 1.0e-5:
+                    continue
+                ratio = active[axis] / op.local[axis]
+                if event.ctrl:
+                    ratio = round(ratio, 1)
+                ratios.append(ratio)
+                scale[axis] *= ratio
+            if ratios and event.shift:
+                mult = max(ratios, key=lambda t: abs(t - 1.0))
+                scale = start.values["S"] * mult
+            start.set(r, "S", scale)
+    elif mode in {"MOVE", "ANCHOR"}:
+        if event.shift:
+            delta[1 if abs(delta.x) > abs(delta.y) else 0] = 0.0
+        if mode == "MOVE" and (p.snapping != event.ctrl):
+            if op.targets is None:
+                op.targets = targets(ctx, {a.uid for a in op.transforms})
+            delta = snap(op, delta, 5.0 * ctx.preferences.system.ui_scale)
+        else:
+            state["guides"] = []
+        for item in op.transforms:
+            r = p.layers.get(item.uid)
+            if not r:
+                continue
+            if mode == "ANCHOR":
+                a, b = under(ctx, op.xy, item.inv), under(ctx, op.xy + delta, item.inv)
+                if a is None or b is None:
+                    continue
+                shift = b - a
+                shift.z = 0
+                item.set(r, "A", item.values["A"] + shift)
+                change = item.basis @ shift
+            else:
+                world = at(ctx, op.xy + delta, item.center) - at(ctx, op.xy, item.center)
+                change = item.offset @ world
+            item.set(r, "P", item.values["P"] + change)
+    workspace.redraw(ctx)
+
+
+def draw_shape(op, ctx):
+    if state.get("box"):
+        a, b = state["box"]
+    else:
+        a, b = op.xy - Vector((45, 45)), op.xy + Vector((45, 45))
+    if min(abs(b.x - a.x), abs(b.y - a.y)) < 1.0:
+        return False
+    left = at(ctx, a, Vector())
+    right = at(ctx, b, Vector())
+    across = at(ctx, Vector((b.x, a.y)), Vector())
+    size = ((across - left).length, (across - right).length)
+    row = engine.create(ctx.scene, op.mode, size=size, color=tuple(ctx.scene.bae.fill_ink))
+    row.obj.location = (left + right) * 0.5
+    row.obj.rotation_euler = ctx.region_data.view_rotation.to_euler()
+    ctx.scene.bae.scroll = 0
+    return True
+
+
+def marquee(op, ctx):
+    if not op.add:
+        model.select(ctx.scene, None, sync=False)
+    if state.get("box"):
+        a, b = state["box"]
+        for r in ctx.scene.bae.layers:
+            if not visible(ctx, r) or r.locked:
+                continue
+            center = screen(ctx, r.obj.matrix_world.translation)
+            if center is None:
+                continue
+            pts = bounds(ctx, r) or [center]
+            if all(
+                min(p[i] for p in pts) <= max(a[i], b[i]) and max(p[i] for p in pts) >= min(a[i], b[i])
+                for i in (0, 1)
+            ):
+                r.selected = True
+                ctx.scene.bae.focus = r.name
+    model.sync_view(ctx.scene)
+
+
+def simplify(points, tolerance):
+    if len(points) < 3:
+        return points
+    keep = {0, len(points) - 1}
+    tasks = [(0, len(points) - 1)]
+    while tasks and len(keep) < 48:
+        a, b = tasks.pop()
+        if a + 1 >= b:
+            continue
+        d = points[b] - points[a]
+
+        def error(i):
+            v = points[i] - points[a]
+            return (v - d * max(0.0, min(1.0, v.dot(d) / max(0.0001, d.length_squared)))).length
+
+        index = max(range(a + 1, b), key=error)
+        if error(index) > tolerance:
+            keep.add(index)
+            tasks.extend([(a, index), (index, b)])
+    return [points[i] for i in sorted(keep)]
+
+
+def paint_stroke(ctx, op):
+    from . import catalog, paths
+
+    r = ctx.scene.bae.layers.get(op.target)
+    if not r or not r.obj:
+        return False
+    points = simplify(state["trail"], ctx.preferences.system.ui_scale * 0.85)
+    if len(points) < 2:
+        points.append(points[0] + Vector((0.35, 0.0)))
+    coords = [point_tools.unproject(ctx, r.obj, pt.x + ctx.region.x, pt.y + ctx.region.y) for pt in points]
+    if None in coords:
+        return False
+    mask = paths.append(r, coords, closed=False)
+    try:
+        fx = catalog.apply(ctx.scene, r, "E09.23")
+        fx.label = "画笔描边"
+        p = ctx.scene.bae
+        fx.inputs["描边颜色"].default_value = (*p.brush_ink[:3], 1.0)
+        fx.inputs["画笔大小"].default_value = p.brush_size
+        fx.inputs["画笔硬度"].default_value = p.brush_hardness
+        fx.inputs["不透明度"].default_value = min(100.0, 100.0 * p.brush_ink[3])
+        for _, ch in list(paths.controls(r.obj, fx)):
+            ch.set(0, ch.targets.index(paths.record(paths.selected(mask))) + 1)
+    except Exception:
+        paths.remove(r)
+        raise
+    ctx.scene.bae.tab = "FX"
+    ctx.scene.bae.inspector_scroll = 0
+    return True
+
+
+def end(op, ctx, event, cancel):
+    changed = False
+    try:
+        if cancel:
+            if op.mode in {"HAND", "ZOOM", "ORBIT"}:
+                rv = ctx.region_data
+                (
+                    rv.view_camera_zoom,
+                    rv.view_camera_offset,
+                    rv.view_distance,
+                    rv.view_location,
+                    rv.view_rotation,
+                    rv.view_perspective,
+                ) = op.view
+        elif op.mode in toolbar.FORMS:
+            changed = draw_shape(op, ctx)
+        elif op.mode == "MARQUEE":
+            marquee(op, ctx)
+        elif op.mode == "BRUSH":
+            changed = paint_stroke(ctx, op)
+        elif op.mode == "ZOOM" and not op.did_drag:
+            nav(op, ctx, pixels(event), event, True)
+        for item in op.transforms:
+            row = ctx.scene.bae.layers.get(item.uid)
+            if row and row.obj and item.changed:
+                item.complete(row, ctx.scene.frame_current_final, cancel)
+                changed = True
+        if changed:
+            finish(ctx)
+        return DONE if changed and not cancel else CANCEL
+    except (ValueError, RuntimeError) as exc:
+        op.report({"WARNING"}, str(exc))
+        return CANCEL
+    finally:
+        state.clear()
+        workspace.redraw(ctx)
+
+
+def modal(op, ctx, event):
+    if event.type in {"ESC", "RIGHTMOUSE", "WINDOW_DEACTIVATE"}:
+        return end(op, ctx, event, True)
+    if event.type == "MOUSEMOVE":
+        update(op, ctx, event)
+    if event.type == "LEFTMOUSE" and event.value == "RELEASE":
+        if not op.did_drag and (pixels(event) - op.xy).length >= 2.5:
+            update(op, ctx, event)
+        return end(op, ctx, event, False)
+    return MODAL

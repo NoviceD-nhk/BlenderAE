@@ -47,6 +47,8 @@ def later(func, seconds=0.04):
 
 def role(area):
     if area.type == "IMAGE_EDITOR":
+        if area.spaces.active.show_repeat and not area.spaces.active.show_gizmo_navigate:
+            return "TOOLS"
         if area.spaces.active.show_repeat:
             return "MOTION" if area.spaces.active.use_image_pin else "TIME"
         return "LEFT" if area.spaces.active.use_image_pin else "RIGHT"
@@ -59,7 +61,8 @@ def editor(area, value):
     sp.use_image_pin = value in {"LEFT", "MOTION"}
     # Empty image editors have no built-in playback head above POST_PIXEL. A saved
     # per-space switch identifies the time panel even in a maximized area.
-    sp.show_repeat = value in {"TIME", "MOTION"}
+    sp.show_repeat = value in {"TIME", "MOTION", "TOOLS"}
+    sp.show_gizmo_navigate = value != "TOOLS"
     sp.overlay.show_overlays = False
     sp.show_gizmo = False
     sp.show_region_ui = False
@@ -166,11 +169,29 @@ def build_layout(win, previous):
         yield 0.05
     safe()
 
+    strip = None
+
+    def panels():
+        return [a for a in areas if a != bottom and a != strip]
+
     def central():
-        return max([a for a in areas if a != bottom], key=lambda a: a.width)
+        return max(panels(), key=lambda a: a.width)
 
     w = top.width
     unit = bpy.context.preferences.system.ui_scale
+    if top.height / unit > 215:
+        operate(
+            top,
+            bpy.ops.screen.area_split,
+            direction="HORIZONTAL",
+            factor=1.0 - max(22.0, 23.0 * unit) / top.height,
+        )
+        yield 0.055
+        safe()
+        strip = max(areas, key=lambda a: a.y)
+        editor(strip, "TOOLS")
+        yield 0.04
+        safe()
     wide = w / unit >= 1320
     factor = min(0.24, max(0.185, 206 * unit / max(1, w)))
     reserve = 0.194 if wide else 0
@@ -192,7 +213,7 @@ def build_layout(win, previous):
         )
         yield 0.06
     safe()
-    left, center, *motion, right = sorted([a for a in areas if a != bottom], key=lambda a: a.x)
+    left, center, *motion, right = sorted(panels(), key=lambda a: a.x)
     if motion:
         editor(motion[0], "MOTION")
     editor(left, "LEFT")

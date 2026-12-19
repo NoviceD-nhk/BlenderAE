@@ -63,6 +63,16 @@ def get_scroll(p, c):
 
 def keyboard(ctx, event):
     k = event.type
+    from . import toolbar
+
+    if event.ctrl and event.shift and k == "H":
+        return ("viewer", "BOUNDS")
+    if event.ctrl and not event.shift and not event.alt and k in toolbar.CONTROL:
+        return ("viewer", toolbar.CONTROL[k])
+    if k in toolbar.KEYS and not event.ctrl and not event.alt and not event.shift:
+        return ("viewer", toolbar.KEYS[k])
+    if k == "ESC" and (ctx.scene.bae.pointer != "SELECT" or ctx.scene.bae.tool):
+        return ("viewer", "SELECT")
     if k == "NUMPAD_ASTERIX":
         return ("edit_mark" if event.alt else "new_mark",)
     if k == "ACCENT_GRAVE":
@@ -149,10 +159,15 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         rows = model.selection(ctx.scene, unlocked=True) if k == "bar" else [row]
         op.origins = {r.name: Span.read(r) for r in rows}
     elif k == "value":
-        row = p.layers[cmd[1]]
-        if row.locked:
-            return UI
-        ch = animation.resolve(row, cmd[2])
+        if cmd[1]:
+            row = p.layers[cmd[1]]
+            if row.locked:
+                return UI
+            ch = animation.resolve(row, cmd[2])
+        else:
+            from . import toolbar
+
+            ch = toolbar.setting(p, cmd[2])
         op.val = ch.values()[ch.indices.index(cmd[3])]
         op.step = ch.step
         op.temp = op.val
@@ -212,6 +227,12 @@ def seek(ctx, c, x):
 
 def write_value(op, ctx, shown):
     _, uid, tag, i = op.cmd
+    if not uid:
+        from . import toolbar
+
+        toolbar.setting(ctx.scene.bae, tag).set(i, shown)
+        workspace.redraw(ctx)
+        return
     r = ctx.scene.bae.layers[uid]
     ch = animation.resolve(r, tag)
     ch.set(i, shown)
@@ -321,7 +342,12 @@ def cancel_drag(op, ctx):
     p = s.bae
     if kind == "value" and op.moved:
         _, uid, tag, i = op.cmd
-        ch = animation.resolve(p.layers[uid], tag)
+        if uid:
+            ch = animation.resolve(p.layers[uid], tag)
+        else:
+            from . import toolbar
+
+            ch = toolbar.setting(p, tag)
         if op.animated:
             for fc, pt in ch.keys_at(op.start_frame):
                 if fc.array_index not in op.oldkeys:
@@ -463,6 +489,8 @@ class BAE_OT_input(bpy.types.Operator):
         p = ctx.scene.bae
         cmd = c.find(x, y)
         ty = event.type
+        if ty == "LEFTMOUSE":
+            ui.active_panel = c.id
         if ty == "MOUSEMOVE":
             if ui.hover.get(c.id) != cmd:
                 ui.hover.clear()
@@ -487,6 +515,8 @@ class BAE_OT_input(bpy.types.Operator):
             return UI
         if ty == "MIDDLEMOUSE":
             return start_drag(self, ctx, event, c, ("pan",), x, y)
+        if ty == "RIGHTMOUSE" and c.role == "TOOLS":
+            return UI
         if ty == "RIGHTMOUSE":
             if cmd and cmd[0] == "mark":
                 return commands.run(ctx, ("edit_mark", *cmd[1:]), self.report)
@@ -595,6 +625,8 @@ class BAE_OT_view_key(bpy.types.Operator):
             c = ui.current(ctx)
             if not c or c.role != "PREVIEW":
                 return {"PASS_THROUGH"}
+            if event.type == "LEFTMOUSE":
+                ui.active_panel = c.id
             cmd = c.find(*point(ctx, event, c))
             if event.type == "MOUSEMOVE":
                 if ctx.scene.bae.tool == "CORNER":
@@ -608,11 +640,18 @@ class BAE_OT_view_key(bpy.types.Operator):
                 return {"PASS_THROUGH"}
             if cmd:
                 return commands.run(ctx, cmd, self.report)
-            return {"PASS_THROUGH"}
+            from . import viewer
+
+            return viewer.begin(self, ctx, event)
         key = keyboard(ctx, event)
         if key:
             return commands.run(ctx, key, self.report)
         return {"PASS_THROUGH"}
+
+    def modal(self, ctx, event):
+        from . import viewer
+
+        return viewer.modal(self, ctx, event)
 
 
 def register():
@@ -624,6 +663,9 @@ def register():
     for name, space, op in [
         ("Image Generic", "IMAGE_EDITOR", "bae.input"),
         ("3D View", "VIEW_3D", "bae.view_key"),
+        # Object Mode is evaluated before 3D View for H, G, S, R and parenting.
+        # The operator poll scopes these bindings to this workspace and viewport.
+        ("Object Mode", "EMPTY", "bae.view_key"),
     ]:
         km = kc.keymaps.new(name=name, space_type=space, region_type="WINDOW")
         common = [
@@ -649,9 +691,19 @@ def register():
             "DEL",
             "NUMPAD_0",
             "NUMPAD_ASTERIX",
+            "V",
+            "H",
+            "Z",
+            "W",
+            "C",
+            "Y",
+            "Q",
+            "G",
         ]
+        if space == "EMPTY":
+            common.append("ESC")
         if space == "VIEW_3D":
-            common.append("LEFTMOUSE")
+            common.extend(("LEFTMOUSE", "ESC"))
             maps.append((km, km.keymap_items.new(op, "MOUSEMOVE", "ANY", any=True, head=True)))
         if space == "IMAGE_EDITOR":
             maps.append((km, km.keymap_items.new(op, "MOUSEMOVE", "ANY", any=True, head=True)))
@@ -676,10 +728,10 @@ def register():
             # The active tool consumes left press before Image Generic in Blender 5.3.
             tool = kc.keymaps.new(name="Image Editor Tool: Sample", space_type=space, region_type="WINDOW")
             maps.append((tool, tool.keymap_items.new(op, "LEFTMOUSE", "PRESS", any=True, head=True)))
-        for code in ("D", "C", "Y", "I", "K", "F"):
+        for code in ("D", "I", "K", "F"):
             item = km.keymap_items.new(op, code, "PRESS", ctrl=True, head=True)
             maps.append((km, item))
-            if code in ("D", "C"):
+            if code == "D":
                 item = km.keymap_items.new(op, code, "PRESS", ctrl=True, shift=True, head=True)
                 maps.append((km, item))
 

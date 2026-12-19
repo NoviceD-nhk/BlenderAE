@@ -188,7 +188,7 @@ def toolbar(c, ctx):
         ("预合成", ("nest",), "GROUP", 57),
         ("分割", ("split",), "SPLIT_VERTICAL", 46),
     ]
-    if not editing:
+    if not editing and not any(workspace.role(a) == "TOOLS" for a in ctx.screen.areas):
         actions.extend(
             [("钢笔蒙版", ("tool", "PEN"), "GREASEPENCIL", 68), ("图钉", ("tool", "PIN"), "PINNED", 46)]
         )
@@ -200,7 +200,8 @@ def toolbar(c, ctx):
         x += width + 4
     if not editing and x + 91 < w - 27:
         c.btn(x, 2, 75, 20, "编辑材质", "material", icon="MATERIAL", bg=None, col=DIM, size=10.8)
-    c.iconbtn(w - 29, 3, 20, 18, "HELP", "help", col=DIM, size=13)
+    if not any(workspace.role(a) == "TOOLS" for a in ctx.screen.areas):
+        c.iconbtn(w - 29, 3, 20, 18, "HELP", "help", col=DIM, size=13)
 
 
 def columns(p, left):
@@ -234,11 +235,10 @@ def ruler(c, ctx, left, tr):
         c.iconbtn(left - 94 + 22 * i, 30, 21, 21, glyph, op, col=DIM, size=15)
     c.rect(0, 57, left, 16, "202020")
     c.rect(0, 57, left, 0.65, "202020")
-    for x, ic in ((7, "HIDE_OFF"), (20, "SOUND"), (46, "LOCKED")):
+    for x, ic in ((7, "UI_VISIBILITY"), (20, "UI_SPEAKER"), (46, "UI_LOCK")):
         c.icon(x, 65, ic, DIM, 12)
     c.dot(33, 65, 3.1, DIM)
-    c.polygon(((67, 60), (72, 60), (77, 65), (72, 70), (67, 65)), DIM)
-    c.dot(69.4, 62.6, 0.95, TOP)
+    c.icon(71, 65, "UI_LABEL", DIM, 12.5)
     flags, stretch, mode, matte = columns(p, left)
     c.label(90, 65, "#", DIM, 10.5, align="CENTER")
     c.label(108, 65, "源名称", DIM, 11, max(12, flags - 133))
@@ -340,13 +340,13 @@ def layer_row(c, p, r, i, y, left, tr, bg):
     flags, stretch, mode, matte = columns(p, left)
     c.hit(58, y, flags - 85, ROW, "select", r.name)
     for x, key, glyph, on in (
-        (7, "enabled", "HIDE_OFF", r.enabled),
+        (7, "enabled", "UI_VISIBILITY", r.enabled),
         (33, "solo", "", r.solo),
-        (46, "locked", "LOCKED", r.locked),
+        (46, "locked", "UI_LOCK", r.locked),
     ):
         hot = c.hover == ("flag", r.name, key)
         if key == "enabled" and r.kind == "SOUND":
-            x, glyph = 20, "SOUND"
+            x, glyph = 20, "UI_SPEAKER"
         if on or hot:
             if glyph:
                 c.icon(x, cy, glyph, TEXT if on else QUIET, 12)

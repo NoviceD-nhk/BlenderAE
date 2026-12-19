@@ -8,6 +8,7 @@ from bpy.props import (
     BoolProperty,
     CollectionProperty,
     FloatProperty,
+    FloatVectorProperty,
     IntProperty,
     PointerProperty,
     StringProperty,
@@ -108,6 +109,18 @@ class BAEProject(bpy.types.PropertyGroup):
     show_help: BoolProperty(default=False)
     show_grid: BoolProperty(default=False)
     tool: StringProperty(default="", options={"SKIP_SAVE"})
+    pointer: StringProperty(default="SELECT", options={"SKIP_SAVE"})
+    fill_ink: FloatVectorProperty(
+        name="填充", size=4, subtype="COLOR", default=(0.16, 0.42, 0.88, 1), min=0, soft_max=1
+    )
+    brush_ink: FloatVectorProperty(
+        name="画笔颜色", size=4, subtype="COLOR", default=(1, 1, 1, 1), min=0, soft_max=1
+    )
+    brush_size: FloatProperty(name="画笔大小", min=0.01, max=2000, default=4)
+    brush_hardness: FloatProperty(name="画笔硬度", min=0, max=100, default=79)
+    snapping: BoolProperty(default=False)
+    show_handles: BoolProperty(default=True)
+    form_tool: StringProperty(default="RECT", options={"SKIP_SAVE"})
 
 
 def active(scene):

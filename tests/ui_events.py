@@ -153,7 +153,7 @@ def exercise(uid):
     model.sync_view(s)
     workspace.redraw()
     yield 0.3
-    yield from gesture(hit(("tool", "PIN")))
+    yield from gesture(hit(("viewer", "PIN"), "TOOLS"))
     assert C.scene.bae.tool == "PIN", C.scene.bae.tool
     area = next(a for a in C.screen.areas if a.type == "VIEW_3D")
     reg = workspace.region(area)
@@ -176,7 +176,7 @@ def exercise(uid):
     print("OK click and drag pins", flush=True)
     yield from press("ESC", a)
     assert s.bae.tool == ""
-    yield from gesture(hit(("tool", "PEN")))
+    yield from gesture(hit(("viewer", "PEN"), "TOOLS"))
     with C.temp_override(area=area, region=reg):
         surface = point_tools.mask_surface(C, panel_row.obj)
         displaced = surface.convert((-1, 0))

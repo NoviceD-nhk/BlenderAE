@@ -163,6 +163,9 @@ class BAE_OT_create(bpy.types.Operator):
     bl_label = "新建图层"
     bl_options = {"UNDO"}
     form: StringProperty(options={"SKIP_SAVE"}, default="SOLID")
+    place_at: BoolProperty(default=False, options={"SKIP_SAVE", "HIDDEN"})
+    cursor: FloatVectorProperty(size=3, options={"SKIP_SAVE", "HIDDEN"})
+    view_angles: FloatVectorProperty(size=3, options={"SKIP_SAVE", "HIDDEN"})
     title: StringProperty(name="名称", options={"SKIP_SAVE"})
     body: StringProperty(name="文字内容", default="文字", options={"SKIP_SAVE"})
     color: FloatVectorProperty(
@@ -192,7 +195,7 @@ class BAE_OT_create(bpy.types.Operator):
         u.prop(self, "color")
 
     def execute(self, ctx):
-        engine.create(
+        row = engine.create(
             ctx.scene,
             self.form,
             self.title or None,
@@ -200,6 +203,9 @@ class BAE_OT_create(bpy.types.Operator):
             size=(self.width, self.height),
             text=self.body,
         )
+        if self.place_at and row.obj:
+            row.obj.location = self.cursor
+            row.obj.rotation_euler = self.view_angles
         ctx.scene.bae.scroll = 0
         if self.form == "CAMERA":
             workspace.refresh_camera(ctx)
@@ -380,6 +386,10 @@ class BAE_OT_dialog(bpy.types.Operator):
             u.use_property_split = False
             for k, val in [
                 ("空格", "播放或暂停"),
+                ("V / H / Z / C", "选择、抓手、缩放、环绕视图"),
+                ("W / Y / Q / G", "旋转、锚点、形状、钢笔蒙版"),
+                ("Ctrl + T / B / P", "文字、画笔、图钉"),
+                ("Ctrl + Shift + H", "显示或隐藏图层控件"),
                 ("P / S / R / A / T", "位置、缩放、旋转、锚点、不透明度"),
                 ("按住 Shift 加属性键", "同时展开多个属性"),
                 ("U / E", "动画属性 / 效果参数"),
@@ -529,6 +539,10 @@ class BAE_OT_color(bpy.types.Operator):
     )
 
     def channel(self, ctx):
+        if not self.uid:
+            from . import toolbar
+
+            return toolbar.setting(ctx.scene.bae, self.tag)
         row = ctx.scene.bae.layers.get(self.uid)
         if not row or row.locked or not row.obj:
             return None

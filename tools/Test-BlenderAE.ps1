@@ -57,6 +57,7 @@ try {
     if (-not $SkipUI) {
         Invoke-BlenderAECheck -Name 'workspace' -Expected 'WORKSPACE PASS' -Interactive
         Invoke-BlenderAECheck -Name 'startup' -Expected 'STARTUP PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'viewer' -Expected 'VIEWER PASS' -Interactive
         Invoke-BlenderAECheck -Name 'demo' -Expected 'DEMO PASS' -Interactive
         if ($Capture) {
             $null = New-Item -ItemType Directory -Force -Path "$root\docs"

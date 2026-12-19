@@ -65,6 +65,7 @@ def activate(scene, tool, modifier=""):
     state.update(
         uid=r.name, points=[], tangents=[], modifier=modifier, append=tool == "PEN" and modifier == "NEW"
     )
+    scene.bae.pointer = "SELECT"
     scene.bae.tool = tool
     r.expanded = {"PIN": "I", "CORNER": "E", "PEN": "V", "POINT": "E"}[tool]
     scene.bae.scroll = scene.bae.layers.find(r.name) * 22
@@ -125,7 +126,7 @@ class MaskSurface:
 
 
 def mask_surface(ctx, obj):
-    if ctx.scene.bae.tool not in {"PEN", "POINT"}:
+    if ctx.scene.bae.tool not in {"PEN", "POINT"} and ctx.scene.bae.pointer != "BRUSH":
         return None
     mod = deform.pin_modifier(obj)
     corners = [m for m in layerfx.corners(obj) if m.show_viewport]

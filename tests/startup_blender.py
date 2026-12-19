@@ -131,6 +131,11 @@ def run():
     workspace.redraw()
     yield 0.4
     assert not paint.errors, paint.errors
+    # A composited blend needs a render stack. Release it before verifying
+    # that ordinary corner pin and drop shadow never create one.
+    assert s.compositor_effects[:]
+    assert commands._run(C, ("set_blend", uid, "NORMAL")) == commands.OK
+    assert not s.compositor_effects[:]
     yield from check_layer_effects(s)
     r = engine.create(s, "TEXT", "标题", text="用设计讲故事", color=(1, 0.92, 0.78, 1))
     uid = r.name

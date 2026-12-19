@@ -194,11 +194,37 @@ class Screen:
         handle.uniform_sampler("pixelsBAE", self.target.texture_color)
         return self.execute(handle, batch, self.index, *used)
 
-    def render(self, ctx):
-        scene = ctx.scene
-        parts = layer_stack.layout(scene)
-        views = layer_stack.combined_layers(scene, parts, layer_stack.layers(scene))
-        graph = ctx.evaluated_depsgraph_get()
+    def write(self, pic):
+        """Update a generated material input without crossing back to the CPU."""
+        tex = gpu.texture.from_image(pic)
+        fb = gpu.types.GPUFrameBuffer(color_slots=tex)
+        handle, batch = shader(
+            "COPY", "void main(){imageBAE=texture(pixelsBAE,uvBAE);}", textures=(("FLOAT_2D", "pixelsBAE"),)
+        )
+        handle.bind()
+        handle.uniform_sampler("pixelsBAE", self.color)
+        with fb.bind():
+            gpu.state.viewport_set(0, 0, tex.width, tex.height)
+            gpu.state.blend_set("NONE")
+            batch.draw(handle)
+
+    def fill(self, ctx, part):
+        from . import projected
+
+        stage = part.row.stage
+        pic = projected.image(part.objects[0])
+        if not pic or not stage or not stage.camera:
+            return
+        w, h = pic.size
+        scale = min(1.0, max(self.size) / max(w, h))
+        size = max(2, round(w * scale)), max(2, round(h * scale))
+        screen = session(ctx, stage, size)
+        if screen.render(ctx, stage):
+            screen.write(pic)
+
+    def render(self, ctx, scene=None):
+        scene = scene or ctx.scene
+        graph = ctx.evaluated_depsgraph_get() if scene == ctx.scene else scene.view_layers[0].depsgraph
         camera = scene.camera.evaluated_get(graph)
         mat = camera.matrix_world.normalized().inverted_safe()
         w, h = self.size
@@ -210,11 +236,28 @@ class Screen:
             self.buffers[0].clear(color=(0.0, 0.0, 0.0, 0.0))
 
         self.mattes.clear()
+        if not layer_stack.current(scene):
+            self.target.draw_view3d(
+                scene,
+                scene.view_layers[0],
+                ctx.space_data,
+                ctx.region,
+                mat,
+                projection,
+                do_color_management=False,
+                draw_background=not scene.render.film_transparent,
+            )
+            self.index = self.save()
+            return True
+        parts = layer_stack.layout(scene)
+        views = layer_stack.combined_layers(scene, parts, layer_stack.layers(scene))
 
         def source(part, *held):
             if part.index in self.mattes:
                 return self.mattes[part.index]
             mask = source(part.matte, *held) if part.matte else None
+            if part.row.stage:
+                self.fill(ctx, part)
             self.target.draw_view3d(
                 scene,
                 views[part.index],
@@ -287,7 +330,7 @@ class Screen:
                         draw_background=False,
                     )
                     mask = self.save()
-                live_adjust.run(self, ctx, part, mask)
+                live_adjust.run(self, ctx, part, mask, scene)
                 continue
             filled = True
             if part.mode in mixmath.CUT and not layer_stack.active(scene, part):
@@ -351,6 +394,16 @@ class Screen:
         batch.draw(handle)
 
 
+def session(ctx, scene, size):
+    key = scene.session_uid, ctx.window.as_pointer()
+    screen = _sessions.get(key)
+    if not screen or screen.size != size:
+        if screen:
+            release(scene.session_uid)
+        screen = _sessions[key] = Screen(*size)
+    return screen
+
+
 def draw(ctx, c, box):
     global running
     if running:
@@ -358,7 +411,6 @@ def draw(ctx, c, box):
     scene = ctx.scene
     if not layer_stack.current(scene) or not scene.camera or ctx.space_data.shading.type != "RENDERED":
         return False
-    key = scene.session_uid, ctx.window.as_pointer()
     x, top, right, bottom = box
     x, y = round(x * c.scale), round(c.px_height - bottom * c.scale)
     w, h = round(right * c.scale) - x, round(c.px_height - top * c.scale) - y
@@ -372,10 +424,7 @@ def draw(ctx, c, box):
     running = True
     try:
         gpu.state.depth_test_set("NONE")
-        screen = _sessions.get(key)
-        if not screen or screen.size != size:
-            release()
-            screen = _sessions[key] = Screen(*size)
+        screen = session(ctx, scene, size)
         if not screen.render(ctx):
             return False
         screen.display(scene, previous[0] + x, previous[1] + y, w, h)

@@ -330,6 +330,10 @@ def leave_nodes(ctx):
         _node = None
         ctx.scene.bae.query = ""
         ctx.scene.bae.library_scroll = 0
+        if any(r.stage for r in ctx.scene.bae.layers):
+            from . import layer_stack
+
+            layer_stack.sync(ctx.scene)
         redraw(ctx)
 
 

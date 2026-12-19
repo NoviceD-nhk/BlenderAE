@@ -9,7 +9,6 @@ as the real render, including the user's edits and keyframes.
 """
 
 import bpy
-import gpu
 from mathutils import Matrix
 
 from . import engine, materials
@@ -138,27 +137,17 @@ def update(scene):
         aux.frame_set(scene.frame_current, subframe=scene.frame_subframe)
 
 
-def run(screen, ctx, part, mask):
+def run(screen, ctx, part, mask, scene):
     from .live_mix import shader
 
-    stage = sources(ctx.scene).get(key(part))
+    stage = sources(scene).get(key(part))
     if not stage:
         return
     plane = next((o for o in stage.objects if o.type == "MESH" and o.get(TAG)), None)
     if not plane:
         return
     pic = plane.active_material.node_tree.nodes["BA.Image"].image
-    tex = gpu.texture.from_image(pic)
-    fb = gpu.types.GPUFrameBuffer(color_slots=tex)
-    handle, batch = shader(
-        "COPY", "void main(){imageBAE=texture(pixelsBAE,uvBAE);}", textures=(("FLOAT_2D", "pixelsBAE"),)
-    )
-    handle.bind()
-    handle.uniform_sampler("pixelsBAE", screen.color)
-    with fb.bind():
-        gpu.state.viewport_set(0, 0, tex.width, tex.height)
-        gpu.state.blend_set("NONE")
-        batch.draw(handle)
+    screen.write(pic)
     w, h = screen.size
     projection = stage.camera.calc_matrix_camera(ctx.evaluated_depsgraph_get(), x=w, y=h)
     screen.target.draw_view3d(

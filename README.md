@@ -289,6 +289,14 @@
 - 按 [PSD 格式说明](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) 识别普通像素层的 27 种混合键。连续的[剪贴图层](https://helpx.adobe.com/photoshop/desktop/create-masks/layer-masks/create-and-manage-clipping-masks.html)先在底层的透明区域内混合，再以底层的模式叠到背景上。导入后可通过图层设置中的「剪贴到下方图层」解除剪贴。独立画面预合成先计算内部混合，再由外层变形和打图钉。
 - 混合在 Blender 的场景线性空间中计算。叠加和色相类运算参照 [W3C 颜色混合公式](https://www.w3.org/TR/compositing-1/#blending)。溶解的随机序列、经典模式、色相与极亮像素的处理为近似，默认伽马不同的 PSD 或 AE 工程可能有色差。预览的显示转换使用 Blender 的色彩配置和三维查找表，最终文件按 Blender 输出设置转换。
 
+## 预合成、摄像机和折叠变换
+
+选中多个图层按 Ctrl + Shift + C。双击时间轴中的预合成进入内部，点「返回合成」更新所有副本。每个副本可以单独设置入点、时间伸缩和时间重映射。按[Adobe 的渲染次序说明](https://helpx.adobe.com/after-effects/desktop/work-with-compositions/precomposing-and-nesting/precomposing-nesting-pre-rendering.html)区分独立画面和共享三维空间。
+
+- 时间轴的 ☀ 熄灭时，内部先合成一张带透明度的画面，外层可以打图钉、画蒙版、加投影或边角定位。手部 PSD、图片、视频和未变形的矩形优先用材质实时计算。
+- 模型、文字、灯光和带变形的预合成也能关闭 ☀。预览用内部摄像机直接写入 GPU 纹理，长边最多 2048。最终渲染由 Blender 读取内部场景和外部网格的实际坐标，不读取预览贴图。可选中摄像机一起预合成，此时默认关闭 ☀。主合成留有自己的摄像机。
+- ☀ 亮起时，内部三维物体随外层摄像机和灯光变化。含立体模型而没有选入摄像机时，创建预合成默认开启 ☀。自制材质的光照、视线等着色器专用节点无法直接在合成器中运算，尽量放在内部物体上。
+
 ## 效果目录与实现范围
 
 [官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 290 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
@@ -309,7 +317,7 @@
 
 ## 当前边界
 
-- 时间轴的 ☀ 亮起时，预合成共享上级三维空间、相机和灯光。关闭时，支持条件内的图片、PSD、视频、矩形和纯色层会实时合成为一张能打图钉的画面。视频的选帧写到内部动画曲线，多个实例可分别伸缩，内部蒙版先于效果，图层不透明度最后应用。较长视频的时间曲线会增加工程大小，跨图层引用和多重嵌套时间效果仍有限制。含立体模型、复杂变形或自定义接线时，目前仅支持共享三维空间。外层独立画面的图钉和效果在共享模式下暂停显示。摄像机和未烘焙的物理模拟需要留在主合成。
+- 预合成内的图层可以单独打帧。视频的选帧写到时间曲线，较长视频的时间曲线会增加工程大小。跨层引用、嵌套多层的时间效果有一定限制。物理模拟要先转换为关键帧再预合成。
 - 普通图层和三维模型的实时混合模式依赖 EEVEE。
 - 钢笔支持同层多条开放或闭合路径，曲线用对称手柄，每段曲线以 12 小段近似。图钉基于网格变形。PSD 导入读取 8 位和 16 位 RGB 栅格内容，导入后为 8 位图层图像。文字、智能对象、样式、图层组与高级混合选项还原程度有限。解析依据见 [Adobe PSD 文件格式说明](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)。
 - 音频支持线性时间伸缩。开启非线性时间重映射后，相应声音会暂时静音。预览直接走 Blender 视口，帧率取决于硬件和场景，最终输出使用 Blender 原生渲染。

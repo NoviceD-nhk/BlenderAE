@@ -63,7 +63,11 @@ def internal(m):
     return (
         m.type == "NODES"
         and m.node_group
-        and bool(m.node_group.get("bae_pins") or m.node_group.get("bae_anchor"))
+        and bool(
+            m.node_group.get("bae_pins")
+            or m.node_group.get("bae_anchor")
+            or m.node_group.get("bae_coord_pass")
+        )
     )
 
 

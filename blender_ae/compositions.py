@@ -114,7 +114,7 @@ def hidden_at(driver, segments):
         ):
             checks = ["True"]
             break
-        if not row.is_matte and not permitted(parent, row):
+        if not row.stage and not row.is_matte and not permitted(parent, row):
             checks = ["True"]
             break
         low = max(low, (row.first - b) / a)
@@ -310,7 +310,11 @@ def spawn(scene, parent, path, collection):
     mode = path[-1][1].obj.get("bae_cine_pass", 0)
     pairs = {}
     for child in src.bae.layers:
-        if not child.obj or child.kind == "CAMERA" and not cine:
+        if (
+            not child.obj
+            or child.kind == "CAMERA"
+            and not (cine or scene.get("bae_shot") and len(path) == 1)
+        ):
             continue
         obj = child.obj.copy()
         obj.name = "· " + child.title
@@ -346,7 +350,7 @@ def spawn(scene, parent, path, collection):
 
             adjustment.instance(child, obj, path)
         visible_driver(obj, path, src, child)
-        if child.sound:
+        if child.sound and not scene.get("bae_shot"):
             from . import audiofx
 
             source = engine.sound_strip(src, child)
@@ -373,12 +377,13 @@ def rebuild(scene, row):
     if row.kind == "FLAT":
         from . import flat
 
-        if flat.eligible(row.source.bae.layers):
+        if row.stage or not flat.eligible(row.source.bae.layers):
+            from . import projected
+
+            projected.build(scene, row)
+        else:
             flat.rebuild(scene, row)
-            return
-        row.kind = "COMP"
-        canvas.status["text"] = "内部已有立体或复杂图层，已启用共享三维空间"
-        engine.set_range(row, False)
+        return
     remove_proxies(scene, row.name)
     if row.source and row.obj:
         spawn(scene, row.obj, [(scene, row)], engine.container(scene))
@@ -432,10 +437,12 @@ def owners(obj):
 def retime(scene, row, *, timing=True):
     if not row.source or not row.obj:
         return
-    if row.kind == "FLAT":
-        if timing:
-            from . import flat
+    if row.kind == "FLAT" and timing:
+        from . import flat, projected
 
+        if row.stage:
+            projected.retime(scene, row)
+        else:
             flat.retime(scene, row)
     proxies = proxy_objects(scene, row.name)
     if not proxies:
@@ -469,6 +476,24 @@ def retime(scene, row, *, timing=True):
         update_media(scene, path, child, obj)
 
 
+def default_camera(scene):
+    """Neutral camera for a composition without a camera layer."""
+    cam = next(
+        (o for o in scene.objects if o.type == "CAMERA" and o.get("bae_helper") and not o.get(TAG)), None
+    )
+    if not cam:
+        data = bpy.data.cameras.new("默认摄像机")
+        data.sensor_fit = "HORIZONTAL"
+        data.sensor_width = data.lens = 36.0
+        data.display_size = 0.6
+        cam = bpy.data.objects.new("默认摄像机", data)
+        cam.location.z = scene.bae.width
+        cam["bae_helper"] = True
+        cam.hide_select = True
+        engine.container(scene).objects.link(cam)
+    return cam
+
+
 def nest(scene, title):
     selected = model.selection(scene)
     if not selected or any(not r.obj or r.locked for r in selected):
@@ -482,8 +507,7 @@ def nest(scene, title):
     if any(r.matte_id and ((r.name in ids) != (r.matte_id in ids)) for r in scene.bae.layers):
         raise ValueError("请把遮罩源和使用它的图层一起预合成")
 
-    if any(r.kind == "CAMERA" for r in selected):
-        raise ValueError("共享三维空间时请将摄像机留在主合成")
+    has_camera = any(r.kind == "CAMERA" for r in selected)
     if any(not r.managed or len(r.obj.users_scene) > 1 for r in selected):
         raise ValueError("原生场景物体请先复制为独立图层，再预合成")
     if any(r.obj.parent and r.obj.parent not in objects for r in selected) or any(
@@ -511,17 +535,12 @@ def nest(scene, title):
     src.render.engine = scene.render.engine
     src.view_settings.view_transform = scene.view_settings.view_transform
     target = engine.container(src)
-    # Camera is an editing aid and never leaks out into a parent occurrence.
-    if scene.camera:
-        camera = scene.camera.copy()
-        camera.name = "内部观察摄像机"
-        camera.animation_data_clear()
-        camera.parent = None
-        camera.matrix_world = scene.camera.matrix_world
-        camera["bae_helper"] = True
-        camera.hide_select = True
-        target.objects.link(camera)
-        src.camera = camera
+    src.camera = default_camera(src)
+    if scene.camera in objects:
+        scene.camera = next(
+            (r.obj for r in scene.bae.layers if r.kind == "CAMERA" and r.obj not in objects and r.enabled),
+            None,
+        ) or default_camera(scene)
     ids = [r.name for r in selected]
     for uid in ids:
         original = rows[uid]
@@ -567,22 +586,25 @@ def nest(scene, title):
     use_plane = flat.eligible(src.bae.layers)
     w = src.bae.width
     h = w * engine.aspect(src)
-    obj = bpy.data.objects.new(title, engine.flat_mesh(title, w, h) if use_plane else None)
-    if use_plane:
-        from . import materials
+    from . import materials
 
-        materials.add_anchor(obj)
-        materials.create(obj)
-        obj["bae_size"] = (w, h)
-    obj.empty_display_size = 0.5
+    obj = bpy.data.objects.new(title, engine.flat_mesh(title, w, h))
+    materials.add_anchor(obj)
+    materials.create(obj)
+    obj["bae_size"] = (w, h)
     engine.container(scene).objects.link(obj)
     row = engine.add_row(
-        scene, obj, "FLAT" if use_plane else "COMP", first=first, duration=end - first, index=index
+        scene,
+        obj,
+        "FLAT" if use_plane or has_camera else "COMP",
+        first=first,
+        duration=end - first,
+        index=index,
     )
     row.source = src
     row.media_length = end - first
-    if use_plane:
-        flat.rebuild(scene, row)
+    if row.kind == "FLAT":
+        rebuild(scene, row)
     engine.refresh(scene)
     return row
 

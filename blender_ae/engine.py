@@ -519,6 +519,10 @@ def select_camera(scene):
             if scene.camera != camera:
                 scene.camera = camera
             return
+    if scene.bae.is_source:
+        neutral = next((o for o in scene.objects if o.type == "CAMERA" and o.get("bae_helper")), None)
+        if neutral and scene.camera != neutral:
+            scene.camera = neutral
 
 
 def change_span(scene, row, new):
@@ -595,7 +599,11 @@ def copy_object(src):
 
                             paintdata.isolate(n.node_tree)
     for m in clone.modifiers:
-        if m.type == "NODES" and m.node_group and not m.node_group.get("bae_anchor"):
+        if (
+            m.type == "NODES"
+            and m.node_group
+            and not (m.node_group.get("bae_anchor") or m.node_group.get("bae_coord_pass"))
+        ):
             m.node_group = m.node_group.copy()
             animation.isolate(m.node_group)
             if n := m.node_group.nodes.get("BA.TrackMaterial"):
@@ -687,9 +695,12 @@ def duplicate(scene, row, cut=None):
         update_media(scene, rows[uid])
     update_media(scene, copy)
     if copy.kind == "FLAT":
-        from . import flat
+        from . import flat, projected
 
-        flat.retime(scene, copy)
+        if rows[uid].stage:
+            projected.build(scene, copy)
+        else:
+            flat.retime(scene, copy)
     refresh(scene)
     return copy
 
@@ -745,6 +756,10 @@ def delete(scene, row):
     if row.kind in {"COMP", "FLAT"}:
         from . import compositions
 
+        if row.stage:
+            from . import projected
+
+            projected.release(scene, row)
         compositions.remove_proxies(scene, row.name)
     detach(row)
     p.layers.remove(i)

@@ -187,6 +187,27 @@ def run():
     yield 0.3
     s.frame_set(20)
     yield from sample("adjust-return", 1 - b)
+    from blender_ae.dialogs import finish
+
+    yield from gesture(hit(("collapse", uid)))
+    assert p.layers[uid].stage
+    yield from sample("independent-adjustment", 1 - b)
+    s.frame_set(10)
+    yield from sample("independent-time", np.full(3, 0.5))
+    s.frame_set(20)
+    outside = materials.add(p.layers[uid].obj, "INVERT")
+    finish(C)
+    yield from sample("independent-effect", b)
+    materials.change(p.layers[uid].obj, outside["bae_fx"], "delete")
+    finish(C)
+    compositions.enter(C, p.layers[uid])
+    yield 0.3
+    compositions.back(C)
+    yield 0.3
+    yield from sample("independent-return", 1 - b)
+    yield from gesture(hit(("collapse", uid)))
+    assert p.layers[uid].kind == "COMP"
+    yield from sample("shared-return", 1 - b)
     engine.delete(s, p.layers[uid])
     assert not live_adjust.sources(s)
     # Two independent timeline switches control channel and inversion.

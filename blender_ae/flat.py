@@ -536,19 +536,21 @@ def compile_tree(scene, row):
 
 
 def rebuild(scene, row):
+    install(scene, row, compile_tree(scene, row))
+
+
+def install(scene, row, source):
     from . import compositions
 
     old_tree = materials.tree_for(row.obj)
     if not old_tree or not row.source:
         raise ValueError("该预合成无法合成为独立画面")
-    source = compile_tree(scene, row)
     compositions.flat_audio(scene, row)
     n = old_tree.nodes.get("BA.Flat")
     if n:
         previous = n.node_tree
         n.node_tree = source
-        if old_tree.nodes.get("BA.UV"):
-            materials.rewire(row.obj, materials.effects(row.obj))
+        materials.rewire(row.obj, materials.effects(row.obj))
         if previous:
             release(previous)
         return
@@ -588,13 +590,17 @@ def toggle(scene, row):
     if not row.source or not row.obj:
         return
     if row.kind == "FLAT":
+        if row.stage:
+            from . import projected
+
+            projected.release(scene, row)
         row.kind = "COMP"
         row.expanded = ""
         compositions.rebuild(scene, row)
     else:
-        if row.obj.type != "MESH" or not eligible(row.source.bae.layers):
-            raise ValueError("含立体模型或复杂变形时，当前版本只支持共享三维空间")
+        if row.obj.type != "MESH":
+            raise ValueError("该合成没有可用于独立画面的平面")
         compositions.remove_proxies(scene, row.name)
         row.kind = "FLAT"
-        rebuild(scene, row)
+        compositions.rebuild(scene, row)
     engine.refresh(scene)

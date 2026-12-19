@@ -34,7 +34,7 @@ class Part:
 
     @property
     def split(self):
-        return self.row.is_matte or bool(self.row.matte_id)
+        return self.row.is_matte or bool(self.row.matte_id) or bool(self.row.stage)
 
     @property
     def scope(self):
@@ -125,7 +125,14 @@ def layout(scene):
             else:
                 parts.append(p)
 
-    collect(scene.bae.layers)
+    if scene.get("bae_shot"):
+        from . import projected
+
+        owner = projected.owner(scene)
+        if owner:
+            collect(owner.source.bae.layers, (owner,), projected.proxy_map(scene))
+    else:
+        collect(scene.bae.layers)
     sources = {(p.scope, p.row.name): p for p in walk(parts) if p.row.is_matte}
     for part in walk(parts):
         if part.row.matte_id:
@@ -346,7 +353,7 @@ def prepare(scene, parts, belong):
     for part in parts:
         if part.only:
             continue
-        if part.mode == "ADJUST" or part.matte:
+        if part.mode == "ADJUST" or part.matte or part.row.stage:
             seen.clear()
         elif part.index:
             under[part.index] = seen.copy()
@@ -523,6 +530,10 @@ def compile_nodes(scene, t, parts, views):
         if part.index in memo:
             return memo[part.index]
         image = read(part.index, x, y)
+        if part.row.stage:
+            from . import projected
+
+            image = projected.compose(t, g, part, image)
         if part.matte:
             matte = source(part.matte, x - 240, y - 800)
             values = rgba(t, matte)
@@ -583,9 +594,18 @@ def compile_nodes(scene, t, parts, views):
 def sync(scene):
     scene_items = scene.bae.layers
     record = current(scene)
-    if not record and not any(
-        r.blend != "NORMAL" or r.kind in {"ADJUST", "COMP"} or r.clipping or r.preserve_alpha or r.matte_id
-        for r in scene_items
+    if (
+        not record
+        and not scene.get("bae_shot")
+        and not any(
+            r.stage
+            or r.blend != "NORMAL"
+            or r.kind in {"ADJUST", "COMP"}
+            or r.clipping
+            or r.preserve_alpha
+            or r.matte_id
+            for r in scene_items
+        )
     ):
         return
     parts = layout(scene)
@@ -601,6 +621,8 @@ def sync(scene):
         adjustment.direct(scene, parts)
         return
     belong = object_parts(scene, parts)
+    from . import uv_shader
+
     signature = str(scene.render.film_transparent) + repr(
         [
             (
@@ -608,6 +630,7 @@ def sync(scene):
                 p.index,
                 p.atop,
                 (p.only, p.row.is_matte, p.row.matte_id, p.row.matte_mode),
+                uv_shader.signature(p),
                 len(p.clips),
                 tuple(r.name for r in p.rows),
                 tuple(
@@ -657,6 +680,11 @@ def sync(scene):
     compile_nodes(scene, tree, parts, views)
     tree["bae_plan"] = signature
     tree.update_tag()
+    if not bpy.app.background:
+        # Alternate viewport graphs can still hold evaluated materials and
+        # textures from the old stack until explicitly refreshed.
+        for view in views.values():
+            view.update()
 
 
 def interactive(ctx, row):

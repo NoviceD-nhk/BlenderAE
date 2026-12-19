@@ -40,6 +40,7 @@ CARDS = {"IMAGE", "MOVIE", "SOLID", "SHAPE", "PSD", "TEXT", "FLAT"}
 class BAELayer(bpy.types.PropertyGroup):
     obj: PointerProperty(type=bpy.types.Object)
     source: PointerProperty(type=bpy.types.Scene)
+    stage: PointerProperty(type=bpy.types.Scene)
     kind: StringProperty(default="OBJECT")
     path: StringProperty(subtype="FILE_PATH")
     label: StringProperty()

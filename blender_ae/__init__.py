@@ -38,8 +38,21 @@ def menu(self, ctx):
 
 @persistent
 def frame_start(scene, *args):
-    if hasattr(scene, "bae") and scene.bae.version:
+    if scene.get("bae_shot"):
+        from . import projected
+
+        row = projected.owner(scene)
+        if row:
+            projected.camera(scene, row)
+        if scene.get("bae_stack_id") and not bpy.app.background:
+            from . import live_adjust
+
+            live_adjust.update(scene)
+    elif hasattr(scene, "bae") and scene.bae.version:
+        from . import projected
+
         engine.switch_camera(scene)
+        projected.match_time(scene)
         if scene.get("bae_stack_id") and not bpy.app.background:
             from . import live_adjust
 
@@ -131,7 +144,17 @@ def follow_selection():
     return 0.12
 
 
+@persistent
+def free_viewports(*_):
+    # EEVEE offscreens reference image caches that Blender frees on shutdown.
+    from . import preview
+
+    preview.reset()
+
+
 _HANDLERS = [
+    (bpy.app.handlers.exit_pre, free_viewports),
+    (bpy.app.handlers.load_pre, free_viewports),
     (bpy.app.handlers.frame_change_pre, frame_start),
     (bpy.app.handlers.undo_post, invalidate),
     (bpy.app.handlers.redo_post, invalidate),
@@ -168,6 +191,7 @@ def unregister():
     film.clear()
     if bpy.app.timers.is_registered(follow_selection):
         bpy.app.timers.unregister(follow_selection)
+    free_viewports()
     workspace.stop()
     point_tools.unregister()
     input.unregister()

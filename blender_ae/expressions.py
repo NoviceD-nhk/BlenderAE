@@ -15,6 +15,7 @@ STACK = "bae_controllers"
 PREFIX = "bae_ctrl_"
 LINK = "bae_link_"
 GENERATORS = {"P04.24", "P04.25"}
+WAVEFORMS = ("正弦波", "三角波", "上升锯齿波", "下降锯齿波", "方波")
 SEPARATE = {"P04.26": "S", "P08.54": "P"}
 TYPES = {
     "E08.00": ("3D 点", [0.0, 0.0, 0.0], "m", 0.01),
@@ -66,6 +67,8 @@ class LayerChoice(animation.Channel):
 def field(obj, item):
     code, key = item["code"], PREFIX + item["id"]
     title, default, unit, step = TYPES[code]
+    if item.get("preset") == "P04.08":
+        title = "锚点位置"
     indexed = isinstance(default, list)
     color = code == "E08.03"
     flag = code == "E08.02"
@@ -98,11 +101,13 @@ def field(obj, item):
         choices=opts,
         lower=1 if opts else (0 if flag or color else -1e6),
         upper=len(opts) if opts else (1 if flag else 1e6),
-        keyable=not item.get("preset"),
+        keyable=not item.get("preset") or item.get("preset") == "P04.08",
     )
 
 
 def extras(item):
+    if item.get("preset") == "P04.08":
+        yield "sample", "取样时间", 12.0, "s"
     if item.get("preset") in GENERATORS:
         yield "lo", "最小值", 0.0, ""
         yield "hi", "最大值", 100.0, ""
@@ -110,6 +115,8 @@ def extras(item):
         if item["preset"] == "P04.24":
             yield "seed", "随机种子", 1.0, ""
         else:
+            if item.get("clock"):
+                yield "wave", "波形", 1, ""
             yield "phase", "相位", 0.0, "°"
 
 
@@ -132,7 +139,11 @@ def controls(obj, item=None):
                     step=0.1,
                     custom=True,
                     unit=unit,
-                    lower=0 if suffix == "freq" else -1e6,
+                    lower=1 if suffix == "wave" else 0 if suffix == "freq" else -1e6,
+                    upper=len(WAVEFORMS) if suffix == "wave" else 1.0e6,
+                    integer=suffix == "wave",
+                    choices=WAVEFORMS if suffix == "wave" else (),
+                    keyable=suffix != "sample",
                 ),
             )
         yield "ctrl:" + ident, field(obj, entry)
@@ -159,7 +170,7 @@ def configure(obj, ident, name, options=()):
         raise ValueError("控件已移除")
     if not name.strip():
         raise ValueError("请输入控件名称")
-    if item["code"] == "E08.04":
+    if item["code"] == "E08.04" and item.get("preset") != "P04.08":
         labels = [o.strip() for o in options]
         if not all(labels) or not 1 <= len(labels) <= 128 or len(set(labels)) != len(labels):
             raise ValueError("菜单需要 1 到 128 个名称不同的选项")
@@ -169,7 +180,7 @@ def configure(obj, ident, name, options=()):
         attr = PREFIX + ident
         obj[attr] = min(obj[attr], len(labels))
     if name.strip() != item["name"]:
-        item.update(name=name.strip(), rename=True)
+        item.update(name=name.strip(), rename=item.get("preset") != "P04.08")
     save(obj, items)
     obj.update_tag()
 
@@ -183,17 +194,40 @@ def var(driver, name, obj, path):
     return v
 
 
-def generator(scene, obj, item, first):
+def generator(scene, obj, item, first, stretch):
+    item["clock"] = True
     key = PREFIX + item["id"]
+    seconds = key + "_seconds"
+    obj[seconds] = 0.0
+    clock = animation.Channel(obj, seconds, "控制时间", custom=True)
+    for t, value in [(first, 0.0), (first + rate(scene) * stretch / 100, 1.0)]:
+        clock.set(0, value)
+        clock.insert(t)
+    fc = clock.fcurves()[0]
+    fc.extrapolation = "LINEAR"
+    fc.update()
+    clock.set(0, fc.evaluate(scene.frame_current_final))
     d = obj.driver_add(f'["{key}"]').driver
     d.type = "SCRIPTED"
     for suffix, label, default, unit in extras(item):
         prop = key + "_" + suffix
         obj[prop] = default
         var(d, suffix, obj, f'["{prop}"]')
-    t = f"((frame-({first}))*freq/{rate(scene):.10g})"
+    var(d, "sec", obj, f'["{seconds}"]')
+    t = "(sec*freq+.000001)"
     if item["preset"] == "P04.25":
-        d.expression = f"lo+(hi-lo)*(sin({t}*2*pi+phase*pi/180)+1)*0.5"
+        step = key + "_step"
+        obj[step] = 0.0
+        phase = obj.driver_add(f'["{step}"]').driver
+        phase.type = "SCRIPTED"
+        for name, prop in (("sec", seconds), ("freq", key + "_freq"), ("phase", key + "_phase")):
+            var(phase, name, obj, f'["{prop}"]')
+        phase.expression = "sec*freq+phase/360+.000001-floor(sec*freq+phase/360+.000001)"
+        var(d, "u", obj, f'["{step}"]')
+        d.expression = (
+            "lo+(hi-lo)*(0.5+0.5*sin(2*pi*u) if wave==1 else (1-abs(2*u-1) if wave==2 "
+            "else (u if wave==3 else (1-u if wave==4 else (1 if u<.5 else 0)))))"
+        )
     else:
         n = f"(sin(floor({t})*74.375+seed*31.31)*739.23)"
         d.expression = f"floor(min(lo,hi)+({n}-floor({n}))*(abs(hi-lo)+1))"
@@ -226,13 +260,17 @@ def create(scene, row, code, name=None, values=None):
             ch.set(i, v)
     if preset:
         item["preset"] = preset
-        generator(scene, obj, item, row.origin)
+        generator(scene, obj, item, row.origin, row.stretch)
     save(obj, [*items, item])
     obj.update_tag()
     return item
 
 
 def apply(scene, row, code):
+    if code == "P04.08":
+        from . import force_anchor
+
+        return force_anchor.create(scene, row)
     if code == "P07.13":
         from . import point_sample
 
@@ -443,6 +481,19 @@ def change(scene, row, uid, action):
         item = items.pop(i)
         for owner, fc in targets(scene, obj, item["id"]):
             disconnect(owner, fc)
+        if item.get("preset") == "P04.08":
+            from . import force_anchor
+
+            force_anchor.restore(row, item)
+        if item.get("clock"):
+            for suffix in ("_step", "_seconds"):
+                prop = PREFIX + item["id"] + suffix
+                if prop in obj:
+                    hidden = animation.Channel(obj, prop, "", custom=True)
+                    hidden.disable()
+                    if hidden.drivers():
+                        obj.driver_remove(hidden.path)
+                    del obj[prop]
         for tag, ch in list(controls(obj, item)):
             ch.disable()
             if ch.drivers():

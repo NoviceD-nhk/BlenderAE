@@ -103,6 +103,11 @@ def curve(sock, keys, default, now, extend):
 def sync(scene, row):
     if not row.obj or not row.obj.get("bae_behavior"):
         return
+    for mod in row.obj.modifiers:
+        if mod.type == "NODES" and mod.node_group and mod.node_group.get("bae_layerfx") == "TRIM_PATHS":
+            from . import trim
+
+            trim.sync(scene, row, mod)
     points = None
     for fx in materials.effects(row.obj):
         kind = fx.get("kind", "")
@@ -154,7 +159,7 @@ def apply(scene, row, code):
     kind = BEHAVIOR[code]
     fx = materials.add(row.obj, kind)
     fx["bae_preset"] = code
-    if kind != "WIGGLE_SHEAR":
+    if kind.startswith(("MARK_", "BELOW_")):
         row.obj["bae_behavior"] = True
         sync(scene, row)
     return fx

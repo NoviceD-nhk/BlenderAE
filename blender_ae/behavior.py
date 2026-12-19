@@ -23,6 +23,28 @@ def sample(g, uv):
 
 def build(g):
     k = g.kind
+    if k == "RANDOM_COLOR":
+        base = g.parameter("基色", (0.08, 0.36, 0.95))
+        speed = g.parameter("每秒变化次数", 3, 0, 1000)
+        hue = g.mul(g.parameter("色相变化", 90, 0, 180), 1 / 360)
+        saturation = g.mul(g.parameter("饱和度变化", 20, 0, 100), 0.01)
+        value = g.mul(g.parameter("明度变化", 20, 0, 100), 0.01)
+        seed = g.parameter("随机种子", 0, -65536, 65536)
+        smooth = g.checkbox("平滑过渡")
+        alpha = g.mul(g.parameter("强度", 100, 0, 100), 0.01)
+        describe(g, "色相变化", "°")
+        describe(g, ("饱和度变化", "明度变化", "强度"), "%")
+        time = g.mul(seconds(g), speed)
+        index = g.op("FLOOR", time)
+        step = g.mul(smooth, g.frac(time))
+        left = g.white(g.combine(index, seed, 1), 0, True)
+        right = g.white(g.combine(g.add(index, 1), seed, 1), 0, True)
+        delta = g.vec("SUBTRACT", g.scale(g.mix(step, left, right), 2), (1, 1, 1))
+        shift = g.vec("MULTIPLY", delta, g.combine(hue, saturation, value))
+        hsv = g.combine(*g.split_color(base, "HSV"))
+        h, s, v = g.parts(g.vec("ADD", hsv, shift))
+        varied = g.colorize((g.frac(h), g.clip(s), g.clip(v)), "HSV")
+        return g.mix(alpha, g.color, varied)
     if k.startswith("BELOW_"):
         f = signal(g, markers.FADE, 1.0)
         strength = g.mul(0.01, g.parameter("强度", 100, 0, 100))

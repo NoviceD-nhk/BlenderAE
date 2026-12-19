@@ -19,6 +19,10 @@ from .timing import Span, rate
 def finish(ctx, *, sync=True):
     scene = ctx.scene
     for row in scene.bae.layers:
+        if row.obj and row.obj.get("bae_anchor_lock"):
+            from . import force_anchor
+
+            force_anchor.refresh(scene, row)
         if row.obj and row.obj.get("bae_audio_stack"):
             from . import audiofx
 
@@ -590,7 +594,7 @@ class BAE_OT_controller(bpy.types.Operator):
         if not item:
             return {"CANCELLED"}
         self.title = item["name"]
-        self.dropdown = "options" in item
+        self.dropdown = "options" in item and item.get("preset") != "P04.08"
         self.options = "、".join(item.get("options", []))
         return ctx.window_manager.invoke_props_dialog(self, width=330, confirm_text="确定")
 

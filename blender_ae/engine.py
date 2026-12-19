@@ -500,10 +500,10 @@ def change_span(scene, row, new):
         return
     scale = new.stretch / old.stretch
     delta = new.origin - old.origin
-    if scale != 1:
-        animation.transform_keys(row.obj, old.first, scale)
-    elif abs(delta) > 1e-6:
-        animation.transform_keys(row.obj, 0, delta=delta)
+    if scale != 1 or abs(delta) > 1e-6:
+        # Compose translation with retiming, even when the layer was trimmed
+        # or a settings dialog changes its start and stretch in one operation.
+        animation.transform_keys(row.obj, old.origin, scale, delta)
     new.store(row)
     from . import markers
 
@@ -565,6 +565,8 @@ def copy_object(src):
         if m.type == "NODES" and m.node_group and not m.node_group.get("bae_anchor"):
             m.node_group = m.node_group.copy()
             animation.isolate(m.node_group)
+            if n := m.node_group.nodes.get("BA.TrimMaterial"):
+                n.inputs["Material"].default_value = clone.active_material
             if m.node_group.nodes.get("BA.WarpPoints"):
                 from . import warp
 

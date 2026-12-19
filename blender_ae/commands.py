@@ -556,7 +556,7 @@ def _run(ctx, cmd):
         else:
             kind = "CUSTOM" if op == "custom" else args[0]
             item = catalog.apply(s, r, kind) if kind in catalog.RECORDS else materials.add(r.obj, kind)
-            if kind in catalog.CONTROLLERS:
+            if kind in catalog.CONTROLLERS and kind != "P04.08":
                 canvas.status["text"] = "右键单击要控制的参数或秒表，选择关联控件"
             if kind in catalog.ANIM:
                 canvas.key_selection.clear()

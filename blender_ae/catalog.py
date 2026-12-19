@@ -339,6 +339,7 @@ PRESET_FILTERS = {
 }
 FILTER_MODULE.update(dict.fromkeys(PRESET_FILTERS, "creative"))
 BEHAVIOR = {
+    "P04.22": "RANDOM_COLOR",
     "P04.04": "BELOW_IN",
     "P04.07": "BELOW_OUT",
     "P04.09": "MARK_OPACITY",
@@ -352,12 +353,14 @@ BASIC = {"INVERT", "CHECK", "BRIGHT", "HUE", "EXPOSURE", "MONO"}
 AUDIO = {f"E01.{i:02d}" for i in range(10)} | {f"P13.{i:02d}" for i in range(7)} | {"P08.16"}
 VECTORS = {k for k in RECORDS if k[:3] in {"P09", "P10", "P11", "P12"}}
 CONTROLLERS = {k for k in RECORDS if k.startswith("E08.")} | {
+    "P04.08",
     "P04.24",
     "P04.25",
     "P04.26",
     "P07.13",
     "P08.54",
 }
+TRIM = {"P04.14", "P04.15"}
 ANIM = {}
 for i, mode in enumerate(("bungee", "fade", "flicker", "grow", "pop", "shrink", "slide", "spin", "tumble")):
     ANIM[f"P00.{i:02}"] = (mode, "in")
@@ -431,6 +434,8 @@ ANIM.update(
 
 
 def status(code):
+    if code in TRIM:
+        return "近似"
     if code in VECTORS or code in CONTROLLERS or code in LETTER_PRESETS or code in BEHAVIOR:
         return "近似"
     if code in AUDIO:
@@ -473,6 +478,10 @@ def apply(scene, row, code):
 
     if status(code) == "待实现":
         raise ValueError("该项目仍待实现")
+    if code in TRIM:
+        from . import trim
+
+        return trim.apply(scene, row, code)
     if code in BEHAVIOR:
         from . import markers
 

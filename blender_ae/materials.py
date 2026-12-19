@@ -589,6 +589,8 @@ def mod_controls(m):
         for s in m.node_group.interface.items_tree:
             if s.item_type != "SOCKET" or s.in_out != "INPUT" or s.hide_in_modifier:
                 continue
+            if m.node_group.get("bae_layerfx") == "TRIM_PATHS" and s.name in {"距入点", "距出点"}:
+                continue
             if m.node_group.get("bae_lettering") and s.name == "文字图层时间":
                 continue
             kind = kinds.get(s.socket_type)
@@ -608,6 +610,11 @@ def mod_controls(m):
                             ch.unit, ch.step = "帧/秒", 0.01
                         elif s.name == "数值":
                             ch.step = 0.1
+                    if m.node_group.get("bae_layerfx") == "TRIM_PATHS":
+                        if s.name in {"入场时长", "离场时长"}:
+                            ch.unit, ch.step = "s", 0.01
+                        elif s.name == "描边宽度":
+                            ch.unit, ch.step = "m", 0.002
                     if m.node_group.get("bae_layerfx") == "LIQUIFY":
                         if s.name in {"画笔压力", "扭曲百分比", "湍流抖动"}:
                             ch.unit, ch.step = "%", 0.5

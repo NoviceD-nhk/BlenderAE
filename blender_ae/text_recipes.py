@@ -121,32 +121,16 @@ add("24.15 08.41", "enter", rx=180, unit="line")
 add("24.19", "alternating", x=6, unit="line")
 add("24.21", "type", delay=1.9)
 add("24.22", "enter", x=-5, unit="line", delay=0.75)
-add("25.00", "orbit", radius=1.8, frequency=1)
-add("25.02", "hop", y=0.13, frequency=9.5)
-add("25.04", "swing", rz=32, frequency=2)
-add("25.06", "wave", y=0.72, x=0.25, frequency=1)
-add("25.07", "hop", y=0.85, frequency=2)
-add("25.08", "bounce", scale=0.015, y=-0.76)
-add("25.09", "bounce", x=-3, y=0.14)
-add("25.10 08.14", "wave", y=0.33, frequency=4)
-add("25.12", "out", x=6, delay=0.12)
-add("25.13", "spiral", radius=3, frequency=2, order="edge")
-add("25.14", "out", y=-3, rz=28)
-add("25.15", "out", x=5, y=-3)
-add("25.16", "enter", x=-5, y=3)
-add("25.17 08.24", "jitter", x=0.27, y=0.25, frequency=15)
-add("25.18", "hop", y=1.3, frequency=2.7)
-add("25.23 08.50", "orbit", frequency=1, radius=1.43, coil=3)
-add("25.28", "wave", frequency=1.25, y=-0.47, order="center")
-add("25.29", "wave", frequency=3, x=0.15, y=0.5)
-add("25.30", "arc", radius=2.5, x=-4, y=2)
-add("25.31", "spiral", frequency=3, radius=4.5)
-add("25.32", "spiral", frequency=1.5, radius=2.5)
-add("25.33", "bounce", y=-1.1, scale=0.25)
-add("25.34", "wave", frequency=5, x=0.15, y=0.16)
-add("25.35", "step", x=-2, y=-2)
-add("25.36", "arc", radius=2.3, order="center")
-add("25.39", "zig", x=-5, y=0.8, frequency=3)
+for i in range(40):
+    add(
+        f"25.{i:02}",
+        "track",
+        track=i,
+        **({"unit": "line"} if i == 21 else {"unit": "word"} if i == 25 else {}),
+    )
+for alias, i in {14: 10, 24: 17, 40: 21, 42: 22, 50: 23, 62: 38}.items():
+    add(f"08.{alias:02}", "track", track=i, **({"unit": "line"} if i == 21 else {}))
+
 add("26.00", "flutter_out", y=-4.6, rz=135, frequency=2.5, order="random")
 add("26.01", "jitter", frequency=8, x=0.08, y=0.08)
 add("26.02", "arc", frequency=1, radius=2.6, rz=360)

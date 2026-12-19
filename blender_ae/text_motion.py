@@ -304,6 +304,10 @@ class Glyph(LayerGraph):
         p = self.parameter
         progress = self.mul(0.01, p("进度", 0, 0, 100))
         idx, rank, count = self.ordering(spec)
+        if pattern == "track":
+            from . import text_tracks
+
+            return text_tracks.animate(self, self.geometry, spec, idx, rank, progress)
         if pattern == "dynamics":
             from . import text_dynamics
 
@@ -481,6 +485,8 @@ def apply(scene, row, code):
     seconds = (
         1.8 if spec["pattern"] in {"jitter", "hop", "swing", "wave", "pulse", "orbit", "rotate"} else 1.2
     )
+    if spec["pattern"] == "track":
+        seconds = 3.6 if spec["track"] in {1, 3, 11, 13, 17, 21, 22, 25, 26, 27, 33, 34, 39} else 2.4
     last = min(frame + max(1, nearest(seconds * rate(scene))), row.end - 1, scene.frame_end)
     motion = None
     g = Glyph(RECORDS[code].label, MOTION)

@@ -637,7 +637,36 @@ def mod_controls(m):
                         elif s.name == "时间（秒）":
                             ch.unit, ch.step = "s", 1
                     if m.node_group.get("bae_layerfx") == "TEXT_MOTION":
-                        if s.name == "飘落距离":
+                        if s.name in {"水平模糊量", "垂直模糊量"}:
+                            ch.unit, ch.step = "px", 0.5
+                        elif s.name in {
+                            "路径宽度",
+                            "路径高度",
+                            "字距比例",
+                            "路径影响",
+                            "干扰范围",
+                            "干扰不透明度",
+                            "问号大小",
+                            "最小宽度",
+                            "最大高度",
+                            "不透明度",
+                        }:
+                            ch.unit, ch.step = "%", 0.5
+                        elif s.name in {
+                            "飘落距离",
+                            "起始边距",
+                            "字符间距",
+                            "后缀间距",
+                            "跳跃高度",
+                            "插入高度",
+                            "垂直幅度",
+                            "水平幅度",
+                            "颠簸高度",
+                            "锚点 X",
+                            "锚点 Y",
+                            "抬升高度",
+                            "基线高度",
+                        }:
                             ch.unit, ch.step = "m", 0.01
                         elif s.name in {"图形比例", "图形不透明度"}:
                             ch.unit, ch.step = "%", 0.5

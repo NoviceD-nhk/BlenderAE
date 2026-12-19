@@ -36,11 +36,22 @@ def apply(scene, row, code):
     duration = min(row.end - 1, scene.frame_end) - start
     if animated and not (start >= row.first and duration > 0):
         raise ValueError("请将播放头放在图层内并留出至少两帧")
-    if code.startswith(("P33", "P35", "P08")):
+    if code in {"P08.34", "P08.35"}:
+        pass
+    elif code.startswith(("P33", "P35", "P08")):
         duration = min(duration, nearest(rate(scene) * 0.8))
     elif not code.startswith(("P03", "P14")):
         duration = min(duration, nearest(rate(scene) * 1.5))
     added = []
+
+    def fit(kind, label, value):
+        if kind == "NOISE" and code.startswith("P03") and label.startswith("缩放"):
+            from .layerfx import pixel_size
+
+            w, h = row.obj.get("bae_size", (1, 1))
+            return max(1, value * min(1, w / (720 * pixel_size(row.obj)), h / (480 * pixel_size(row.obj))))
+        return value
+
     try:
         for item in recipe:
             kind, values = item[:2]
@@ -55,8 +66,13 @@ def apply(scene, row, code):
             if len(recipe) == 1:
                 n.label = catalog.RECORDS[code].label
             n["bae_preset"] = code
+            if code in {"P14.05", "P08.34"}:
+                width = row.obj.get("bae_size", (scene.bae.width,))[0]
+                n.inputs["源点"].default_value = (-width * 0.518, 0, 0)
+                n.inputs["方向"].default_value = (width * 0.519, 0, 0)
             controlled = {ch.label: ch for _, ch in materials.fx_controls(n) if ch.custom}
             for name, val in values.items():
+                val = fit(kind, name, val)
                 if name in controlled:
                     controlled[name].set(0, val)
                     continue
@@ -64,10 +80,21 @@ def apply(scene, row, code):
             if len(item) == 3:
                 for label, values in item[2].items():
                     sock = n.inputs[label]
-                    ch = animation.Channel(sock, "default_value", label)
+                    indices = tuple(range(len(values[0]))) if isinstance(values[0], tuple) else ()
+                    ch = controlled.get(label) or animation.Channel(
+                        sock, "default_value", label, indices or (0,), indexed=bool(indices)
+                    )
                     for i, value in enumerate(values):
                         frame = start + nearest(duration * i / (len(values) - 1))
-                        ch.set(0, value)
+                        if indices:
+                            for j, coord in enumerate(value):
+                                if kind == "NOISE" and label == "偏移（湍流）":
+                                    from .layerfx import pixel_size
+
+                                    coord = coord * row.obj["bae_size"][j] / pixel_size(row.obj)
+                                ch.set(j, coord)
+                        else:
+                            ch.set(0, fit(kind, label, value))
                         ch.insert(frame)
                     if len(values) > 2 and label not in {"随机种子", "相位", "方向"}:
                         for frame in ch.times():

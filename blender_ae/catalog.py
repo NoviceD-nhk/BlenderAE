@@ -225,6 +225,14 @@ FX.update(LETTER_FX)
 # These use the same layer-local, re-sampleable shader as the other filters.
 # Keep this registry importable by the offline catalog without importing bpy.
 FILTERS = {
+    "generators": {
+        "E09.01": "ADV_LIGHTNING",
+        "E14.04": "LIGHTNING",
+        "E09.06": "LIGHT_BURST",
+        "E09.07": "LIGHT_RAYS",
+        "E09.09": "THREADS",
+        "E09.16": "MANDELBROT",
+    },
     "immersive": {
         "E10.00": "VR_BLUR",
         "E10.01": "VR_ABERRATION",

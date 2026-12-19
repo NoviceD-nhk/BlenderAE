@@ -523,7 +523,6 @@ def stylize(g):
             width = 1
             weight = 1
         # Sobel gradients, with independent RGB components.
-        taps = [c for c, _ in ring(g, width, width)][1:]
 
         def grad(offset):
             v = (0, 0, 0)
@@ -531,7 +530,17 @@ def stylize(g):
                 v = g.vec("ADD", v, g.scale(taps[(i + offset) % 8], w))
             return v
 
-        dx, dy = grad(0), grad(2)
+        if g.kind == "EDGES" and g.procedural:
+            # Adjacent differences keep procedurally generated footage from
+            # compiling eight full copies of the source texture shader.
+            def adjacent(x, y):
+                c, _ = g.sample(g.offset(x, y), repeat=1)
+                return g.scale(g.vec("SUBTRACT", c, g.color), 4)
+
+            dx, dy = adjacent(1, 0), adjacent(0, 1)
+        else:
+            taps = [c for c, _ in ring(g, width, width)][1:]
+            dx, dy = grad(0), grad(2)
         mag = g.vec("ADD", g.vec("MULTIPLY", dx, dx), g.vec("MULTIPLY", dy, dy))
         edge = g.vec(
             "MINIMUM", g.scale(g.combine(*(g.op("SQRT", v) for v in g.parts(mag))), weight), (1, 1, 1)
@@ -556,6 +565,10 @@ def build(obj, kind):
 
         scene = references.scene_of(obj) or bpy.context.scene
         row = scene.bae.layers.get(obj.get("bae_id", ""))
+        if kind == "EDGES":
+            from . import materials
+
+            g.procedural = any(n.get("kind") in {"NOISE", "FINE", "CLOUD"} for n in materials.effects(obj))
         g.fps = rate(scene)
         g.movie_fps = (
             row.media_fps

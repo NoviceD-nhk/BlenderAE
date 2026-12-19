@@ -757,11 +757,19 @@ def change(obj, uid, action):
             from . import sampling
 
             unused = list(sampling.samplers(old_tree))
+            kernels = {
+                n.node_tree
+                for n in old_tree.nodes
+                if getattr(n, "node_tree", None) and n.node_tree.get("bae_iteration")
+            }
             bank = old_tree.nodes.get("BA.Measurements") if old_tree.get("bae_signal") else None
             img = bank.image if bank else None
             table = next((n.image for n in old_tree.nodes if n.get("bae_table_tap") and n.image), None)
             bpy.data.node_groups.remove(old_tree)
             sampling.cleanup(unused)
+            for group in kernels:
+                if not group.users:
+                    bpy.data.node_groups.remove(group)
             if table and not table.users and table.get("bae_table"):
                 bpy.data.images.remove(table)
             if img and not img.users and img.get("bae_samples"):

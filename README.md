@@ -128,9 +128,15 @@
 
 为避免左右眼在经度接缝处混色，VR 素材图像取样使用最近邻，放大时可能出现锯齿。转换器支持等距柱状、全天幕鱼眼、球形贴图、水平与垂直十字立方体、透视平面。输出仍占当前图层范围，需自己指定目标合成的宽高比。
 
+## 闪电、纹理和分形
+
+- 选普通图层添加「高级闪电」，调整「源点」和「方向」，给「传导率状态」打帧。默认只输出闪电，可勾选「在原始图像上合成」。旧版「闪电」会随图层时间自动跳动。放电分支和 Alpha 障碍使用局部近似，分叉数量有限。
+- 「分形」用可编辑的复数迭代节点生成曼德布罗特和朱莉娅图形，支持二次、三次和反向映射，最多 48 次。「CC 光线缩放 2.5」与「CC 光束」用 18 个位置取样，「CC 线状穿梭」按经纬交叠模拟。
+- 「背景」分类和「合成纹理」分类的预设均有独立实现。幻影、电路、扭曲闪电等会写入分形杂色、颜色和关键帧。小图层会按尺寸缩小纹理。电路对程序纹理用相邻差分提取边缘，部分预设省略二次模糊或辉光，纹理和配色无法逐像素一致。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 227 个效果、562 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 233 个效果、574 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

@@ -154,16 +154,19 @@ class Fractal(Shader):
         w = self.choose(loop, self.mul(turns, 1.9), self.mul(radius, self.sine(phase)))
         return self.add(z, self.add(0.317, self.mul(seed, 0.721))), self.add(w, 0.631)
 
-    def interpolation(self, xy, mode):
+    def interpolation(self, xy, mode, detail):
         # Lock block samples to cell centres. The continuous variants warp
         # the fractional cell coordinates before the Perlin interpolation.
-        cell = self.vec("FLOOR", xy)
         f = self.vec("FRACTION", xy)
         centered = self.vec("SUBTRACT", f, (0.5, 0.5, 0))
         cubic = self.vec("MULTIPLY", centered, self.vec("MULTIPLY", f, self.vec("SUBTRACT", (1, 1, 0), f)))
         strength = self.minus(self.mul(2, self.test(mode, 4)), self.test(mode, 2))
         continuous = self.vec("ADD", xy, self.scale(cubic, strength))
-        blocks = self.vec("ADD", cell, (0.5, 0.5, 0))
+        # Sample the detail band on its finest resolvable lattice so a
+        # high complexity block pattern keeps its smaller cells.
+        grid = self.pow(2, self.minimum(8, detail))
+        cell = self.vec("FLOOR", self.scale(xy, grid))
+        blocks = self.scale(self.vec("ADD", cell, (0.5, 0.5, 0)), self.div(1, grid))
         return self.mix(self.test(mode, 1), continuous, blocks)
 
     def layers(self, coord, parallax, size, mode, kind):
@@ -195,7 +198,7 @@ class Fractal(Shader):
         coord = self.vec("ADD", coord, self.scale(self.combine(y, self.mul(x, -1)), warp))
 
         def sample(pos, detail, label):
-            local = self.interpolation(self.vec("SUBTRACT", pos, parallax), mode)
+            local = self.interpolation(self.vec("SUBTRACT", pos, parallax), mode, detail)
             xyz = self.vec("ADD", local, self.combine(0.141, 0.721, z))
             n = self.make("TexNoise")
             n.label = label
@@ -205,7 +208,9 @@ class Fractal(Shader):
             self.wire(w, n.inputs["W"])
             self.wire(1, n.inputs["Scale"])
             self.wire(detail, n.inputs["Detail"])
-            self.wire(self.minimum(1, influence), n.inputs["Roughness"])
+            roughness = self.minimum(1, influence)
+            roughness = self.mul(roughness, self.choose(self.op("GREATER_THAN", kind, 15.5), 1, 0.59))
+            self.wire(roughness, n.inputs["Roughness"])
             self.wire(magnify, n.inputs["Lacunarity"])
             self.wire(0, n.inputs["Distortion"])
             return n.outputs["Fac"]
@@ -234,7 +239,7 @@ class Fractal(Shader):
         bumps = self.abs(self.minus(mean, base))
         variants = {
             2: self.pow(ridge, 0.66),
-            3: ridge,
+            3: self.mul(1.85, ridge),
             4: self.mul(1.9, self.pow(ridge, 1.6)),
             6: self.add(value, self.mul(0.7, self.minus(base, 0.5))),
             7: self.inv(self.minimum(1, self.mul(1.6, ridge))),
@@ -245,7 +250,7 @@ class Fractal(Shader):
             13: self.div(self.op("FLOOR", self.mul(9, value)), 8),
             14: self.add(0.5, self.mul(2, self.minus(mean, base))),
             15: self.mul(bumps, 4),
-            16: self.exp_strands(value, 19),
+            16: self.exp_strands(value, 7.5),
             17: self.exp_strands(mean, 51),
         }
         out = value

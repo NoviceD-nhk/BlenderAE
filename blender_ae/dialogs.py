@@ -592,6 +592,63 @@ class BAE_OT_controller(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class BAE_OT_color_table(bpy.types.Operator):
+    bl_idname = "bae.color_table"
+    bl_label = "选择颜色映射文件"
+    bl_options = {"UNDO"}
+    filepath: StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
+    filter_glob: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    uid: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    fx: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    kind: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+
+    def find(self, ctx):
+        row = ctx.scene.bae.layers.get(self.uid)
+        if not row or row.locked or not row.obj:
+            raise ValueError("图层不可用")
+        effect = None
+        if self.fx:
+            effect = next((n for n in materials.effects(row.obj) if n.get("bae_fx") == self.fx), None)
+            if not effect:
+                raise ValueError("效果已删除")
+            self.kind = effect.get("kind", "")
+        if self.kind not in {"AMP", "LUT"}:
+            raise ValueError("此效果不支持载入映射")
+        return row, effect
+
+    def invoke(self, ctx, event):
+        from . import color_tables
+
+        try:
+            self.find(ctx)
+        except ValueError as exc:
+            self.report({"WARNING"}, str(exc))
+            return {"CANCELLED"}
+        self.filter_glob = ";".join("*." + ext for ext in color_tables.EXTS[self.kind])
+        ctx.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, ctx):
+        from . import color_tables
+
+        new = None
+        try:
+            row, fx = self.find(ctx)
+            name, data = color_tables.read(self.filepath, self.kind)
+            if not fx:
+                new = fx = materials.add(row.obj, self.kind)
+            color_tables.apply(fx, name, data)
+        except (ValueError, OSError, RuntimeError) as exc:
+            if new:
+                materials.change(row.obj, new["bae_fx"], "delete")
+            self.report({"WARNING"}, str(exc) if isinstance(exc, ValueError) else "载入映射失败")
+            return {"CANCELLED"}
+        ctx.scene.bae.tab = "FX"
+        ctx.scene.bae.inspector_scroll = 0
+        finish(ctx)
+        return {"FINISHED"}
+
+
 class BAE_OT_mesh_options(bpy.types.Operator):
     bl_idname = "bae.mesh_options"
     bl_label = "变形设置"
@@ -640,6 +697,7 @@ class BAE_OT_mesh_options(bpy.types.Operator):
 
 
 CLASSES = [
+    BAE_OT_color_table,
     BAE_OT_mesh_options,
     BAE_OT_controller,
     BAE_OT_color,

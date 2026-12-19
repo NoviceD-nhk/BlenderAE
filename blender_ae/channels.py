@@ -250,6 +250,31 @@ def combiner(g):
     return g.mix(single, pick(g, source, conversions, True), col)
 
 
+def binary(g, a, b):
+    def byte(v):
+        return g.vec(
+            "FLOOR",
+            g.vec(
+                "MULTIPLY_ADD",
+                g.vec("MINIMUM", g.vec("MAXIMUM", v, (0, 0, 0)), WHITE),
+                (255, 255, 255),
+                (0.5, 0.5, 0.5),
+            ),
+        )
+
+    ia, ib = byte(a), byte(b)
+    bits = (0, 0, 0)
+    for i in range(8):
+
+        def bit(x):
+            return g.vec("FLOOR", g.scale(g.vec("FRACTION", g.scale(x, 0.5 / (1 << i))), 2))
+
+        bits = g.vec("ADD", bits, g.scale(g.vec("MULTIPLY", bit(ia), bit(ib)), 1 << i))
+    both = g.scale(bits, 1 / 255)
+    total = g.scale(g.vec("ADD", ia, ib), 1 / 255)
+    return both, total
+
+
 def arithmetic(g):
     op = g.option(
         "运算符",
@@ -276,27 +301,7 @@ def arithmetic(g):
     amount = g.inv(opacity(g))
 
     def math3(a, b):
-        def byte(v):
-            return g.vec(
-                "FLOOR",
-                g.vec(
-                    "MULTIPLY_ADD",
-                    g.vec("MINIMUM", g.vec("MAXIMUM", v, (0, 0, 0)), WHITE),
-                    (255, 255, 255),
-                    (0.5, 0.5, 0.5),
-                ),
-            )
-
-        ia, ib = byte(a), byte(b)
-        bits = (0, 0, 0)
-        for i in range(8):
-
-            def bit(x):
-                return g.vec("FLOOR", g.scale(g.vec("FRACTION", g.scale(x, 0.5 / (1 << i))), 2))
-
-            bits = g.vec("ADD", bits, g.scale(g.vec("MULTIPLY", bit(ia), bit(ib)), 1 << i))
-        both = g.scale(bits, 1 / 255)
-        total = g.scale(g.vec("ADD", ia, ib), 1 / 255)
+        both, total = binary(g, a, b)
         out = pick(
             g,
             op,

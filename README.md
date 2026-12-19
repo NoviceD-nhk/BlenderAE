@@ -50,6 +50,12 @@
 
 [实测报告](docs/图层效果实测.html)包括两套程序输出的八组原始 PNG、差值、参数以及测试条件。可下载或从本地直接打开。AE 23.6 安装目录里的 `Corner_Pin.aex` 和 `Drop_Shadow.aex` 是已编译文件。项目使用普通图层的 API 观测结果、原始测试画面和 [Adobe 的扭曲效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)、[透视效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/perspective-effects.html)、[模糊和锐化说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/blur-sharpen-effects.html)做独立实现。运行插件、构建和回归测试都不启动 AE。
 
+## 颜色查找表与滤镜
+
+双击「应用颜色 LUT」会打开文件选择器。支持 .cube、.3dl、.look 和 .csp。重新选择时点效果控件里的「选择 LUT」。使用 Blender 5.3 自带的 OpenColorIO 读取文件，在 0 到 1 的区间生成 64³ 个浮点采样并打包进 .blend。可以选 sRGB 或线性取样，超范围输入和突变曲线可能与原始查找表有差别。「PS 任意映射」读取 1、3、4 通道的 8 位 .amp，支持相位和 Alpha。Cineon 采用 [10 位对数转换](https://colour.readthedocs.io/en/latest/generated/colour.models.log_encoding_Cineon.html)，默认黑场 95，白场 685。
+
+参照 [Adobe 实用工具](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/utility-effects.html)、[颜色校正](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)和[风格化效果](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/stylize-effects.html)。「范围扩散」放在模糊前面，给矩形素材的滤镜增加透明边界。「中间值」和旧版按九个采样点近似，半径大时与完整邻域计算有差别。「吸管填充」以图层中心为原点取样。「杂色 HLS 自动」和「闪光灯」跟随图层时间。
+
 ## 引用另一图层
 
 例如把「设置遮罩」加在前景上，在「从图层获取遮罩」选择另一张图片，再选 Alpha、明亮度或其他通道。引用普通图层不会移动、隐藏或重新排序它。图层不在画面内也能提供遮罩。按 [Adobe 的输入说明](https://helpx.adobe.com/after-effects/desktop/work-with-compositions/precomposing-and-nesting/precomposing-nesting-pre-rendering.html)，可以选择「源」「蒙版」或「效果和蒙版」。源指变换前的画面，控制层自身的位置、缩放和不透明度不参与取样。
@@ -92,7 +98,7 @@
 
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 173 个效果、517 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 183 个效果、517 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

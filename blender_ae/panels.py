@@ -453,6 +453,7 @@ def inspector(c, ctx, r):
     from . import layerfx
 
     corner_ids = {}
+    tables = {}
     for m in sorted(materials.modifiers(obj), key=lambda item: bool(layerfx.kind_of(item))):
         effect = layerfx.kind_of(m)
         if effect in layerfx.CORNERS:
@@ -475,6 +476,8 @@ def inspector(c, ctx, r):
             )
         )
     for n in materials.effects(obj):
+        if n.node_tree.get("bae_table"):
+            tables[n["bae_fx"]] = n
         inputs = []
         if n.node_tree.get("bae_inputs"):
             from . import references
@@ -538,6 +541,11 @@ def inspector(c, ctx, r):
         y += 3
         if nodes:
             c.btn(11, y, 72, 18, "编辑节点", "nodes", uid, icon="NODETREE", bg=None, col=BLUE, size=10)
+            if uid in tables:
+                label = "选择 LUT" if tables[uid].get("kind") == "LUT" else "选择映射"
+                c.btn(88, y, 70, 18, label, "table", r.name, uid, bg=None, col=BLUE, size=10)
+                if not edited:
+                    c.label(161, y + 9, tables[uid].get("bae_filename", "未选择"), DIM, 9.5, w - 167)
             if uid in corner_ids:
                 controls_name = {
                     "BEZIER_WARP": "调整曲线",
@@ -560,6 +568,8 @@ def inspector(c, ctx, r):
                     if uid in corner_ids
                     else 91
                 )
+                if uid in tables:
+                    left = 160
                 c.label(left, y + 9, "已编辑", GOLD, 9.8, w - left - 12)
             y += 22
         subsection = None

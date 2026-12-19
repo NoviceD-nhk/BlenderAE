@@ -39,6 +39,7 @@ class Filter(Shader):
         pixel = layerfx.pixel_size(obj)
         self.size = (max(1, round(w / pixel)), max(1, round(h / pixel)))
         self.texel = (1 / self.size[0], 1 / self.size[1], 0)
+        self.extent = (w, h)
         self.shared = None
 
     def sample(self, uv, repeat=None):
@@ -550,7 +551,13 @@ def build(obj, kind):
     t = bpy.data.node_groups.new(catalog.RECORDS[code].label, "ShaderNodeTree")
     try:
         g = Filter(t, kind, obj)
-        if kind in channels.KINDS:
+        from . import photofx, references
+        from .timing import rate
+
+        if kind in photofx.KINDS:
+            g.fps = rate(references.scene_of(obj) or bpy.context.scene)
+            color = photofx.build(g)
+        elif kind in channels.KINDS:
             color = channels.build(g)
         elif kind in layerfx.SHADOWS:
             color = shadow(g, obj)

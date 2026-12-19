@@ -137,7 +137,11 @@ class Source(Shader):
                 if sock.links:
                     self.pending.append((sock.links[0].from_socket, local.inputs[i]))
                 continue
-            if sock.is_linked or not hasattr(sock, "default_value") or sock.hide_value:
+            if (
+                sock.is_linked
+                or not hasattr(sock, "default_value")
+                or (sock.hide_value and sock.name != "图层时间（秒）")
+            ):
                 continue
             out = connect_parameter(node, sock)
             if out:

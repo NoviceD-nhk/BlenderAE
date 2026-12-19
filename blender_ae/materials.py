@@ -354,7 +354,7 @@ def add(obj, kind):
         pic = t.nodes.get("BA.Image")
         if pic and pic.inputs[0].is_linked and not t.nodes.get("BA.UV"):
             raise ValueError("贴图已有自定义坐标，请在材质里编辑")
-    from . import filters
+    from . import filters, photofx
 
     if kind in {"SPECTRUM", "WAVEFORM"}:
         from . import sound_view
@@ -365,13 +365,17 @@ def add(obj, kind):
 
         built = fractal.build(obj, kind)
     else:
-        built = filters.build(obj, kind) if kind in filters.KINDS else group(kind)
+        built = filters.build(obj, kind) if kind in filters.KINDS or kind in photofx.KINDS else group(kind)
     n = node(t, "ShaderNodeGroup", -220, 0)
     n.node_tree = built
     n.label = n.node_tree.name.split(".")[0]
     n["bae_fx"] = unique()
     n["kind"] = kind
     n.width = 190
+    if built.get("bae_clock"):
+        from . import effect_time
+
+        effect_time.initialize(obj, n)
     if built.get("bae_inputs"):
         from . import references
 
@@ -462,9 +466,15 @@ def fx_controls(n):
                     "匹配容差",
                     "匹配柔和度",
                     "第二个图层不透明度",
+                    "强度",
+                    "随机闪光概率",
                 }:
                     ch.unit, ch.step = "%", 0.5
-                elif ch.label in {"方向", "描边角度", "旋转"} and not ch.choices:
+                elif ch.label in {"闪光持续时间", "闪光间隔时间"}:
+                    ch.unit, ch.step = "s", 0.01
+                elif (
+                    ch.label in {"方向", "描边角度", "旋转", "相位", "演化", "灯光方向"} and not ch.choices
+                ):
                     ch.unit, ch.step = "°", 0.5
                 elif ch.label in {
                     "距离",
@@ -476,6 +486,9 @@ def fx_controls(n):
                     "模糊长度",
                     "羽化",
                     "宽度",
+                    "像素",
+                    "边界",
+                    "采样半径",
                     "最大水平置换",
                     "最大垂直置换",
                     "最大模糊",
@@ -713,8 +726,11 @@ def change(obj, uid, action):
             unused = list(sampling.samplers(old_tree))
             bank = old_tree.nodes.get("BA.Measurements") if old_tree.get("bae_signal") else None
             img = bank.image if bank else None
+            table = next((n.image for n in old_tree.nodes if n.get("bae_table_tap") and n.image), None)
             bpy.data.node_groups.remove(old_tree)
             sampling.cleanup(unused)
+            if table and not table.users and table.get("bae_table"):
+                bpy.data.images.remove(table)
             if img and not img.users and img.get("bae_samples"):
                 bpy.data.images.remove(img)
     else:

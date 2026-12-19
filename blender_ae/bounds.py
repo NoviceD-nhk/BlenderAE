@@ -121,11 +121,13 @@ def sync(obj, stack, alpha):
     pixel = layerfx.pixel_size(obj)
     padding = []
     if rectangular(obj):
-        for n in stack:
+        for i, n in enumerate(stack):
             if n.mute:
                 continue
             kind = n.get("kind")
-            if kind == "DISPLACE" and n.inputs.get("扩展输出"):
+            if kind == "GROW_BOUNDS" and any(not fx.mute for fx in stack[i + 1 :]):
+                padding.append((n.inputs["像素"], pixel))
+            elif kind == "DISPLACE" and n.inputs.get("扩展输出"):
                 toggle = n.inputs["扩展输出"]
                 padding.extend(
                     [(n.inputs["最大水平置换"], pixel, toggle), (n.inputs["最大垂直置换"], pixel, toggle)]

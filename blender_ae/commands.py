@@ -87,6 +87,9 @@ def _run(ctx, cmd):
         expressions.bind(s, row, args[1])
         finish(ctx, sync=False)
         return OK
+    if op == "table":
+        bpy.ops.bae.color_table("INVOKE_DEFAULT", uid=args[0], fx=args[1])
+        return UI
     if op == "mesh_options":
         bpy.ops.bae.mesh_options("INVOKE_DEFAULT", uid=args[0], modifier=args[1])
         return UI
@@ -469,6 +472,9 @@ def _run(ctx, cmd):
             return OK
         if not r or not r.obj or r.locked:
             raise ValueError("请先选择一个未锁定的图层")
+        if op == "add" and catalog.FX.get(args[0]) in {"AMP", "LUT"}:
+            bpy.ops.bae.color_table("INVOKE_DEFAULT", uid=r.name, kind=catalog.FX[args[0]])
+            return UI
         if op == "remap":
             engine.remap(s, r)
             finish(ctx)

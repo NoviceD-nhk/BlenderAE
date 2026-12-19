@@ -122,9 +122,12 @@ def add(obj, kind):
                 g.boolean("反转蒙版")
         else:
             g.option("解算方法", 1, ("自动检测", "常规场景", "大致平坦", "三脚架摇摄"))
+            g.option("镜头类型", 3, ("固定视角", "变焦", "指定视角"))
             g.parameter("水平视角", 53.13, 5, 160)
             g.boolean("显示跟踪点", True)
+            g.option("跟踪点类型", 1, ("已解算的三维点", "原始二维点"))
             g.parameter("跟踪点大小", 2.0, 1, 10)
+            g.point("定位点", 0.0, 0.0)
         g.boolean("详细分析")
         m = g.put(obj, data)
     except Exception:
@@ -304,6 +307,9 @@ def complete(scene, row, m, path, analysis):
     t["bae_analysis"] = f"{path}|{os.stat(path).st_mtime_ns}"
     t["bae_error"] = float(result.metrics[:, 2].mean())
     t["bae_count"] = result.n
+    if layerfx.kind_of(m) == CAMERA:
+        source = materials.tree_for(row.obj).nodes["BA.Image"]
+        camera_solve.describe(t, result, source.image.size[0] / result.size[0])
     if "bae_note" in t:
         del t["bae_note"]
     refresh(scene, row)
@@ -468,6 +474,8 @@ def panel(c, y, w, row, m):
     c.btn(90, y, 68, 18, title, "track", m.name, "analyze", bg=None, col=BLUE, size=10)
     if kind in {PLANAR, SHAPE}:
         c.btn(163, y, 67, 18, "钢笔路径", "tool", "PEN", bg=None, col=BLUE, size=10)
+    if kind == CAMERA and count and not task:
+        c.btn(163, y, 72, 18, "重新解算", "track", m.name, "solve", bg=None, col=BLUE, size=10)
     y += 21
     if task:
         message = task["message"]
@@ -491,7 +499,7 @@ def panel(c, y, w, row, m):
         if kind in {PLANAR, SHAPE}:
             buttons = (("创建蒙版", "mask"), ("创建空对象", "null"), ("应用四角…", "pin"))
         if kind == CAMERA:
-            buttons = (("创建摄像机", "camera"), ("创建定位空对象", "landmark"))
+            buttons = (("摄像机", "camera"), ("空对象", "landmark"), ("纯色", "solid"), ("文字", "text"))
         if buttons:
             for i, (label, action) in enumerate(buttons):
                 span = min((w - 24) / len(buttons), 100.0)
@@ -530,19 +538,38 @@ def draw(ctx, row):
             continue
         i = result.index(film.frame_at(ctx.scene, row, ctx.scene.frame_current_final))
         points = result.samples(i)[:, 1:]
+        selected = -1
+        if layerfx.kind_of(m) == CAMERA and opts.get("跟踪点类型", 1) == 1 and "xyz" in result.data:
+            from . import camera_solve
+
+            points = camera_solve.projected(result, i)
+            try:
+                selected = camera_solve.choose(
+                    result, i, (opts["定位点"][:2] / row.obj["bae_size"] + 0.5) * result.size
+                )
+            except ValueError:
+                pass
         coords = (points / result.size - 0.5) * row.obj["bae_size"]
         offset = anchor(row.obj)
         mw = row.obj.matrix_world
         c = canvas.Canvas(ctx, "POINTS")
         radius = opts.get("跟踪点大小", 2.0)
-        for x, y in coords:
+        for j, (x, y) in enumerate(coords):
+            if (
+                not np.isfinite(x + y)
+                or abs(x) > row.obj["bae_size"][0] * 0.5
+                or abs(y) > row.obj["bae_size"][1] * 0.5
+            ):
+                continue
             pos = location_3d_to_region_2d(ctx.region, ctx.region_data, mw @ (Vector((x, y, 0)) - offset))
             if pos is None:
                 continue
             u, v = c.coords(*pos)
             if 0 <= u <= c.width and 0 <= v <= c.height:
                 c.dot(u, v, radius + 1, "092d39")
-                c.dot(u, v, radius, "67d3ff")
+                c.dot(
+                    u, v, radius + 2 if j == selected else radius, "ff942f" if j == selected else "67d3ff"
+                )
         c.finish()
         return
 

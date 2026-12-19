@@ -482,6 +482,14 @@ def refresh(scene):
 
 
 def switch_camera(scene):
+    select_camera(scene)
+    if any(r.kind == "MOVIE" and r.obj and r.obj.get("bae_follow") for r in scene.bae.layers):
+        from . import camera_solve
+
+        camera_solve.sync(scene)
+
+
+def select_camera(scene):
     if not scene.bae.auto_camera:
         return
     for r in scene.bae.layers:
@@ -702,6 +710,10 @@ def delete(scene, row):
         scene.sequence_editor.strips.remove(strip)
         audiofx.drop(old)
     obj, owned = row.obj, row.managed
+    if row.kind == "CAMERA" and obj and obj.get("bae_tracked_source"):
+        from . import camera_solve
+
+        camera_solve.sync(scene, removed=obj)
     if owned and obj and obj.rigid_body and bpy.context.scene == scene:
         physics.rigid(obj, "REMOVE")
     if row.kind == "ADJUST":

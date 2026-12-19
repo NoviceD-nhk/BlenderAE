@@ -242,9 +242,15 @@
 2. 使用「Mocha AE 平面跟踪」或「Mocha 形状」时，把播放头放在轮廓清楚的一帧。已有的闭合蒙版可以直接作为跟踪区域。仅用作跟踪参考时先把蒙版模式设为「无」。点「开始分析」向前后两个方向跟踪。选「创建蒙版」会追加一条独立的动画蒙版。也可以创建跟踪空对象，或把四角关键帧应用到另一平面图层。要贴屏幕，建议在目标屏幕四角各画一个点。
 3. 依据 [Adobe 稳定与跟踪说明](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/track-motion/tracking-stabilizing-motion-cs5.html)和 [Boris FX 的平面跟踪与遮罩说明](https://borisfx.com/products/mocha-ae-cc-mocha-for-after-effects/)独立重建。分析本地视频的原始帧，最长边默认 640 像素，详细分析 1056 像素。误差按分析尺寸计，测量数据写入工程。导入后改变素材、参考范围或跟踪区域需重新分析。跟踪与稳定结果为近似，不加载 Mocha 工程或原厂插件。切镜、明显遮挡、缺少纹理和大幅透视变化会影响可靠性。暂不包含边缘合成和逐点羽化。
 
+### 3D 摄像机跟踪器
+
+选择视频，添加「3D 摄像机跟踪器」。在效果控件内开始分析。自动检测会区分常规场景、大致平坦和三脚架摇摄。蓝点是跟踪点，橙点是当前目标。点「定位点」旁的准星，在预览里点选目标位置，回车确认。点击「空对象」「纯色」或「文字」生成对应图层，同时创建需要的摄像机。也可只点「摄像机」。这些是可编辑的 Blender 图层，按导出时的视频计时生成关键帧。底片通过约束跟随跟踪相机，关掉相机切回原机位或删除相机即可解除跟随。保留原有视频层和它的变换。
+
+按 [Adobe 的跟踪器参数说明](https://helpx.adobe.com/after-effects/desktop/work-with-3d-composition/3d-camera-tracker-effect/tracking-3d-camera-movement.html)独立实现。已知镜头时可填水平视角，默认 53.13°。选「固定视角」时会根据透视变化估计视角，依据不足时用填写的值。「变焦」使用首帧视角并估算相对放大率，可能把推拉镜头误作变焦。更改设置后可点「重新解算」复用原跟踪点。平均误差指保留的跟踪点投回源视频后的像素距离，低误差不保证绝对空间尺度。请用正对画面、等比缩放的单段视频。强烈镜头畸变和长时间遮挡可能导致失败。跟踪点为预览辅助，不进入渲染。暂不含自动接影层、手动删除跟踪点和镜头畸变标定。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 288 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 289 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

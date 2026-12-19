@@ -659,9 +659,8 @@ def inspector(c, ctx, r):
                     vector
                     and ch.unit == "m"
                     and len(ch.indices) == 2
-                    and tag.startswith("fx:")
+                    and (tag.startswith("fx:") or tag.startswith("mod:") and uid not in corner_ids)
                     and obj.get("bae_size")
-                    and not uid.startswith("m:")
                 )
                 c.label(
                     29,

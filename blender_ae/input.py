@@ -404,7 +404,7 @@ class BAE_OT_input(bpy.types.Operator):
             if kind!='bar' or not row.selected or event.ctrl or event.shift:
                 model.select(ctx.scene,row,toggle=event.ctrl,extend=event.shift)
             if self.double and not event.ctrl and not event.shift:
-                if row.kind=='COMP':
+                if row.source:
                     return commands.run(ctx,('enter',row.name),self.report)
                 if kind in {'select','asset'}:
                     return commands.run(ctx,('layer_settings',row.name),self.report)

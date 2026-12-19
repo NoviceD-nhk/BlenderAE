@@ -214,8 +214,9 @@ def draw_time(c,ctx):
             c.hit(78,y,18,ROW,'expand',r.name)
             c.rect(99,center-5,10,10,color)
             c.label(116,center,r.title,QUIET if r.locked or not r.enabled else TEXT,11.5,left-200)
-            if r.kind=='COMP':
-                c.label(left-81,center,'☀',GOLD,12)
+            if r.source:
+                c.label(left-83,center,'☀',GOLD if r.kind=='COMP' else QUIET,13)
+                c.hit(left-90,y,21,ROW,'collapse',r.name)
             elif r.obj and materials.effects(r.obj):
                 c.label(left-83,center,'fx',BLUE,10.7)
                 c.hit(left-88,y,20,ROW,'fx_tab',r.name)

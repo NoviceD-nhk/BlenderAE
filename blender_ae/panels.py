@@ -142,7 +142,7 @@ def project(c,ctx):
             c.hit(0,y,w,24,'project',target.name)
         y+=24
     for r in p.layers:
-        if r.kind not in {'IMAGE','MOVIE','SOUND','PSD','COMP'}:
+        if r.kind not in {'IMAGE','MOVIE','SOUND','PSD','COMP','FLAT'}:
             continue
         if y>=c.top-4 and y<h-34:
             if r.selected:

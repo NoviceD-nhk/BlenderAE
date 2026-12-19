@@ -278,6 +278,14 @@ def spawn(scene, parent, path, collection):
 
 
 def rebuild(scene,row):
+    if row.kind=='FLAT':
+        from . import flat
+        if flat.eligible(row.source.bae.layers):
+            flat.rebuild(scene,row)
+            return
+        row.kind='COMP'
+        canvas.status['text']='内部已有立体或复杂图层，已启用共享三维空间'
+        engine.set_range(row,False)
     remove_proxies(scene,row.name)
     if row.source and row.obj:
         spawn(scene,row.obj,[(scene,row)],engine.container(scene))
@@ -300,6 +308,11 @@ def owners(obj):
 
 def retime(scene,row,*,timing=True):
     if not row.source or not row.obj:
+        return
+    if row.kind=='FLAT':
+        if timing:
+            from . import flat
+            flat.retime(scene,row)
         return
     proxies=proxy_objects(scene,row.name)
     if not proxies:
@@ -395,12 +408,23 @@ def nest(scene,title):
     src.bae.layers[0].selected=True
     src.bae.focus=src.bae.layers[0].name
     engine.refresh(src)
-    obj=bpy.data.objects.new(title,None)
+    from . import flat
+    use_plane=flat.eligible(src.bae.layers)
+    w=src.bae.width
+    h=w*engine.aspect(src)
+    obj=bpy.data.objects.new(title,engine.flat_mesh(title,w,h) if use_plane else None)
+    if use_plane:
+        from . import materials
+        materials.add_anchor(obj)
+        materials.create(obj)
+        obj['bae_size']=(w,h)
     obj.empty_display_size=.5
     engine.container(scene).objects.link(obj)
-    row=engine.add_row(scene,obj,'COMP',first=first,duration=end-first,index=index)
+    row=engine.add_row(scene,obj,'FLAT' if use_plane else 'COMP',first=first,duration=end-first,index=index)
     row.source=src
     row.media_length=end-first
+    if use_plane:
+        flat.rebuild(scene,row)
     engine.refresh(scene)
     return row
 

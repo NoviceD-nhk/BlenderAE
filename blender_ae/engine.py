@@ -382,7 +382,7 @@ def refresh(scene):
         if not r.obj:
             continue
         enabled = r.enabled and (not solo or r.solo or r.kind == 'CAMERA')
-        set_range(r, enabled)
+        set_range(r, enabled and not (r.kind=='COMP' and r.obj.type=='MESH'))
         if r.source:
             from . import compositions
             compositions.retime(scene,r,timing=False)
@@ -445,7 +445,7 @@ def copy_object(src):
             if t:
                 animation.isolate(t)
                 for n in t.nodes:
-                    if (n.get('bae_fx') or n.name=='BA.Mask') and n.node_tree:
+                    if (n.get('bae_fx') or n.name in {'BA.Mask','BA.Flat'}) and n.node_tree:
                         n.node_tree = n.node_tree.copy()
                         animation.isolate(n.node_tree)
     for m in clone.modifiers:
@@ -481,6 +481,9 @@ def duplicate(scene, row, cut=None):
         rows[uid].end, copy.first = cut,cut
         update_media(scene,rows[uid])
     update_media(scene, copy)
+    if copy.kind=='FLAT':
+        from . import flat
+        flat.retime(scene,copy)
     refresh(scene)
     return copy
 
@@ -539,7 +542,7 @@ def set_parent(row, parent):
 
 
 def remap(scene, row):
-    if row.kind not in {'COMP','MOVIE'}:
+    if row.kind not in {'COMP','MOVIE','FLAT'}:
         raise ValueError('普通物体请先预合成')
     o = row.obj
     if row.remap:

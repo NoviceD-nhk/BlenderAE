@@ -184,11 +184,11 @@ def effects(obj):
 
 def rewire(obj, stack):
     t = tree_for(obj)
-    src = t.nodes.get("BA.Image") or t.nodes.get("BA.Info")
+    src = t.nodes.get("BA.Flat") or t.nodes.get("BA.Image") or t.nodes.get("BA.Info")
     dest = t.nodes.get("BA.Surface")
     if not src or not dest:
         raise ValueError("材质主链已更改，保留原有接线")
-    color = src.outputs['Color']
+    color = src.outputs[0] if src.name=='BA.Flat' else src.outputs['Color']
     src.location.x = -920 - len(stack) * 230
     for i, n in enumerate(stack):
         n['order'] = i

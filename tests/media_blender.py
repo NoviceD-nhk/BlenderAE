@@ -88,6 +88,34 @@ make_psd(path,128)
 assert psd.reload(s,r)==(2,0)
 assert ch.times()==[0,4]
 print('PSD PASS',flush=True)
+from blender_ae import compositions,flat,deform,model,materials
+group=compositions.nest(s,'手部预合成')
+uid=group.name
+assert group.kind=='FLAT',group.kind
+image=take(s,0)
+print('precomp pixels',image[32,40],image[32,56],flush=True)
+assert image[32,40,0]>.9 and abs(image[32,56,1]-.5)<.06
+more=take(s,4)
+assert more[32,52,0]>.85
+flat.toggle(s,group)
+assert group.kind=='COMP' and len(compositions.proxy_objects(s,uid))==2
+flat.toggle(s,group)
+assert group.kind=='FLAT' and not compositions.proxy_objects(s,uid)
+deform.add_pin(group,(-1,0),0)
+j=deform.add_pin(group,(1,0),0)
+control=animation.channels(group)[j]
+control.set(1,1.2)
+control.insert(3)
+s.frame_set(2)
+compositions.enter(C,group)
+assert C.scene.frame_current==2
+compositions.back(C)
+s.frame_set(3)
+assert abs(animation.channels(s.bae.layers[uid])[j].values()[1]-1.2)<.001
+clone=engine.duplicate(s,s.bae.layers[uid])
+engine.change_span(s,clone,Span.read(clone).retime(200))
+assert clone.source==s.bae.layers[uid].source
+print('ARTWORK PRECOMP PASS',flush=True)
 s=make_scene()
 r=engine.create(s,'SOLID',color=(1,0,0,1))
 for f,color in ((0,(1,0,0,1)),(5,(0,0,1,1))):

@@ -101,6 +101,14 @@ def _run(ctx,cmd):
             ctx.window.scene=target
             canvas.key_selection.clear()
             workspace.refresh_camera(ctx)
+    elif op=='collapse' and args:
+        from . import flat
+        row=p.layers[args[0]]
+        if row.locked:
+            return UI
+        flat.toggle(s,row)
+        finish(ctx)
+        return OK
     elif op=='enter' and args:
         from . import compositions
         compositions.enter(ctx,p.layers[args[0]])
@@ -332,7 +340,7 @@ class BAE_MT_layer(bpy.types.Menu):
                          ('分割图层    Ctrl Shift D','split'),('预合成    Ctrl Shift C','nest'),
                          ('时间伸缩','stretch'),('编辑材质','material'),('添加自制效果','custom')]:
             l.operator('bae.action',text=label).action=op
-        if r.kind in {'MOVIE','COMP'}:
+        if r.kind in {'MOVIE','COMP','FLAT'}:
             l.operator('bae.action',text=('关闭' if r.remap else '启用')+'时间重映射').action='remap'
         if r.kind=='PSD':
             l.operator('bae.action',text='从原 PSD 更新同源图层').action='reload_psd'

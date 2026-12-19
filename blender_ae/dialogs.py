@@ -255,7 +255,8 @@ class BAE_OT_dialog(bpy.types.Operator):
             u.prop(self,'pos')
         elif self.kind=='nest':
             u.prop(self,'title')
-            u.label(text='共享三维空间，保留外部相机和灯光')
+            from . import flat
+            u.label(text='独立画面，可直接打图钉' if flat.eligible(model.selection(s)) else '共享三维空间，保留外部相机和灯光')
         elif self.kind=='help':
             u.use_property_split=False
             for k,val in [('空格','播放或暂停'),('P / S / R / A / T','位置、缩放、旋转、锚点、不透明度'),

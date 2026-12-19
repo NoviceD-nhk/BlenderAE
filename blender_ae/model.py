@@ -12,9 +12,10 @@ LABELS = {
     "SHAPE": ("形状", "79c1cb"), "MESH": ("模型", "80b1e2"), "LIGHT": ("灯光", "edc171"),
     "CAMERA": ("摄像机", "9faadb"), "NULL": ("空对象", "df807c"),
     "COMP": ("预合成", "8397ec"), "OBJECT": ("物体", "8cb9df"),
+    "FLAT": ("预合成", "8397ec"),
     "FIELD": ("力场", "fbab78"), "GEOMETRY": ("几何节点", "86c991"),
 }
-CARDS = {"IMAGE", "MOVIE", "SOLID", "SHAPE", "PSD", "TEXT"}
+CARDS = {"IMAGE", "MOVIE", "SOLID", "SHAPE", "PSD", "TEXT", "FLAT"}
 
 
 class BAELayer(bpy.types.PropertyGroup):

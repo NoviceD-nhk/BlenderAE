@@ -1,0 +1,324 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+import bpy
+from bpy.props import StringProperty
+from . import model, animation, materials, canvas, engine, workspace
+from .dialogs import finish
+from .timing import Span
+
+OK={'FINISHED'}
+UI={'CANCELLED'}
+
+
+def zoom(ctx, times, centre=None):
+    s=ctx.scene
+    p=s.bae
+    n=max(1,s.frame_end-s.frame_start+1)
+    c=canvas.current(ctx)
+    if c and c.track and centre is not None:
+        f=c.track.frame(centre)
+        ratio=(centre-c.track.left)/max(1,c.track.right-c.track.left)
+    else:
+        f=s.frame_current
+        ratio=.5
+    p.zoom=min(max(1,p.zoom*times),max(1,n/3))
+    p.view_start=max(s.frame_start,min(s.frame_end+1-n/p.zoom,f-n/p.zoom*ratio))
+
+
+def set_work(s,side,t):
+    if not s.use_preview_range:
+        s.use_preview_range=True
+        s.frame_preview_start,s.frame_preview_end=s.frame_start,s.frame_end
+    if side=='in':
+        s.frame_preview_start=max(s.frame_start,min(t,s.frame_preview_end))
+    else:
+        s.frame_preview_end=min(s.frame_end,max(t,s.frame_preview_start))
+
+
+def show_props(s,key,append=False):
+    rows=model.selection(s)
+    if not rows:
+        rows=list(s.bae.layers)
+    opened=any(key in r.expanded for r in rows)
+    for r in rows:
+        if append:
+            r.expanded=r.expanded.replace('U','').replace(key,'') + ('' if opened else key)
+        else:
+            r.expanded='' if r.expanded==key else key
+    s.bae.scroll=0
+    focus=model.active(s)
+    if focus:
+        s.bae.scroll=max(0,(s.bae.layers.find(focus.name)-3)*22)
+    canvas.key_selection.clear()
+
+
+def run(ctx, cmd, report):
+    try:
+        return _run(ctx,cmd)
+    except (ValueError,RuntimeError,KeyError,TypeError,ReferenceError) as exc:
+        import traceback
+        if isinstance(exc,ValueError):
+            msg=str(exc)
+        else:
+            traceback.print_exc()
+            msg="操作未完成，请检查选择、材质或当前编辑模式"
+        report({'WARNING'},msg)
+        return UI
+    finally:
+        workspace.redraw(ctx)
+
+
+def _run(ctx,cmd):
+    op,*args=cmd
+    s=ctx.scene
+    p=s.bae
+    r=model.active(s)
+    t=s.frame_current
+    if op in {'settings','new_comp','layer_settings','search','goto','help','nest','stretch'}:
+        if op in {'layer_settings','stretch'} and not (args or r):
+            return UI
+        bpy.ops.bae.dialog('INVOKE_DEFAULT',kind=op,uid=args[0] if args else (r.name if r else ''))
+        return UI
+    if op=='create_menu':
+        bpy.ops.wm.call_menu(name='BAE_MT_new')
+    elif op=='context':
+        bpy.ops.wm.call_menu(name='BAE_MT_layer')
+    elif op=='load':
+        bpy.ops.bae.load('INVOKE_DEFAULT')
+    elif op=='solid':
+        bpy.ops.bae.create('INVOKE_DEFAULT',form='SOLID')
+    elif op=='project':
+        target=bpy.data.scenes.get(args[0])
+        if target:
+            ctx.window.scene=target
+            canvas.key_selection.clear()
+            workspace.refresh_camera(ctx)
+    elif op=='enter' and args:
+        from . import compositions
+        compositions.enter(ctx,p.layers[args[0]])
+    elif op=='back':
+        from . import compositions
+        compositions.back(ctx)
+    elif op=='leave_nodes':
+        workspace.leave_nodes(ctx)
+    elif op=='node':
+        from . import nodes
+        nodes.add(ctx,*args)
+        return OK
+    elif op in {'tab','fx_tab'}:
+        if op=='fx_tab':
+            model.select(s,p.layers[args[0]])
+        p.tab='FX' if op=='fx_tab' else args[0]
+        p.inspector_scroll=0
+    elif op=='clear':
+        p.query=''
+        p.library_scroll=0
+    elif op=='fold':
+        parts=set(p.folded.split('|'))
+        parts.symmetric_difference_update(args)
+        p.folded='|'.join(sorted(parts))
+        p.library_scroll=0
+    elif op=='camera_view':
+        workspace.refresh_camera(ctx)
+    elif op=='expand':
+        row=p.layers[args[0]]
+        row.expanded='' if row.expanded else 'APRST'+('M' if row.remap else '')
+    elif op=='step':
+        s.frame_set(t+args[0])
+    elif op=='play':
+        bpy.ops.screen.animation_play()
+    elif op=='zoom':
+        zoom(ctx,1.5**args[0])
+    elif op=='reveal':
+        zoom(ctx,1)
+    elif op=='fit':
+        p.zoom=1
+        p.view_start=s.frame_start
+    elif op=='work':
+        set_work(s,args[0],t)
+    elif op=='full':
+        bpy.ops.screen.screen_full_area(use_hide_panels=True)
+    elif op=='props':
+        show_props(s,*args)
+    elif op=='flag':
+        row=p.layers[args[0]]
+        attr=args[1]
+        if row.locked and attr!='locked':
+            return UI
+        setattr(row,attr,not getattr(row,attr))
+        if attr=='locked' and row.locked:
+            row.selected=False
+            if p.focus==row.name:
+                p.focus=''
+        engine.refresh(s)
+        finish(ctx)
+        return OK
+    elif op in {'axis','clock','jump','diamond'}:
+        row=p.layers[args[0]]
+        if row.locked:
+            return UI
+        ch=animation.resolve(row,args[1])
+        if not ch:
+            return UI
+        if op=='jump':
+            times=[f for f in ch.times() if (f-t)*args[2]>0]
+            if times:
+                frame=min(times,key=lambda f:abs(t-f))
+                s.frame_set(int(frame//1),subframe=frame%1)
+            return UI
+        if op in {'axis','clock'}:
+            ch.toggle(t,args[2] if op=='axis' else None)
+        elif ch.keys_at(t):
+            ch.delete(t)
+        else:
+            ch.insert(t)
+        canvas.key_selection.clear()
+        finish(ctx,sync=False)
+        return OK
+    elif op in {'delete','ease','linear','hold'} and canvas.key_selection:
+        for uid,tag,time in list(canvas.key_selection):
+            row=p.layers.get(uid)
+            if not row or row.locked:
+                continue
+            ch=animation.resolve(row,tag)
+            if ch:
+                if op=='delete':
+                    ch.delete(time)
+                else:
+                    ch.ease(time,{'ease':'BEZIER','linear':'LINEAR','hold':'CONSTANT'}[op])
+        if op=='delete':
+            canvas.key_selection.clear()
+        finish(ctx)
+        return OK
+    elif op in {'duplicate','split','delete'}:
+        ids=[row.name for row in model.selection(s,unlocked=True)]
+        if not ids:
+            return UI
+        if op=='split':
+            ids=[k for k in ids if p.layers[k].first<t<p.layers[k].end]
+            if not ids:
+                raise ValueError('播放头应位于所选图层内部')
+        if op=='delete':
+            for uid in ids:
+                engine.delete(s,p.layers[uid])
+        else:
+            clones={}
+            for uid in ids:
+                new=engine.duplicate(s,p.layers[uid],t if op=='split' else None)
+                clones[uid]=new.name
+            for uid,new_id in clones.items():
+                new=p.layers[new_id]
+                new.selected=True
+                old_parent=p.layers[uid].obj.parent
+                if old_parent:
+                    for old_id,parent_id in clones.items():
+                        if old_parent==p.layers[old_id].obj:
+                            new.obj.parent=p.layers[parent_id].obj
+                            break
+        finish(ctx)
+        return OK
+    elif op in {'in','out','align_in','align_out'}:
+        for row in model.selection(s,unlocked=True):
+            span=Span.read(row)
+            if op.startswith('align'):
+                new=span.shift(t-(row.first if op=='align_in' else row.end-1))
+            else:
+                bounds=None if row.remap else span.bounds(row.media_length)
+                new=span.trim(op,t if op=='in' else t+1,bounds)
+            engine.change_span(s,row,new)
+        finish(ctx)
+        return OK
+    elif op=='all':
+        for row in p.layers:
+            row.selected=not row.locked
+        p.focus=next((row.name for row in p.layers if row.selected),'')
+        model.sync_view(s)
+    elif op=='select_none':
+        model.select(s,None)
+        canvas.key_selection.clear()
+    elif op in {'add','custom','fxop','nodes','material','remap'}:
+        if not r or not r.obj or r.locked:
+            raise ValueError("请先选择一个未锁定的图层")
+        if op=='remap':
+            engine.remap(s,r)
+            finish(ctx)
+            return OK
+        if op=='material':
+            if not r.obj.active_material:
+                if r.obj.type not in {'MESH','FONT','CURVE'}:
+                    raise ValueError("此图层没有可编辑的材质")
+                materials.create(r.obj,lit=True)
+            mat=r.obj.active_material
+            if not mat.node_tree:
+                mat.use_nodes=True
+            workspace.show_nodes(ctx,mat.node_tree,r.obj)
+            p.query=''
+            p.library_scroll=0
+            return UI
+        if op=='fxop':
+            materials.change(r.obj,*args)
+            p.inspector_scroll=0
+        elif op=='nodes':
+            ref=args[0]
+            if ref.startswith("m:"):
+                tree=r.obj.modifiers[ref[2:]].node_group
+            else:
+                tree=next(n.node_tree for n in materials.effects(r.obj) if n['bae_fx']==ref)
+            workspace.show_nodes(ctx,tree,r.obj)
+            p.library_scroll=0
+            p.query=''
+            return UI
+        else:
+            kind='CUSTOM' if op=='custom' else args[0]
+            item=materials.add(r.obj,kind)
+            p.tab='FX'
+            p.inspector_scroll=0
+            if kind in {'CUSTOM','NODES'}:
+                workspace.show_nodes(ctx,item.node_tree if kind=='CUSTOM' else item.node_group,r.obj)
+                p.library_scroll=0
+                p.query=''
+        finish(ctx)
+        return OK
+    return UI
+
+
+class BAE_OT_action(bpy.types.Operator):
+    bl_idname='bae.action'
+    bl_label='图层操作'
+    bl_options={'UNDO'}
+    action: StringProperty(options={'SKIP_SAVE'})
+
+    @classmethod
+    def poll(cls,ctx):
+        return workspace.here(ctx)
+
+    def execute(self,ctx):
+        return run(ctx,(self.action,),self.report)
+
+
+class BAE_MT_layer(bpy.types.Menu):
+    bl_idname='BAE_MT_layer'
+    bl_label='图层操作'
+
+    def draw(self,ctx):
+        l=self.layout
+        l.menu('BAE_MT_new')
+        if canvas.key_selection:
+            for label,op in [('关键帧缓动    F9','ease'),('线性关键帧','linear'),('保持关键帧','hold'),('删除关键帧','delete')]:
+                l.operator('bae.action',text=label).action=op
+            return
+        r=model.active(ctx.scene)
+        if not r:
+            l.operator('bae.action',text='合成设置').action='settings'
+            return
+        for label,op in [('图层设置','layer_settings'),('复制图层    Ctrl D','duplicate'),
+                         ('分割图层    Ctrl Shift D','split'),('预合成    Ctrl Shift C','nest'),
+                         ('时间伸缩','stretch'),('编辑材质','material'),('添加自制效果','custom')]:
+            l.operator('bae.action',text=label).action=op
+        if r.kind in {'MOVIE','COMP'}:
+            l.operator('bae.action',text=('关闭' if r.remap else '启用')+'时间重映射').action='remap'
+        l.separator()
+        label='删除图层' if r.managed else '移出时间轴，保留原物体'
+        l.operator('bae.action',text=label).action='delete'
+
+
+CLASSES=[BAE_OT_action,BAE_MT_layer]

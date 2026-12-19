@@ -322,7 +322,6 @@ def update_media(scene, row):
     u.frame_duration = max(1, nearest(row.media_length * row.media_fps / rate(scene)))
     fc = u.driver_add('frame_offset')
     d = fc.driver
-    d.variables.clear() if hasattr(d.variables, "clear") else None
     if row.remap:
         bind(d,row.obj,'["bae_seconds"]','src')
         value = f"src*{row.media_fps:.10g}"

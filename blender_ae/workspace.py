@@ -1,0 +1,262 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""A dedicated duplicate of the workspace. Never edit the source layout or user prefs."""
+import traceback
+import bpy
+from . import model
+
+TAG = 'bae_workspace_v1'
+_build = None
+_ready = False
+_node = None
+_starting = False
+_callbacks = set()
+
+
+def here(ctx):
+    return bool(ctx.workspace and ctx.workspace.get(TAG) and ctx.scene and
+                ctx.scene.bae.version and not _starting)
+
+
+def redraw(ctx=None):
+    ctx = ctx or bpy.context
+    if ctx.screen:
+        for area in ctx.screen.areas:
+            if area.type in {'DOPESHEET_EDITOR','IMAGE_EDITOR','VIEW_3D','NODE_EDITOR'}:
+                area.tag_redraw()
+
+
+def region(area):
+    return next((r for r in area.regions if r.type == 'WINDOW'),None)
+
+
+def later(func, seconds=.04):
+    def execute():
+        _callbacks.discard(execute)
+        try:
+            func()
+        except Exception:
+            traceback.print_exc()
+    _callbacks.add(execute)
+    bpy.app.timers.register(execute, first_interval=seconds)
+
+
+def role(area):
+    if area.type == 'IMAGE_EDITOR':
+        if area.spaces.active.show_repeat:
+            return 'TIME'
+        return 'LEFT' if area.spaces.active.use_image_pin else 'RIGHT'
+    return ''
+
+
+def editor(area, value):
+    area.type = 'IMAGE_EDITOR'
+    sp=area.spaces.active
+    sp.use_image_pin = value == 'LEFT'
+    # Empty image editors have no built-in playback head above POST_PIXEL. A saved
+    # per-space switch identifies the time panel even in a maximized area.
+    sp.show_repeat = value == 'TIME'
+    sp.overlay.show_overlays = False
+    sp.show_gizmo = False
+    sp.show_region_ui = False
+    sp.show_region_toolbar = False
+    sp.show_region_header = False
+
+
+def view(area, camera=True):
+    area.type = 'VIEW_3D'
+    sp = area.spaces.active
+    sp.show_region_toolbar = False
+    sp.show_region_ui = False
+    sp.show_region_tool_header = False
+    sp.show_region_header = False
+    sp.overlay.show_overlays = False
+    sp.show_gizmo = False
+    sp.shading.type = 'RENDERED'
+    sp.shading.use_scene_world_render = True
+    sp.shading.use_scene_lights_render = True
+    sp.shading.use_compositor = 'CAMERA'
+    sp.lock_camera = False
+    sp.use_local_camera = False
+    if camera and bpy.context.scene.camera:
+        sp.region_3d.view_perspective = 'CAMERA'
+        sp.region_3d.view_camera_zoom = 34
+        sp.region_3d.view_camera_offset = (0,0)
+
+
+def build_layout(win, previous):
+    global _ready, _starting
+    for _ in range(30):
+        if win.workspace != previous:
+            break
+        yield .05
+    if win.workspace == previous:
+        raise RuntimeError("工作区复制失败，原布局保持不变")
+    ws = win.workspace
+    ws.name = 'Blender AE'
+    ws.use_pin_scene = False
+    screen = win.screen
+    areas = screen.areas
+    # Make sure that area operators only ever target our newly created screen.
+    def safe():
+        if win.screen != screen or win.workspace != ws:
+            raise RuntimeError('已退出工作区，停止调整布局')
+    def operate(a,op,**kw):
+        safe()
+        with bpy.context.temp_override(window=win,area=a,region=region(a)):
+            if 'FINISHED' not in op(**kw):
+                raise RuntimeError(f"无法调整 {a.type} 区域")
+    # Closing the two small areas on the default screen keeps its original view.
+    # Other layouts may have a complex area tree, collapse adjacent areas first.
+    while len(areas) > 1:
+        safe()
+        if len(areas)==2:
+            a,b = sorted(areas,key=lambda a:a.y)
+            if abs(a.x-b.x)<3 and abs(a.width-b.width)<4:
+                break
+        candidates = sorted(areas,key=lambda a:(a.type=='VIEW_3D', a.type=='DOPESHEET_EDITOR',a.width*a.height))
+        before = len(areas)
+        for a in candidates:
+            try:
+                operate(a, bpy.ops.screen.area_close)
+                break
+            except RuntimeError:
+                continue
+        yield .045
+        if len(areas)>=before:
+            raise RuntimeError("请从布局工作区打开 Blender AE")
+    if len(areas)==1:
+        safe()
+        areas[0].type='VIEW_3D'
+        operate(areas[0], bpy.ops.screen.area_split, direction='HORIZONTAL', factor=.37)
+        yield .05
+    safe()
+    bottom, top = sorted(areas,key=lambda a:a.y)
+    editor(bottom,'TIME')
+    top.type = 'VIEW_3D'
+    yield .05
+    safe()
+    delta = round((top.height+bottom.height)*.37-bottom.height)
+    if abs(delta)>5:
+        operate(bottom,bpy.ops.screen.area_move,x=bottom.x+80,y=bottom.y+bottom.height,delta=delta)
+        yield .05
+    safe()
+    def central():
+        return max([a for a in areas if a != bottom],key=lambda a:a.width)
+    w = top.width
+    factor = min(.24,max(.185,275/max(1,w)))
+    operate(central(),bpy.ops.screen.area_split,direction='VERTICAL',factor=factor)
+    yield .05
+    operate(central(),bpy.ops.screen.area_split,direction='VERTICAL',factor=1-factor/(1-factor))
+    yield .06
+    safe()
+    left,center,right = sorted([a for a in areas if a!=bottom],key=lambda a:a.x)
+    editor(left,'LEFT')
+    editor(right,'RIGHT')
+    view(center)
+    ws[TAG] = True
+    _starting = False
+    _ready = True
+    model.sync_view(win.scene)
+    redraw()
+
+
+def step():
+    global _build, _starting
+    try:
+        return next(_build)
+    except StopIteration:
+        pass
+    except Exception:
+        traceback.print_exc()
+    _build = None
+    _starting = False
+    return None
+
+
+def start(ctx):
+    global _ready, _build, _starting
+    if _starting:
+        return
+    ws = next((w for w in bpy.data.workspaces if w.get(TAG)),None)
+    if ws:
+        if ctx.window.workspace != ws:
+            ctx.window.workspace = ws
+        _ready = True
+        later(lambda: refresh_camera(bpy.context))
+        return
+    prev = ctx.window.workspace
+    if ctx.screen.show_fullscreen:
+        raise ValueError("请先退出区域最大化")
+    if 'FINISHED' not in bpy.ops.workspace.duplicate():
+        raise RuntimeError('无法复制当前工作区')
+    _ready = False
+    _starting = True
+    _build = build_layout(ctx.window,prev)
+    bpy.app.timers.register(step,first_interval=.1)
+
+
+def refresh_camera(ctx):
+    if not here(ctx):
+        return
+    for a in ctx.screen.areas:
+        if a.type == 'VIEW_3D' and ctx.scene.camera:
+            a.spaces.active.use_local_camera = False
+            a.spaces.active.region_3d.view_perspective = 'CAMERA'
+    redraw(ctx)
+
+
+def node_area(ctx):
+    return next((a for a in ctx.screen.areas if a.type=='NODE_EDITOR'),None)
+
+
+def show_nodes(ctx, tree, obj=None):
+    global _node
+    a = node_area(ctx) or next((a for a in ctx.screen.areas if a.type=='VIEW_3D'),None)
+    if not a:
+        raise ValueError("请先退出面板最大化")
+    if obj:
+        ctx.view_layer.objects.active = obj
+    a.type='NODE_EDITOR'
+    a.ui_type = tree.bl_idname
+    sp = a.spaces.active
+    sp.show_region_ui=False
+    sp.show_region_toolbar=False
+    sp.show_region_header=True
+    sp.pin=True
+    sp.path.start(tree)
+    _node = tree.name
+    # Keep a working camera preview at the left while editing.
+    for left in ctx.screen.areas:
+        if role(left)=='LEFT':
+            view(left)
+            break
+
+    def frame():
+        if a in list(bpy.context.screen.areas) and a.type=='NODE_EDITOR':
+            with bpy.context.temp_override(area=a,region=region(a)):
+                bpy.ops.node.view_all()
+    later(frame,.12)
+
+
+def leave_nodes(ctx):
+    global _node
+    area = node_area(ctx)
+    if area:
+        for a in ctx.screen.areas:
+            if a.type=='VIEW_3D' and a.x<area.x:
+                editor(a,'LEFT')
+        view(area)
+        _node=None
+        redraw(ctx)
+
+
+def stop():
+    global _build,_ready,_starting
+    if bpy.app.timers.is_registered(step):
+        bpy.app.timers.unregister(step)
+    for callback in _callbacks:
+        if bpy.app.timers.is_registered(callback):
+            bpy.app.timers.unregister(callback)
+    _callbacks.clear()
+    _build = None
+    _starting = _ready = False

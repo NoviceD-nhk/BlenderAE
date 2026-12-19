@@ -116,7 +116,7 @@ def run():
 
 
 if __name__=='__main__':
-    for klass in model.classes():
-        bpy.utils.register_class(klass)
-    model.register()
+    import blender_ae
+    blender_ae.register()
     run()
+    blender_ae.unregister()

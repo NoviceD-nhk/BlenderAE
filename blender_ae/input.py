@@ -1,0 +1,479 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""One Blender undo boundary per click/drag, no persistent modal event capture."""
+import time
+import bpy
+from . import model, materials, animation, engine, commands, canvas as ui, workspace
+from .timing import Span, nearest
+from .dialogs import finish
+from .commands import OK, UI
+
+maps=[]
+previous={}
+NAMED_DIGITS=dict(zip("ZERO ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE".split(),"0123456789"))
+NAMED_DIGITS.update({f"NUMPAD_{i}":str(i) for i in range(10)})
+NAMED_DIGITS.update({'PERIOD':'.','COMMA':'.','MINUS':'-','NUMPAD_PERIOD':'.','NUMPAD_MINUS':'-'})
+
+
+def point(ctx,event,c):
+    return c.coords(event.mouse_x-ctx.region.x,event.mouse_y-ctx.region.y)
+
+
+def target_at(ctx,event):
+    for a in ctx.screen.areas:
+        reg=workspace.region(a)
+        if reg and reg.x<=event.mouse_x<reg.x+reg.width and reg.y<=event.mouse_y<reg.y+reg.height:
+            if a.type=='NODE_EDITOR':
+                return 'node',None
+            if a.type=='VIEW_3D':
+                return 'preview',None
+            c=ui.views.get(a.as_pointer())
+            if c:
+                x,y=c.coords(event.mouse_x-reg.x,event.mouse_y-reg.y)
+                if c.role=='TIME':
+                    return 'time',next((uid for low,high,uid in c.row_hits if low<=y<high),None)
+                if c.role=='LEFT':
+                    return 'inspector',None
+    return None,None
+
+
+def do_scroll(p,c,value):
+    scroll=max(0,min(round(value),c.max_scroll))
+    if c.role=='TIME':
+        p.scroll=int(scroll)
+    elif c.role=='LEFT':
+        p.inspector_scroll=int(scroll)
+    else:
+        p.library_scroll=int(scroll)
+
+
+def get_scroll(p,c):
+    return min(c.max_scroll,{'TIME':p.scroll,'LEFT':p.inspector_scroll,'RIGHT':p.library_scroll}[c.role])
+
+
+def keyboard(ctx,event):
+    k=event.type
+    if k=='ACCENT_GRAVE':
+        return ('full',)
+    if event.ctrl:
+        if k=='D':
+            return ('split' if event.shift else 'duplicate',)
+        if k=='C' and event.shift:
+            return ('nest',)
+        if k=='Y':
+            return ('solid',)
+        if k=='I':
+            return ('load',)
+        if k=='A':
+            return ('all',)
+        if k=='K':
+            return ('settings',)
+        if k=='M' and event.alt:
+            return ('remap',)
+        if k=='F':
+            return ('search',)
+        if k=='LEFT_ARROW':
+            return ('step',-1)
+        if k=='RIGHT_ARROW':
+            return ('step',1)
+        return None
+    if k in {'A','P','S','R','T','U','E'} and not event.alt:
+        return ('props',k,event.shift)
+    if k in {'LEFT_BRACKET','RIGHT_BRACKET'}:
+        side='in' if k=='LEFT_BRACKET' else 'out'
+        return (side if event.alt else 'align_'+side,)
+    if event.alt:
+        return None
+    return {'SPACE':('play',),'LEFT_ARROW':('step',-1),'RIGHT_ARROW':('step',1),
+        'PAGE_UP':('step',-1),'PAGE_DOWN':('step',1),'DEL':('delete',),'BACK_SPACE':('delete',),
+        'B':('work','in'),'N':('work','out'),'F9':('ease',),'RET':('layer_settings',),
+        'NUMPAD_ENTER':('layer_settings',),'ESC':('select_none',),'NUMPAD_0':('camera_view',),
+        'HOME':('fit',),'EQUAL':('zoom',1),'MINUS':('zoom',-1)}.get(k)
+
+
+def start_drag(op,ctx,event,c,cmd,x,y):
+    p=ctx.scene.bae
+    op.cmd=cmd
+    op.start_x,op.start_y=x,y
+    op.last_x,op.last_y=x,y
+    op.origin_x,op.origin_y=ctx.region.x,ctx.region.y
+    op.c=c
+    op.press=event.type
+    op.moved=False
+    op.entry=False
+    op.start_frame=ctx.scene.frame_current
+    op.start_scroll=get_scroll(p,c)
+    op.start_view=c.track.first if c.track else 0
+    op.start_split=p.split
+    op.work=(ctx.scene.use_preview_range,ctx.scene.frame_preview_start,ctx.scene.frame_preview_end)
+    op.origins={}
+    op.target=None
+    k=cmd[0]
+    if k in {'bar','trim'}:
+        row=p.layers[cmd[1]]
+        if row.locked:
+            return UI
+        rows=model.selection(ctx.scene,unlocked=True) if k=='bar' else [row]
+        op.origins={r.name:Span.read(r) for r in rows}
+    elif k=='value':
+        row=p.layers[cmd[1]]
+        if row.locked:
+            return UI
+        ch=animation.resolve(row,cmd[2])
+        op.val=ch.values()[ch.indices.index(cmd[3])]
+        op.step=ch.step
+        op.temp=op.val
+        op.animated=bool(ch.fcurves())
+        op.oldkeys={f.array_index:(pt.co.y,pt.interpolation,pt.handle_left.copy(),pt.handle_right.copy())
+                    for f,pt in ch.keys_at(op.start_frame)}
+        op.axes=[f.array_index for f in ch.fcurves()]
+    elif k=='key':
+        row=p.layers[cmd[1]]
+        if row.locked:
+            return UI
+        hit=tuple(cmd[1:])
+        if not event.shift and hit not in ui.key_selection:
+            ui.key_selection.clear()
+        if event.shift and hit in ui.key_selection:
+            ui.key_selection.discard(hit)
+            return UI
+        ui.key_selection.add(hit)
+        op.keys=set(ui.key_selection)
+        op.key_delta=0
+    elif k=='effect':
+        ui.drag['item']=cmd[1]
+    elif k=='scrub':
+        seek(ctx,c,x)
+    ctx.window_manager.modal_handler_add(op)
+    workspace.redraw(ctx)
+    return {'RUNNING_MODAL'}
+
+
+def seek(ctx,c,x):
+    s=ctx.scene
+    t=max(s.frame_start,min(s.frame_end,c.track.frame(x)))
+    if t!=s.frame_current:
+        s.frame_set(t)
+
+
+def write_value(op,ctx,shown):
+    _,uid,tag,i=op.cmd
+    r=ctx.scene.bae.layers[uid]
+    ch=animation.resolve(r,tag)
+    ch.set(i,shown)
+    ch.auto(op.start_frame,i)
+    # Avoid a scene frame_set and media re-decode on every mouse move.
+    ch.owner.update_tag()
+    workspace.redraw(ctx)
+
+
+def move(op,ctx,event,x,y):
+    kind=op.cmd[0]
+    s=ctx.scene
+    p=s.bae
+    c=op.c
+    dx,dy=x-op.start_x,y-op.start_y
+    if max(abs(dx),abs(dy))>2 or kind=='scrub':
+        op.moved=True
+    if not op.moved or op.entry:
+        return
+    if kind=='value':
+        scale=.1 if event.shift else (10 if event.ctrl else 1)
+        op.temp+=(x-op.last_x)*op.step*scale
+        write_value(op,ctx,op.temp)
+    elif kind=='scrub':
+        seek(ctx,c,x)
+    elif kind=='divider':
+        p.split=op.start_split+dx/c.width
+    elif kind=='scroll':
+        do_scroll(p,c,op.start_scroll+dy*op.cmd[2]/max(1,op.cmd[1]))
+    elif kind=='pan':
+        do_scroll(p,c,op.start_scroll-dy)
+        if c.track:
+            last=s.frame_end+1-(s.frame_end-s.frame_start+1)/p.zoom
+            p.view_start=max(s.frame_start,min(last,op.start_view-dx/c.track.px))
+    elif kind=='work':
+        commands.set_work(s,op.cmd[1],c.track.frame(x)-(op.cmd[1]=='out'))
+    elif kind=='select':
+        op.target=next((uid for t,b,uid in c.row_hits if t<=y<b),None)
+        ui.drag['reorder']=op.target
+    elif kind in {'bar','trim'}:
+        delta=nearest(dx/c.track.px)
+        for uid,span in op.origins.items():
+            row=p.layers[uid]
+            if kind=='bar':
+                new=span.shift(delta)
+            else:
+                side=op.cmd[2]
+                target=(span.first if side=='in' else span.end)+delta
+                bounds=span.bounds(row.media_length) if not row.remap else None
+                new=span.trim(side,target,bounds)
+            engine.change_span(s,row,new)
+        s.frame_set(s.frame_current)
+    elif kind=='key':
+        delta=nearest(dx/c.track.px)
+        diff=delta-op.key_delta
+        if diff:
+            current={(a,b,round(k+op.key_delta,4)) for a,b,k in op.keys}
+            for uid,tag,t in current:
+                ch=animation.resolve(p.layers[uid],tag)
+                if ch.keys_at(t+diff) and (uid,tag,round(t+diff,4)) not in current:
+                    return
+            for uid,tag,t in sorted(current,key=lambda z:z[2],reverse=diff>0):
+                animation.resolve(p.layers[uid],tag).move(t,t+diff)
+            op.key_delta=delta
+            ui.key_selection.clear()
+            ui.key_selection.update((a,b,round(k+delta,4)) for a,b,k in op.keys)
+            s.frame_set(s.frame_current)
+    op.last_x,op.last_y=x,y
+    workspace.redraw(ctx)
+
+
+def cancel_drag(op,ctx):
+    kind=op.cmd[0]
+    s=ctx.scene
+    p=s.bae
+    if kind=='value' and op.moved:
+        _,uid,tag,i=op.cmd
+        ch=animation.resolve(p.layers[uid],tag)
+        if op.animated:
+            for fc,pt in ch.keys_at(op.start_frame):
+                if fc.array_index not in op.oldkeys:
+                    fc.keyframe_points.remove(pt)
+                else:
+                    old=op.oldkeys[fc.array_index]
+                    pt.co.y,pt.interpolation,pt.handle_left,pt.handle_right=old
+                fc.update()
+        ch.set(i,op.val)
+    elif kind=='key' and op.key_delta:
+        for uid,tag,t in sorted(op.keys,key=lambda z:z[2],reverse=op.key_delta<0):
+            animation.resolve(p.layers[uid],tag).move(t+op.key_delta,t)
+        ui.key_selection.clear()
+        ui.key_selection.update(op.keys)
+    elif kind in {'bar','trim'}:
+        for uid,span in op.origins.items():
+            engine.change_span(s,p.layers[uid],span)
+    elif kind=='scrub':
+        s.frame_set(op.start_frame)
+    elif kind=='divider':
+        p.split=op.start_split
+    elif kind=='work':
+        s.use_preview_range,s.frame_preview_start,s.frame_preview_end=op.work
+    elif kind in {'pan','scroll'}:
+        p.view_start=op.start_view
+        do_scroll(p,op.c,op.start_scroll)
+    ui.typing.clear()
+    ui.drag.clear()
+    finish(ctx,sync=False)
+    return UI
+
+
+def type_number(op,ctx,event):
+    if event.value!='PRESS':
+        return {'RUNNING_MODAL'}
+    if event.type in {'RET','NUMPAD_ENTER','LEFTMOUSE','TAB'}:
+        try:
+            write_value(op,ctx,float(ui.typing['text'].replace(',','.')))
+        except ValueError:
+            op.report({'WARNING'},'请输入有效数字')
+            return cancel_drag(op,ctx)
+        ui.typing.clear()
+        finish(ctx,sync=False)
+        return OK
+    text=ui.typing['text']
+    if event.ctrl and event.type=='A':
+        ui.typing['replace']=True
+    else:
+        if event.type in {'BACK_SPACE','DEL'}:
+            ui.typing['text']='' if ui.typing['replace'] else text[:-1]
+            ui.typing['replace']=False
+        else:
+            token=NAMED_DIGITS.get(event.type,event.unicode or '')
+            if event.ctrl and event.type=='V':
+                token=ctx.window_manager.clipboard.strip().replace(',','.')
+            if token and all(c in '0123456789.-+' for c in token):
+                ui.typing['text']=(('' if ui.typing['replace'] else text)+token)[:22]
+                ui.typing['replace']=False
+    workspace.redraw(ctx)
+    return {'RUNNING_MODAL'}
+
+
+def release(op,ctx,event):
+    kind,*args=op.cmd
+    s=ctx.scene
+    p=s.bae
+    ui.drag.clear()
+    if kind=='value' and not op.moved:
+        op.entry=True
+        ui.typing.update(cmd=op.cmd,text=f"{op.val:.6g}",replace=True)
+        workspace.redraw(ctx)
+        return {'RUNNING_MODAL'}
+    if kind in {'node','effect'}:
+        target,uid=target_at(ctx,event)
+        if kind=='node':
+            if op.moved and target!='node':
+                return UI
+            return commands.run(ctx,('node',args[0],(event.mouse_x,event.mouse_y) if op.moved else None),op.report)
+        if op.moved:
+            if uid:
+                if p.layers[uid].locked:
+                    return UI
+                model.select(s,p.layers[uid])
+            elif target not in {'inspector','preview'}:
+                workspace.redraw(ctx)
+                return UI
+        elif not op.double:
+            workspace.redraw(ctx)
+            return UI
+        return commands.run(ctx,('add',args[0]),op.report)
+    if kind=='select' and op.target and op.target!=args[0]:
+        p.layers.move(p.layers.find(args[0]),p.layers.find(op.target))
+        engine.refresh(s)
+        finish(ctx)
+        return OK
+    if op.moved and kind in {'value','key','bar','trim','work'}:
+        finish(ctx,sync=False)
+        return OK
+    workspace.redraw(ctx)
+    return UI
+
+
+class BAE_OT_input(bpy.types.Operator):
+    bl_idname='bae.input'
+    bl_label='图层时间轴操作'
+    bl_options={'UNDO'}
+
+    @classmethod
+    def poll(cls,ctx):
+        return (workspace.here(ctx) and ctx.area and ctx.region and ctx.region.type=='WINDOW' and
+                bool(workspace.role(ctx.area)))
+
+    def invoke(self,ctx,event):
+        c=ui.current(ctx)
+        if not c:
+            return {'PASS_THROUGH'}
+        x,y=point(ctx,event,c)
+        p=ctx.scene.bae
+        cmd=c.find(x,y)
+        ty=event.type
+        if ty in {'WHEELUPMOUSE','WHEELDOWNMOUSE'}:
+            direction=1 if ty=='WHEELUPMOUSE' else -1
+            if c.role=='TIME' and (event.ctrl or event.alt or (x>=c.track.left and y<68)):
+                commands.zoom(ctx,1.35**direction,x)
+            elif event.shift and c.track:
+                n=ctx.scene.frame_end-ctx.scene.frame_start+1
+                p.view_start=max(ctx.scene.frame_start,min(ctx.scene.frame_end+1-n/p.zoom,
+                                 c.track.first-direction*64/c.track.px))
+            else:
+                do_scroll(p,c,get_scroll(p,c)-direction*44)
+            workspace.redraw(ctx)
+            return UI
+        if ty=='MIDDLEMOUSE':
+            return start_drag(self,ctx,event,c,('pan',),x,y)
+        if ty=='RIGHTMOUSE':
+            if cmd and cmd[0] in {'select','bar','asset','key','value','stretch','trim'}:
+                if not p.layers[cmd[1]].selected:
+                    model.select(ctx.scene,p.layers[cmd[1]])
+                if cmd[0]=='key':
+                    if tuple(cmd[1:]) not in ui.key_selection:
+                        ui.key_selection.clear()
+                    ui.key_selection.add(tuple(cmd[1:]))
+                else:
+                    ui.key_selection.clear()
+            return commands.run(ctx,('context',),self.report)
+        if ty!='LEFTMOUSE':
+            key=keyboard(ctx,event)
+            if key:
+                return commands.run(ctx,key,self.report)
+            return {'PASS_THROUGH'}
+        if not cmd:
+            if c.role=='TIME':
+                return commands.run(ctx,('select_none',),self.report)
+            return UI
+        now=time.monotonic()
+        self.double=(previous.get('hit')==(c.id,cmd) and now-previous.get('time',0)<.4)
+        previous.update(hit=(c.id,cmd),time=0 if self.double else now)
+        kind=cmd[0]
+        if kind in {'select','bar','trim','asset'}:
+            row=p.layers[cmd[1]]
+            if row.locked:
+                return UI
+            ui.key_selection.clear()
+            if kind!='bar' or not row.selected or event.ctrl or event.shift:
+                model.select(ctx.scene,row,toggle=event.ctrl,extend=event.shift)
+            if self.double and not event.ctrl and not event.shift:
+                if row.kind=='COMP':
+                    return commands.run(ctx,('enter',row.name),self.report)
+                if kind in {'select','asset'}:
+                    return commands.run(ctx,('layer_settings',row.name),self.report)
+            if kind=='asset' or event.ctrl or event.shift:
+                workspace.redraw(ctx)
+                return UI
+        if kind in {'bar','trim','select','scrub','key','value','scroll','divider','work','effect','node'}:
+            return start_drag(self,ctx,event,c,cmd,x,y)
+        return commands.run(ctx,cmd,self.report)
+
+    def modal(self,ctx,event):
+        if event.type in {'ESC','RIGHTMOUSE','WINDOW_DEACTIVATE'}:
+            return cancel_drag(self,ctx)
+        if self.entry:
+            return type_number(self,ctx,event)
+        if event.type=='MOUSEMOVE':
+            x,y=self.c.coords(event.mouse_x-self.origin_x,event.mouse_y-self.origin_y)
+            move(self,ctx,event,x,y)
+        if event.type==self.press and event.value=='RELEASE':
+            return release(self,ctx,event)
+        return {'RUNNING_MODAL'}
+
+
+class BAE_OT_view_key(bpy.types.Operator):
+    bl_idname='bae.view_key'
+    bl_label='合成预览快捷键'
+    bl_options={'UNDO'}
+
+    @classmethod
+    def poll(cls,ctx):
+        return workspace.here(ctx) and ctx.area and ctx.area.type=='VIEW_3D' and ctx.mode=='OBJECT'
+
+    def invoke(self,ctx,event):
+        key=keyboard(ctx,event)
+        if key:
+            return commands.run(ctx,key,self.report)
+        return {'PASS_THROUGH'}
+
+
+def register():
+    wm=bpy.context.window_manager
+    kc=wm.keyconfigs.addon if wm else None
+    if not kc or bpy.app.background:
+        return
+    # Keep Blender's view navigation and editing keys outside these two areas intact.
+    for name,space,op in [('Image Generic','IMAGE_EDITOR','bae.input'),('3D View','VIEW_3D','bae.view_key')]:
+        km=kc.keymaps.new(name=name,space_type=space,region_type='WINDOW')
+        common=['A','P','R','S','T','U','E','SPACE','PAGE_UP','PAGE_DOWN','LEFT_ARROW','RIGHT_ARROW',
+                'ACCENT_GRAVE','LEFT_BRACKET','RIGHT_BRACKET','F9','B','N','DEL','NUMPAD_0']
+        if space=='IMAGE_EDITOR':
+            common+=['LEFTMOUSE','RIGHTMOUSE','MIDDLEMOUSE','WHEELUPMOUSE','WHEELDOWNMOUSE',
+                     'HOME','BACK_SPACE','RET','NUMPAD_ENTER','ESC','EQUAL','MINUS']
+        for code in common:
+            item=km.keymap_items.new(op,code,'PRESS',any=True,head=True)
+            maps.append((km,item))
+        if space=='IMAGE_EDITOR':
+            # The active tool consumes left press before Image Generic in Blender 5.3.
+            tool=kc.keymaps.new(name='Image Editor Tool: Sample',space_type=space,region_type='WINDOW')
+            maps.append((tool,tool.keymap_items.new(op,'LEFTMOUSE','PRESS',any=True,head=True)))
+        for code in ('D','C','Y','I','K','F','M'):
+            item=km.keymap_items.new(op,code,'PRESS',ctrl=True,alt=code=='M',head=True)
+            maps.append((km,item))
+            if code in ('D','C'):
+                item=km.keymap_items.new(op,code,'PRESS',ctrl=True,shift=True,head=True)
+                maps.append((km,item))
+
+
+def unregister():
+    for km,item in maps:
+        km.keymap_items.remove(item)
+    maps.clear()
+    previous.clear()
+
+
+CLASSES=[BAE_OT_input,BAE_OT_view_key]

@@ -19,6 +19,7 @@ INK = "bae_sim_color"
 COVER = "bae_sim_ink"
 FADE = "bae_sim_fade"
 BACK = "bae_sim_card"
+ROOT_ALPHA = "bae_sim_root_alpha"
 TIME = "图层时间（秒）"
 RAD = pi / 180
 
@@ -69,7 +70,10 @@ def create_surface():
     base = g.mix(back, g.color, g.start.outputs["背面颜色"])
     alpha = g.choose(back, g.opacity, g.start.outputs["背面透明度"])
     color = g.mix(amount, base, tint)
-    g.opacity = g.mul(g.inv(fade), g.choose(amount, alpha, 1.0))
+    g.opacity = g.mul(
+        g.inv(fade),
+        g.choose(g.mul(amount, g.inv(attr(ROOT_ALPHA, "根部透明度").outputs["Fac"])), alpha, 1.0),
+    )
     g.finish(g.scale(color, g.maximum(0, g.add(1, gain))))
     return tree
 
@@ -128,7 +132,7 @@ def sources(m):
     row = scene.bae.layers.get(m.id_data.get("bae_id", ""))
     rows = [r for r in references.candidates(scene, m.id_data) if r.kind != "FLAT"]
     for i, label in enumerate(names(t)):
-        if label == "-":
+        if label == "-" or label.startswith("#"):
             continue
         optional = t.get("bae_sim_optional_" + str(i))
         choices = ("本图层", *(r.title for r in rows))
@@ -188,7 +192,7 @@ def refresh(scene, row):
 
             shatter.update(scene, row, m)
         for i, name in enumerate(names(t)):
-            uid = t.get(selector(i), references.LOCAL)
+            uid = t.get(selector(int(name[1:]) if name.startswith("#") else i), references.LOCAL)
             src = row if uid == references.LOCAL else scene.bae.layers.get(uid)
             if src and not src.obj:
                 src = None
@@ -325,12 +329,15 @@ class Field(Glyph):
         return index
 
     def sample(self, label, uv, optional=False):
+        title = names(self.t)[label] if isinstance(label, int) else label
+        if isinstance(label, int):
+            label = "#" + str(label)
         index = self.map_slot(label, optional)
         if label == "背面图层":
             return None
         node = self.geo("ImageTexture")
         node.name = f"BA.Map{index}"
-        node.label = "原始图像" if label == "-" else label
+        node.label = "原始图像" if title == "-" else title
         node.extension = "EXTEND"
         self.wire(uv, node.inputs["Vector"])
         active = materials.node(self.t, "FunctionNodeInputBool", 0)
@@ -420,6 +427,8 @@ def add(obj, kind):
     try:
         if kind == "SHATTER":
             from .shatter import build
+        elif kind == "HAIR":
+            from .hair import build
         else:
             from .fragments import build
         geo = build(g)

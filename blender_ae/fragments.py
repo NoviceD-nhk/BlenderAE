@@ -5,7 +5,7 @@ from itertools import permutations
 from math import pi
 
 from .projector import vector_mix
-from .simgeo import BACK, COVER, GAIN, INK, RAD, UV
+from .simgeo import BACK, COVER, GAIN, INK, RAD, ROOT_ALPHA, UV
 
 CENTER = "bae_piece_origin"
 GRAY = (0.2126, 0.7152, 0.0722)
@@ -213,6 +213,7 @@ def balls(g):
     points = g.store(points, UV, uv, "FLOAT_VECTOR")
     points = g.store(points, INK, color, "FLOAT_COLOR")
     points = g.store(points, COVER, 1)
+    points = g.store(points, ROOT_ALPHA, 1)
     points = g.store(points, "bae_opaque", visible, "BOOLEAN")
     points = g.set_position(points, coord)
     detail = g.switch("INT", g.op("GREATER_THAN", g.div(spacing, g.px), 20.0), 2, 3)

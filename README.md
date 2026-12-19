@@ -216,9 +216,13 @@
 - 导入黑白图，选「自定义」并在「自定义碎片图」选择该图层。勾选「固定白色拼贴」可保留白底及字母中间的孔。另一个「渐变图层」控制爆破次序，碎片阈值从 0% 变到 100% 时由白到黑逐步生效。
 - 提供玻璃、砖块、正方形、六边形和三角形。自定义图按 8 色、最长边 192 个采样点合并相连区域，视频控制图取首帧。首次接触按顶点检测，超过 3600 帧的力场动画会分段取样。挤出和飞行使用 Blender 的三维几何，相机跟随合成。
 
+### CC 毛发
+
+用钢笔圈出毛发要生长的区域，也可用素材自身的透明度控制。选择「贴图图层」后，可按颜色通道、Alpha、亮度、色相或饱和度的坡度改变毛流。「颜色继承」从每根毛发的根部取色。「恒定质量」开启后增长时保留弯曲角度。每根毛发使用独立三维曲线，调节分段或密度会改变预览开销。单层最多生成 2.8 万根毛发。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 279 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 280 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

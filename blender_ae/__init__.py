@@ -71,8 +71,9 @@ def frame_start(scene, *args):
 
 @persistent
 def invalidate(*_):
-    from . import film, preview, waveworld
+    from . import dynamics, film, preview, waveworld
 
+    dynamics.clear()
     waveworld.clear()
     film.clear()
     preview.reset()
@@ -138,8 +139,9 @@ def register():
 
 
 def unregister():
-    from . import film, waveworld
+    from . import dynamics, film, waveworld
 
+    dynamics.clear()
     waveworld.clear()
     film.clear()
     if bpy.app.timers.is_registered(follow_selection):

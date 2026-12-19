@@ -197,6 +197,10 @@ def refresh(scene, row):
             from . import particles
 
             particles.update(scene, row, m)
+        elif t.get("bae_layerfx") in {"FOAM", "PLAYGROUND"}:
+            from . import dynamics
+
+            dynamics.update(scene, row, m)
         for i, name in enumerate(names(t)):
             uid = t.get(selector(int(name[1:]) if name.startswith("#") else i), references.LOCAL)
             src = row if uid == references.LOCAL else scene.bae.layers.get(uid)
@@ -210,7 +214,7 @@ def refresh(scene, row):
                 from . import film
 
                 index = film.frame_at(scene, src, scene.frame_current_final)
-            if name in {"背面图层", "纹理图层"}:
+            if name in {"背面图层", "纹理图层", "气泡纹理图层", "粒子贴图图层"}:
                 back_source(materials.tree_for(obj), src, image, index)
                 continue
             ref = t.nodes.get(f"BA.Map{i}")
@@ -437,6 +441,8 @@ def add(obj, kind):
             from .hair import build
         elif kind in PARTICLES:
             from .particles import build
+        elif kind == "FOAM":
+            from .foam import build
         else:
             from .fragments import build
         geo = build(g)

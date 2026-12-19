@@ -226,9 +226,13 @@
 
 「CC 水银滴落」按水滴位置构造距离场，邻近水滴会聚合成连续曲面。原图用作环境反射。提高「网格精度」能保留小水滴，会增加计算量。三项按 [Cycore 手册](https://www.cycorefx.com/downloads/cfx_hd_std/CycoreFX%20HD%201.8.9%20Manual.pdf)独立近似，速度和尺寸使用 Blender 单位。每层同时最多保留 12000 个普通粒子或 1200 个水滴。纹理图层取当前帧，透镜折射和遮挡为近似，使用合成摄像机。
 
+### 泡沫
+
+每 1/30 秒按「生成率」放出气泡，按初始速度、风、湍流、黏性和相互作用推进。「流动图」用亮度表示地势，气泡向暗处移动，视频只用首帧。切换「草稿和流动图」可查看坡度与轨迹。可单独选择环境贴图，或选择「用户定义」让任意图片、视频或纯色层充当气泡纹理。单层最多保留 4096 颗气泡，内存保留近期检查点，跳到远处或修改前面的关键帧会重新模拟。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 283 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 284 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

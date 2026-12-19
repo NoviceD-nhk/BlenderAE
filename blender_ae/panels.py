@@ -426,6 +426,10 @@ def inspector(c, ctx, r):
     c.iconbtn(w - 27, 31, 21, 20, "SETTINGS", "layer_settings", r.name, size=14)
     c.top, c.bottom = 55, h - 28
     items = []
+    if obj.get("bae_audio_stack"):
+        from . import audiofx
+
+        items.extend(audiofx.panels(obj))
     if obj.rigid_body:
         rb = obj.rigid_body
         items.append(

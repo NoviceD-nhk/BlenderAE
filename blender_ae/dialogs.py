@@ -19,6 +19,10 @@ from .timing import Span, rate
 def finish(ctx, *, sync=True):
     scene = ctx.scene
     for row in scene.bae.layers:
+        if row.obj and row.obj.get("bae_audio_stack"):
+            from . import audiofx
+
+            audiofx.sync(scene, row)
         if row.remap and row.source:
             from . import compositions
 

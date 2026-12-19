@@ -192,7 +192,12 @@ def remove_proxies(scene, uid):
                 mats.add(slot.material)
         strip = scene.sequence_editor and scene.sequence_editor.strips.get(obj.get("bae_strip", ""))
         if strip:
+            from . import audiofx
+
+            sound = strip.sound
+            strip.driver_remove("volume")
             scene.sequence_editor.strips.remove(strip)
+            audiofx.drop(sound)
         data = obj.data if obj.data and obj.data.get("bae_instance") else None
         bpy.data.objects.remove(obj, do_unlink=True)
         if data and data.users == 0:
@@ -247,7 +252,7 @@ def update_media(scene, path, child, obj):
     strip.content_start = origin
     strip.left_handle = origin
     strip.right_handle = origin + strip.content_duration
-    dur = nearest(child.media_length * child.stretch / 100 / scale)
+    dur = nearest((child.media_length or strip.content_duration) * child.stretch / 100 / scale)
     if dur != strip.content_duration and dur > 1:
         strip.retiming_keys.add(timeline_frame=origin)
         if len(strip.retiming_keys) > 1:
@@ -280,8 +285,12 @@ def spawn(scene, parent, path, collection):
         copy_materials(child, obj, path)
         visible_driver(obj, path, src, child)
         if child.sound:
-            strip = engine.attach_audio(scene, obj, bpy.path.abspath(child.path), 0)
-            obj["bae_strip"] = strip.name
+            from . import audiofx
+
+            source = engine.sound_strip(src, child)
+            if source:
+                strip = audiofx.attach(scene, obj, source.sound, 0)
+                obj["bae_strip"] = strip.name
         update_media(scene, path, child, obj)
         pairs[child.obj] = obj
         if child.source:
@@ -310,6 +319,29 @@ def rebuild(scene, row):
         spawn(scene, row.obj, [(scene, row)], engine.container(scene))
 
 
+def flat_audio(scene, row):
+    """A collapsed picture still owns independently retimed sound strips."""
+    from . import audiofx
+
+    remove_proxies(scene, row.name)
+    path = [(scene, row)]
+    for child in row.source.bae.layers:
+        src = engine.sound_strip(row.source, child)
+        if not src:
+            continue
+        if child.kind == "SOUND":
+            obj = child.obj.copy()
+            native_time_curve(obj, path)
+        else:
+            obj = bpy.data.objects.new("· " + child.title, None)
+        engine.container(scene).objects.link(obj)
+        obj[TAG] = row.name
+        obj["bae_route"] = child.name
+        obj.hide_select = obj.hide_render = obj.hide_viewport = True
+        obj["bae_strip"] = audiofx.attach(scene, obj, src.sound, 0).name
+        update_media(scene, path, child, obj)
+
+
 def owners(obj):
     yield obj
     if obj.data and obj.data.get("bae_instance"):
@@ -333,9 +365,12 @@ def retime(scene, row, *, timing=True):
             from . import flat
 
             flat.retime(scene, row)
-        return
     proxies = proxy_objects(scene, row.name)
     if not proxies:
+        if row.kind == "FLAT":
+            if any(child.sound for child in row.source.bae.layers):
+                flat_audio(scene, row)
+            return
         rebuild(scene, row)
         return
     for obj in proxies:
@@ -357,7 +392,8 @@ def retime(scene, row, *, timing=True):
                     track = ad.nla_tracks.get("合成时间")
                     if track and track.strips:
                         write_time(track.strips[0], path)
-        visible_driver(obj, path, src, child)
+        if row.kind != "FLAT":
+            visible_driver(obj, path, src, child)
         update_media(scene, path, child, obj)
 
 
@@ -436,11 +472,13 @@ def nest(scene, title):
         if inner.sound:
             strip = engine.sound_strip(scene, original)
             if strip:
+                from . import audiofx
+
+                inner.sound = audiofx.attach(src, obj, strip.sound, nearest(inner.origin - first)).name
                 strip.driver_remove("volume")
                 scene.sequence_editor.strips.remove(strip)
-            inner.sound = engine.attach_audio(
-                src, obj, bpy.path.abspath(inner.path), nearest(inner.origin - first)
-            ).name
+            else:
+                inner.sound = ""
         engine.change_span(src, inner, Span.read(inner).shift(-first))
         if not first:
             engine.update_media(src, inner)

@@ -56,9 +56,15 @@
 
 文字动画在几何节点里按字形、词或行处理。依据 [Adobe 文字动画器和范围选择器说明](https://helpx.adobe.com/after-effects/desktop/animating-text/text-animation/animating-text.html) 与随附预设中可读取的参数，区分了「打字机」计入空格、「字符落入」忽略空格并移动位置、「字符淡化上升」仅改变透明度等行为。复杂路径、变化曲线、字符替换和分词使用独立的近似实现。解码时使用英文和数字作为过渡字符。支持普通横排文字，暂不保留逐字符字体样式、挤出与倒角。
 
+## 音频效果
+
+导入音频或带声音的视频，搜索「倒放」「延迟」「参数均衡」「混响」等，在「效果控件」里切换、排序和调参。按 E 展开参数，按 U 查看动画。「音调」可以直接加到无声图层。选择「动画预设」中的「忙音」或「拨号音」，即可生成可调的声音。合成双音只播放音频。
+
+这 10 个效果按 [Adobe 音频效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/audio-effects.html) 独立实现。使用 48 kHz 立体声，处理结果以 16 位 PCM 装入工程，删除最后一个效果可恢复原声。生成音调时替换原声，视频画面顺序不受倒放音频影响。参数编辑结束时重新计算该音轨，长音频会增加等待时间、内存和工程体积。均衡、混响和调制的算法及音色与 AE 存在差异。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 139 个效果、443 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 149 个效果、451 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

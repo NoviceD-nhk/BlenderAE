@@ -464,7 +464,12 @@ def _run(ctx, cmd):
             p.library_scroll = 0
             return UI
         if op == "fxop":
-            materials.change(r.obj, *args)
+            if args[0].startswith("au:"):
+                from . import audiofx
+
+                audiofx.change(s, r, *args)
+            else:
+                materials.change(r.obj, *args)
             if p.tool == "CORNER" and args[1] in {"toggle", "delete"}:
                 from . import point_tools
 

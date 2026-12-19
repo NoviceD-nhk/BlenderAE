@@ -370,7 +370,9 @@ def layer_row(c, p, r, i, y, left, tr, bg):
             col=GOLD if r.kind == "COMP" else QUIET,
             size=12,
         )
-    if r.obj and (materials.effects(r.obj) or any(materials.modifiers(r.obj))):
+    if r.obj and (
+        r.obj.get("bae_audio_stack") or materials.effects(r.obj) or any(materials.modifiers(r.obj))
+    ):
         c.label(flags - 6, cy, "fx", TEXT, 10.5, align="CENTER")
         c.hit(flags - 13, y, 13, ROW, "fx_tab", r.name)
     c.label(

@@ -592,7 +592,10 @@ def duplicate(scene, row, cut=None):
         adjustment.attach(scene, copy, adjustment.tree(rows[uid].obj))
     if with_sound:
         try:
-            copy.sound = attach_audio(scene, clone, bpy.path.abspath(copy.path), nearest(copy.origin)).name
+            from . import audiofx
+
+            sound = sound_strip(scene, rows[uid]).sound
+            copy.sound = audiofx.attach(scene, clone, sound, nearest(copy.origin)).name
         except Exception:
             delete(scene, copy)
             raise
@@ -628,8 +631,12 @@ def delete(scene, row):
     i = p.layers.find(row.name)
     strip = sound_strip(scene, row)
     if strip:
+        from . import audiofx
+
+        old = strip.sound
         strip.driver_remove("volume")
         scene.sequence_editor.strips.remove(strip)
+        audiofx.drop(old)
     obj, owned = row.obj, row.managed
     if owned and obj and obj.rigid_body and bpy.context.scene == scene:
         physics.rigid(obj, "REMOVE")
@@ -642,7 +649,7 @@ def delete(scene, row):
             from . import blending
 
             blending.remove_matte(other)
-    if row.kind == "COMP":
+    if row.kind in {"COMP", "FLAT"}:
         from . import compositions
 
         compositions.remove_proxies(scene, row.name)

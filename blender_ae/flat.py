@@ -14,9 +14,11 @@ from .deform import Graph, new_socket
 
 def eligible(rows):
     rows = list(rows)
-    if not rows:
+    if not any(r.kind != "SOUND" for r in rows):
         return False
     for r in rows:
+        if r.kind == "SOUND":
+            continue
         o = r.obj
         if (
             not o
@@ -210,6 +212,8 @@ def compile_tree(scene, row):
     base = alpha = None
     items = list(reversed(list(source.bae.layers)))
     for i, child in enumerate(items):
+        if child.kind == "SOUND":
+            continue
         color, a = card(t, g, child, pos, i, items)
         if not base:
             base, alpha = color, a
@@ -229,10 +233,13 @@ def compile_tree(scene, row):
 
 
 def rebuild(scene, row):
+    from . import compositions
+
     old_tree = materials.tree_for(row.obj)
     if not old_tree or not row.source:
         raise ValueError("该预合成无法合成为独立画面")
     source = compile_tree(scene, row)
+    compositions.flat_audio(scene, row)
     n = old_tree.nodes.get("BA.Flat")
     if n:
         previous = n.node_tree

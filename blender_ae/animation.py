@@ -281,6 +281,10 @@ def resolve(row, tag):
         from .physics import rig_controls
 
         return dict(rig_controls(row.obj)).get(tag)
+    if tag.startswith("au:"):
+        from . import audiofx
+
+        return dict(audiofx.controls(row.obj)).get(tag)
     if tag.startswith(("fx:", "mod:")):
         from .materials import controls
 

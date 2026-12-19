@@ -126,6 +126,22 @@ def run():
     assert hit(("clock", uid, tag), "LEFT")
     assert not paint.errors, paint.errors
     print("OK typewriter controls", flush=True)
+    p.query = "拨号音"
+    workspace.redraw()
+    yield 0.35
+    yield from gesture(hit(("effect", "P13.03"), "RIGHT"), hit(("bar", uid)))
+    assert r.sound
+    from blender_ae import audiofx
+
+    au = audiofx.stack(r.obj)[0]
+    tag, ch = next((k, v) for k, v in audiofx.controls(r.obj) if v.label == "频率 1")
+    assert ch.values() == [350.0]
+    xy = hit(("value", uid, tag, 0), "LEFT")
+    yield from gesture(xy, (xy[0] + 40, xy[1]))
+    assert ch.values()[0] > 350 and engine.sound_strip(s, r).sound.packed_file
+    yield from gesture(hit(("fxop", "au:" + au["id"], "delete"), "LEFT"))
+    assert not r.sound and not paint.errors, paint.errors
+    print("OK audio controls", flush=True)
     print("STARTUP PASS", flush=True)
 
 

@@ -558,6 +558,10 @@ def mod_controls(m):
 def controls(obj):
     from .physics import rig_controls
 
+    if obj and obj.get("bae_audio_stack"):
+        from . import audiofx
+
+        yield from audiofx.controls(obj)
     yield from rig_controls(obj)
     for m in modifiers(obj):
         yield from mod_controls(m)

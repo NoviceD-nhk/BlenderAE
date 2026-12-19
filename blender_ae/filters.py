@@ -607,7 +607,15 @@ def build(obj, kind):
         g.finish(color)
     except Exception:
         prior = list(sampling.samplers(t))
+        nested = {
+            n.node_tree
+            for n in t.nodes
+            if getattr(n, "node_tree", None) and n.node_tree.get("bae_iteration")
+        }
         bpy.data.node_groups.remove(t)
+        for group in nested:
+            if not group.users:
+                bpy.data.node_groups.remove(group)
         sampling.cleanup(prior)
         raise
     return t

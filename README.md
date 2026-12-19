@@ -105,9 +105,13 @@
 
 「CC 球体」和「CC 圆柱体」使用经纬和圆柱投影，可选择完整、外侧或内侧。「CC 环境」支持球面、光照探针和垂直十字。「CC 玻璃」「CC 塑料」可以另选凹凸源图层。参照 [CycoreFX HD 手册](https://www.cycorefx.com/downloads/cfx_hd_std/CycoreFX%20HD%201.8.9%20Manual.pdf)的功能说明，在素材平面内独立实现。球体和圆柱采用正交投影和内置光源，环境跟随相机旋转，水平视角独立设置。不会自动改动物体网格与全局灯光。
 
+## 图像预设
+
+「开花」「抠像」「降低 DV 色块阻塞量」等会添加可单独编辑的效果。「插入视频」还会修改图层的位置和缩放，使用前请留意已有的变换动画。堆叠投影保留三组颜色、方向、距离和独立不透明度，在同一节点组内计算，避免多次嵌套模糊。「汲取蒙版」用四道可调的动态透明边界近似，未生成四条钢笔路径。手绘的变化按图层时间分步更新。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 196 个效果、526 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 196 个效果、558 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

@@ -46,6 +46,12 @@ def apply(scene, row, code):
             kind, values = item[:2]
             n = materials.add(row.obj, kind)
             added.append(n)
+            if hasattr(n, "node_group"):
+                channels = {ch.label: ch for _, ch in materials.mod_controls(n)}
+                for label, val in values.items():
+                    channels[label].set(0, val)
+                n.node_group["bae_preset"] = code
+                continue
             if len(recipe) == 1:
                 n.label = catalog.RECORDS[code].label
             n["bae_preset"] = code
@@ -64,8 +70,15 @@ def apply(scene, row, code):
                             ch.ease(frame, "BEZIER")
     except Exception:
         for n in reversed(added):
-            materials.change(row.obj, n["bae_fx"], "delete")
+            key = "m:" + n.name if hasattr(n, "node_group") else n["bae_fx"]
+            materials.change(row.obj, key, "delete")
         raise
+    if code in {"P05.19", "P05.20", "P08.30", "P08.31"}:
+        w, h = row.obj.get("bae_size", (scene.bae.width, scene.bae.width * 0.5625))
+        row.obj.scale[:2] = (0.33, 0.33)
+        row.obj.location[:2] = (w * (528 / 720 - 0.5), h * (0.5 - 130 / 480))
+    if code == "P05.15":
+        row.obj.scale[:2] = (0.9, 0.9)
     if animated:
         row.expanded = "U"
         scene.frame_set(start)

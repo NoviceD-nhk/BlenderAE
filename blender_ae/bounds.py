@@ -138,6 +138,10 @@ def sync(obj, stack, alpha):
                 padding.extend(
                     [(n.inputs["投影距离"], max(obj["bae_size"]) / 100), (n.inputs["柔和度"], pixel * 0.7)]
                 )
+            elif kind == "SHADOW_STACK":
+                padding.extend((n.inputs[f"距离 {i}"], pixel) for i in range(1, 4))
+            elif kind == "HALO_SHADOW":
+                padding.append((n.inputs["柔和度"], pixel * 1.3))
             elif kind == "GLOW":
                 padding.append((n.inputs["发光半径"], pixel * 0.7))
     install(obj, padding)

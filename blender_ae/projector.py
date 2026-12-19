@@ -85,7 +85,6 @@ def cube_uv(g, dir, vertical=True):
     mag = g.maximum(ax, g.maximum(ay, az))
     # Front in the centre. The back folds down for the vertical cross.
     back = g.op("LESS_THAN", z, 0)
-    neg = g.minus(0, y)
     u = g.choose(xm, g.choose(ym, g.mul(x, sz), x), g.mul(-1, g.mul(z, sx)))
     v = g.choose(xm, g.choose(ym, g.mul(y, sz) if vertical else y, g.mul(-1, g.mul(z, sy))), y)
     column = g.choose(xm, 1 if vertical else g.add(1, g.mul(2, back)), g.add(1, sx))

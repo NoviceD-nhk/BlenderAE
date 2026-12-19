@@ -240,6 +240,17 @@ FILTERS = {
 FILTER_MODULE = {kind: module for module, mapping in FILTERS.items() for kind in mapping.values()}
 for mapping in FILTERS.values():
     FX.update(mapping)
+# Standalone controls inside a composite preset do not count as extra effects.
+PRESET_FILTERS = {
+    "SHADOW_STACK": "P05.31",
+    "HALO_SHADOW": "P05.16",
+    "HAND_DRAWN": "P05.18",
+    "FRAME_INSET": "P05.19",
+    "TORN_INSET": "P05.20",
+    "SCOOP": "P05.21",
+    "LOWER_SATURATION": "P05.26",
+}
+FILTER_MODULE.update(dict.fromkeys(PRESET_FILTERS, "creative"))
 BASIC = {"INVERT", "CHECK", "BRIGHT", "HUE", "EXPOSURE", "MONO"}
 AUDIO = {f"E01.{i:02d}" for i in range(10)} | {f"P13.{i:02d}" for i in range(7)} | {"P08.16"}
 VECTORS = {k for k in RECORDS if k[:3] in {"P09", "P10", "P11", "P12"}}

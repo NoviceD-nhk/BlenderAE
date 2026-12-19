@@ -355,3 +355,81 @@ for index, ref in {
     56: "P23.13",
 }.items():
     SHADER_PRESETS[f"P08.{index:02}"] = SHADER_PRESETS[ref]
+
+# Channels that are separate in the stock preset remain separate, editable
+# operations. Coupled shadows share a sampling group (see creative.py).
+SHADER_PRESETS.update(
+    {
+        "P05.00": [
+            ("BLUR", {"模糊度": 2}),
+            ("CALCULATIONS", {"混合模式": 7, "第二个图层不透明度": 25, "保持透明度": True}),
+        ],
+        "P05.01": [
+            ("BLUR", {"模糊度": 5}),
+            ("CALCULATIONS", {"混合模式": 9, "第二个图层不透明度": 50, "保持透明度": True}),
+            ("CALCULATIONS", {"混合模式": 11, "第二个图层不透明度": 50, "保持透明度": True}),
+        ],
+        "P05.02": [
+            ("MINIMAX", {"操作": 2, "半径": 2}),
+            ("CALCULATIONS", {"混合模式": 11, "第二个图层不透明度": 50, "保持透明度": True}),
+        ],
+        "P05.15": [
+            ("BEVEL_ALPHA", {"边缘厚度": 2.5, "灯光强度": 40}),
+            ("SHADOW", {"不透明度": 60, "距离": 8, "柔和度": 5}),
+        ],
+        "P05.16": [("HALO_SHADOW", {})],
+        "P05.18": [("HAND_DRAWN", {})],
+        "P05.19": [("FRAME_INSET", {}), ("SHADOW", {"距离": 8, "柔和度": 7})],
+        "P05.20": [("TORN_INSET", {}), ("SHADOW", {"距离": 8, "柔和度": 7})],
+        "P05.25": [
+            (
+                "RAMP",
+                {
+                    "起点 X": 0,
+                    "起点 Y": 0.4,
+                    "终点 X": 0,
+                    "终点 Y": 0,
+                    "起始颜色": "ffffff",
+                    "结束颜色": "303030",
+                },
+            ),
+            ("CALCULATIONS", {"混合模式": 3, "保持透明度": True}),
+        ],
+        "P05.26": [("LOWER_SATURATION", {})],
+        "P05.31": [("SHADOW_STACK", {})],
+        "P06.00": [
+            ("WAVE", {"波高": 0.038, "角度": 90, "波数": 17}, {"相位": [0, 3]}),
+            ("TRANSFORM", {"缩放 X": 1.09, "缩放 Y": 1.03}),
+            ("HLS", {"色相": 0, "饱和度": 0.67}),
+            ("RANDOM", {"数量": 0.2, "彩色杂色": 1}, {"随机种子": [0, 33]}),
+            ("BLINDS", {"完成度": 15, "角度": 90, "条数": 96}),
+        ],
+        "P07.07": [("CHANNEL_BLUR", {"蓝色模糊度": 4})],
+        "P07.08": [("CHANNEL_BLUR", {"绿色模糊度": 2})],
+        "P07.09": [("KEYLIGHT", {}), ("KEY_CLEAN", {}), ("SPILL", {})],
+        "P07.12": [
+            ("COMBINER", {"自": 3}),
+            ("CHANNEL_BLUR", {"绿色模糊度": 4, "蓝色模糊度": 4}),
+            ("COMBINER", {"自": 4}),
+        ],
+        "P07.14": [
+            ("MAGNIFY", {"放大倍数": 2, "半径": 0.33}),
+            ("SET_MATTE", {"将遮罩与原始图像合成": False}),
+        ],
+        "P14.12": [
+            ("CELL", {"缩放": 30, "暗部": "5f3e20", "亮部": "e2cc95"}),
+            ("COLOR_EMBOSS", {"方向": 142, "起伏": 1.3, "对比度": 220}),
+        ],
+        "P34.08": [
+            ("TRANSFORM", {"缩放 Y": 1}, {"缩放 X": [0.02, 1.2, 1]}),
+            ("BLUR", {"模糊方向": 2}, {"模糊度": [40, 0]}),
+        ],
+    }
+)
+for i in range(4):
+    SHADER_PRESETS[f"P05.{21 + i}"] = [
+        ("SCOOP", {"位置": i // 2 + 1, "曲度": 9 if i % 2 == 0 else 7.5}, {"进度": [0, 100]})
+    ]
+for i, src in {30: 19, 31: 20, 32: 21, 33: 22, 36: 23, 37: 24, 38: 25, 39: 26}.items():
+    SHADER_PRESETS[f"P08.{i}"] = SHADER_PRESETS[f"P05.{src}"]
+SHADER_PRESETS["P08.53"] = SHADER_PRESETS["P07.12"]

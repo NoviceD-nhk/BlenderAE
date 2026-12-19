@@ -547,7 +547,7 @@ def stylize(g):
 
 
 def build(obj, kind):
-    code = next(k for k, v in catalog.FX.items() if v == kind)
+    code = catalog.PRESET_FILTERS.get(kind) or next(k for k, v in catalog.FX.items() if v == kind)
     t = bpy.data.node_groups.new(catalog.RECORDS[code].label, "ShaderNodeTree")
     try:
         g = Filter(t, kind, obj)

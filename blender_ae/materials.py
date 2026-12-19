@@ -336,6 +336,10 @@ def add(obj, kind):
         raise ValueError("请先选择画面图层")
     from . import catalog, layerfx
 
+    if kind in catalog.TRACK.values():
+        from . import tracking
+
+        return tracking.add(obj, kind)
     if kind in catalog.SIMULATION.values():
         from . import simgeo
 
@@ -703,6 +707,10 @@ def mod_controls(m):
                             ch.step = 0.5
                     if m.node_group.get("bae_geometry_simulation"):
                         simgeo.decorate(m.node_group, s, ch)
+                    if m.node_group.get("bae_tracking"):
+                        from . import tracking
+
+                        tracking.decorate(m.node_group, s, ch)
                     yield f"mod:{m.name}:{s.identifier}", ch
         if m.node_group.get("bae_grid"):
             from . import warp

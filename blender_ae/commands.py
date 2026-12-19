@@ -104,6 +104,14 @@ def _run(ctx, cmd):
         expressions.bind(s, row, args[1])
         finish(ctx, sync=False)
         return OK
+    if op == "track":
+        from . import tracking
+
+        task, _, target = args[1].partition("|")
+        if tracking.action(ctx, r, args[0], task, target):
+            finish(ctx)
+            return OK
+        return UI
     if op == "fit_fx":
         if not r or not r.obj or r.locked:
             return UI
@@ -571,6 +579,10 @@ def _run(ctx, cmd):
                 from . import point_tools
 
                 point_tools.activate(s, "CORNER", item.name)
+            if kind in catalog.TRACK and catalog.TRACK[kind] in {"STABILIZE", "CAMERA_TRACK"}:
+                from . import tracking
+
+                tracking.action(ctx, r, item.name, "analyze")
             if kind in {"CUSTOM", "NODES"}:
                 workspace.show_nodes(ctx, item.node_tree if kind == "CUSTOM" else item.node_group, r.obj)
                 p.library_scroll = 0

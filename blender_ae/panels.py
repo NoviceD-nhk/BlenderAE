@@ -561,6 +561,7 @@ def inspector(c, ctx, r):
         c.rect(0, y, w - 6, block + 6, PANEL)
         y += 3
         if nodes:
+            tracking_mod = obj.modifiers.get(uid[2:]) if uid.startswith("m:") else None
             c.btn(11, y, 72, 18, "编辑节点", "nodes", uid, icon="NODETREE", bg=None, col=BLUE, size=10)
             if uid in path_effects:
                 c.btn(87, y, 71, 18, "钢笔路径", "tool", "PEN", bg=None, col=BLUE, size=10)
@@ -616,7 +617,12 @@ def inspector(c, ctx, r):
                 if uid in upscalers:
                     left = 219
                 c.label(left, y + 9, "已编辑", GOLD, 9.8, w - left - 12)
-            y += 22
+            if tracking_mod and tracking_mod.node_group and tracking_mod.node_group.get("bae_tracking"):
+                from . import tracking
+
+                y = tracking.panel(c, y, w, r, tracking_mod)
+            else:
+                y += 22
         subsection = None
         for tag, ch in controls:
             if ch.section:

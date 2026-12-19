@@ -294,7 +294,7 @@ def attach_audio(scene, obj, filepath, first):
 
 
 def load(scene, path, first=None):
-    filepath = os.path.abspath(bpy.path.abspath(path))
+    filepath = os.path.abspath(bpy.path.abspath(os.fspath(path)))
     if not os.path.isfile(filepath):
         raise ValueError("素材不存在 " + filepath)
     name = os.path.basename(filepath)
@@ -575,6 +575,8 @@ def copy_object(src):
         if m.type == "NODES" and m.node_group and not m.node_group.get("bae_anchor"):
             m.node_group = m.node_group.copy()
             animation.isolate(m.node_group)
+            if n := m.node_group.nodes.get("BA.TrackMaterial"):
+                n.inputs["Material"].default_value = clone.active_material
             if n := m.node_group.nodes.get("BA.TrimMaterial"):
                 n.inputs["Material"].default_value = clone.active_material
             if m.node_group.nodes.get("BA.WarpPoints"):

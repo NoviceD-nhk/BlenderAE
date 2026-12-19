@@ -421,6 +421,10 @@ def brush_hover(ctx, event):
 
 def draw():
     ctx = bpy.context
+    if ctx.region_data and workspace.here(ctx) and not ctx.scene.bae.tool:
+        from . import tracking
+
+        tracking.draw(ctx, model.active(ctx.scene))
     r = current(ctx)
     if not r or not ctx.region_data:
         return

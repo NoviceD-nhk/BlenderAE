@@ -14,6 +14,7 @@ from . import (
     model,
     paint,
     point_tools,
+    tracking,
     workspace,
 )
 
@@ -22,7 +23,7 @@ _CLASSES = (
     + dialogs.CLASSES
     + commands.CLASSES
     + input.CLASSES
-    + [point_tools.BAE_OT_points, markers.BAE_OT_marker]
+    + [point_tools.BAE_OT_points, markers.BAE_OT_marker, tracking.BAE_OT_analyze]
 )
 _previous = None
 
@@ -36,6 +37,8 @@ def frame_start(scene, *args):
     if hasattr(scene, "bae") and scene.bae.version:
         engine.switch_camera(scene)
         for row in scene.bae.layers:
+            if row.obj and row.obj.get("bae_tracker"):
+                tracking.refresh(scene, row)
             if row.obj and row.obj.get("bae_sim"):
                 from . import simgeo
 
@@ -73,6 +76,7 @@ def frame_start(scene, *args):
 def invalidate(*_):
     from . import dynamics, film, preview, waveworld
 
+    tracking.cancel_all()
     dynamics.clear()
     waveworld.clear()
     film.clear()
@@ -141,6 +145,7 @@ def register():
 def unregister():
     from . import dynamics, film, waveworld
 
+    tracking.cancel_all()
     dynamics.clear()
     waveworld.clear()
     film.clear()

@@ -236,9 +236,15 @@
 - 用钢笔画闭合蒙版，在「边界」选择该蒙版。只希望粒子反弹时，蒙版模式可以设为「无」。还有重力、排斥、图层爆炸、粒子再次爆炸与两种 RGB 属性映射。持久映射会保留更改，临时映射只修改当帧结果。把新粒子半径设为 0 可关闭爆炸。
 - 同时最多保留 1 万个粒子。图层爆炸按透明度在规则网格取样，单帧最多新增 2800 个，墙壁按粒子中心每步计算一次反弹。贴图取当前帧，暂未提供逐粒子时间偏移或完整的字符分组。参照 [Adobe 粒子运动场](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/simulation-effects.html)。
 
+## 视频稳定和平面跟踪
+
+1. 把「变形稳定器」拖到视频层，自动开始分析。按 Esc 或点「取消分析」可停止，保留上次成功的数据。选「平滑运动」可保留推拉摇移，选「无运动」可尽量锁住画面。取景可以只稳定、裁剪或再自动放大。方法包括位置、相似变换、透视和按区域变形，后者用局部偏移网格近似。
+2. 使用「Mocha AE 平面跟踪」或「Mocha 形状」时，把播放头放在轮廓清楚的一帧。已有的闭合蒙版可以直接作为跟踪区域。仅用作跟踪参考时先把蒙版模式设为「无」。点「开始分析」向前后两个方向跟踪。选「创建蒙版」会追加一条独立的动画蒙版。也可以创建跟踪空对象，或把四角关键帧应用到另一平面图层。要贴屏幕，建议在目标屏幕四角各画一个点。
+3. 依据 [Adobe 稳定与跟踪说明](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/track-motion/tracking-stabilizing-motion-cs5.html)和 [Boris FX 的平面跟踪与遮罩说明](https://borisfx.com/products/mocha-ae-cc-mocha-for-after-effects/)独立重建。分析本地视频的原始帧，最长边默认 640 像素，详细分析 1056 像素。误差按分析尺寸计，测量数据写入工程。导入后改变素材、参考范围或跟踪区域需重新分析。跟踪与稳定结果为近似，不加载 Mocha 工程或原厂插件。切镜、明显遮挡、缺少纹理和大幅透视变化会影响可靠性。暂不包含边缘合成和逐点羽化。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 285 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 288 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

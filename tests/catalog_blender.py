@@ -29,11 +29,22 @@ for code in catalog.ANIM:
     engine.delete(s, row)
 print("ANIM", len(catalog.ANIM), flush=True)
 sys.path.insert(0, str(ROOT / "tests"))
+import numpy as np
 from exr_fixture import fixture
+from film_fixture import write_video
+
+clip = write_video(
+    Path(os.environ.get("BAE_TEST_DIR", ROOT / ".work")) / "tracking.avi",
+    [np.zeros((64, 96, 3), np.uint8)] * 3,
+)
 
 exrfile = fixture(Path(os.environ.get("BAE_TEST_DIR", ROOT / ".work")))
 for code, kind in catalog.FX.items():
-    r = engine.load(s, exrfile) if kind.startswith("EXR_") else engine.create(s, "SOLID")
+    r = (
+        engine.load(s, clip)
+        if code in catalog.TRACK
+        else (engine.load(s, exrfile) if kind.startswith("EXR_") else engine.create(s, "SOLID"))
+    )
     if kind in {"SPECTRUM", "WAVEFORM"}:
         catalog.apply(s, r, "E01.09")
     try:

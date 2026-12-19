@@ -218,6 +218,10 @@ def write_value(op, ctx, shown):
     ch.auto(op.start_frame, i)
     # Avoid a scene frame_set and media re-decode on every mouse move.
     ch.owner.update_tag()
+    if r.obj and r.obj.get("bae_tracker") and tag.startswith("mod:"):
+        from . import tracking
+
+        tracking.refresh(ctx.scene, r)
     if r.obj and r.obj.get("bae_sim") and tag.startswith("mod:"):
         from . import simgeo
 

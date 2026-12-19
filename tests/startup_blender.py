@@ -108,8 +108,15 @@ def run():
     p.query = "Mocha AE"
     workspace.redraw()
     yield 0.24
-    assert hit(("catalog_info", "E03.00"), "RIGHT")
-    assert not any(item[-1] == ("effect", "E03.00") for item in panel("RIGHT")[1].hits)
+    assert hit(("effect", "E03.00"), "RIGHT")
+    from blender_ae import catalog
+
+    pending = next((r for r in catalog.RECORDS.values() if catalog.status(r.code) == "待实现"), None)
+    if pending:
+        p.query = pending.label
+        workspace.redraw()
+        yield from wait_hit(("catalog_info", pending.code), "RIGHT")
+        assert not any(item[-1] == ("effect", pending.code) for item in panel("RIGHT")[1].hits)
     yield from gesture(hit(("clear", "search"), "RIGHT"))
     assert not p.query
     r2 = engine.create(s, "NULL")
@@ -207,7 +214,70 @@ def run():
     assert not animation.channels(r)["R"].drivers()
     assert not paint.errors, paint.errors
     print("OK controller drag, rotation link and unlink", flush=True)
+    yield from check_tracking(s)
     print("STARTUP PASS", flush=True)
+
+
+def check_tracking(s):
+    import numpy as np
+    from film_fixture import write_video
+
+    from blender_ae import tracking
+
+    rng = np.random.default_rng(174)
+    pic = rng.integers(0, 255, (36, 64, 3), np.uint8).repeat(4, 0).repeat(4, 1)
+    clip = write_video(
+        WORK / "tracking-ui.avi", [np.roll(pic, (i % 7 - 3, i % 5), axis=(1, 0)) for i in range(36)], fps=30
+    )
+    p = s.bae
+    if "dock:library" in p.folded:
+        yield from gesture(hit(("fold", "dock:library"), "RIGHT"))
+    s.frame_set(6)
+    row = engine.load(s, clip)
+    uid = row.name
+    model.select(s, row)
+    p.scroll = p.inspector_scroll = p.library_scroll = 0
+    p.library_tab = "EFFECT"
+    p.query = "变形稳定器"
+    p.tab = "FX"
+    workspace.redraw()
+    yield 0.6
+    yield from gesture((yield from wait_hit(("effect", "E07.35"), "RIGHT")), hit(("bar", uid)))
+    obj = p.layers[uid].obj
+    m = next(m for m in obj.modifiers if m.type == "NODES" and m.node_group.get("bae_tracking"))
+    for _ in range(130):
+        if not tracking.JOBS:
+            break
+        yield 0.08
+    assert not tracking.JOBS and m.node_group.get("bae_count") == 36, (
+        tracking.JOBS.keys(),
+        m.node_group.get("bae_note"),
+    )
+    yield from wait_hit(("track", m.name, "analyze"), "LEFT")
+    assert not paint.errors, paint.errors
+    key = m.node_group["bae_shot_id"]
+    yield from gesture(hit(("track", m.name, "analyze"), "LEFT"))
+    yield from press("ESC", hit(("bar", uid)))
+    yield 0.14
+    assert not tracking.JOBS and m.node_group["bae_shot_id"] == key
+    yield from gesture(hit(("fxop", "m:" + m.name, "delete"), "LEFT"))
+    assert not paint.errors, paint.errors
+    p.query = "Mocha AE"
+    p.library_scroll = 0
+    workspace.redraw()
+    yield 0.25
+    yield from gesture((yield from wait_hit(("effect", "E03.00"), "RIGHT")), hit(("bar", uid)))
+    m = next(m for m in obj.modifiers if m.type == "NODES" and m.node_group.get("bae_tracking"))
+    yield from gesture((yield from wait_hit(("track", m.name, "analyze"), "LEFT")))
+    for _ in range(130):
+        if not tracking.JOBS:
+            break
+        yield 0.08
+    assert m.node_group.get("bae_count") == 36, m.node_group.get("bae_note")
+    assert not paint.errors, paint.errors
+    yield from gesture((yield from wait_hit(("track", m.name, "null"), "LEFT")))
+    assert model.active(s).kind == "NULL"
+    print("OK native analysis, abort and planar export", flush=True)
 
 
 def check_layer_effects(s):

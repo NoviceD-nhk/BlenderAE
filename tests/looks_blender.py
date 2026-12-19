@@ -67,5 +67,42 @@ assert render(0)[43, 34, 3] < 0.02
 mid = render(12)
 assert mid[25, 8, 3] > 0.94 and mid[25, 81, 3] < 0.04
 assert render(33)[43, 34, 3] > 0.95
+materials.change(r.obj, trans["bae_fx"], "delete")
+mirror = catalog.apply(s, r, "E07.22")
+mirrored = render()
+assert np.allclose(mirrored[36, 12], mirrored[36, 83], atol=0.02)
+assert all(not materials.edited(n) for n in materials.effects(r.obj))
+materials.change(r.obj, mirror["bae_fx"], "up")
+assert np.allclose(render()[36, 83], img[36, 83], atol=0.02)
+materials.change(r.obj, mirror["bae_fx"], "down")
+assert np.allclose(render()[36, 83], img[36, 12], atol=0.02)
+materials.change(r.obj, mirror["bae_fx"], "delete")
+assert np.allclose(render()[36, 83], img[36, 83], atol=0.02)
+noise = catalog.apply(s, r, "E13.02")
+orig = render()
+mirror = catalog.apply(s, r, "E07.22")
+mirrored = render()
+
+
+def error(x, y):
+    return abs(x[8:-8, 8:-8, 0] - y[8:-8, 8:-8, 0]).mean()
+
+
+print(
+    "NOISE",
+    error(orig, orig[:, ::-1]),
+    error(mirrored, mirrored[:, ::-1]),
+    error(orig, mirrored),
+    orig[:, :, :3].std(),
+    flush=True,
+)
+baseline = error(orig, orig[:, ::-1])
+assert baseline > 0.02
+assert error(mirrored, mirrored[:, ::-1]) < 0.12 * baseline
+# The left half stays put and the right half is replaced by its reflection.
+assert np.allclose(error(orig, mirrored), baseline * 0.5, atol=0.002)
+assert np.allclose(orig[12:80, 8:43, 0], mirrored[12:80, 8:43, 0], atol=0.012)
+materials.change(r.obj, mirror["bae_fx"], "up")
+assert error(orig, render()) < 0.006
 print("LOOKS PASS", flush=True)
 ba.unregister()

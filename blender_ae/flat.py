@@ -82,7 +82,7 @@ def map_group(t, source, uv, color, x, y, alpha=None):
     """Adapt a layer-local preset to the UVs of this card."""
     n = materials.node(t, "ShaderNodeGroup", x, y)
     nt = source.node_tree
-    coord_nodes = [k for k in nt.nodes if k.bl_idname == "ShaderNodeTexCoord"]
+    coord_nodes = [k for k in nt.nodes if k.bl_idname == "ShaderNodeTexCoord" and k.outputs["UV"].is_linked]
     if coord_nodes:
         nt = nt.copy()
         nt["bae_internal"] = True
@@ -110,6 +110,8 @@ def map_group(t, source, uv, color, x, y, alpha=None):
                 )
     if coord_nodes:
         t.links.new(uv, n.inputs["原始坐标"])
+    if nt.get("bae_uv") and n.inputs.get("效果坐标"):
+        t.links.new(uv, n.inputs["效果坐标"])
     if color is not None:
         t.links.new(color, n.inputs[0])
     if alpha is not None:
@@ -139,6 +141,16 @@ def card(t, g, r, canvas, i, all_rows):
     w, h = deform.bounds(obj)
     uv = g.vec("MULTIPLY_ADD", pos, (1 / w, 1 / h, 0.0), (0.5, 0.5, 0.0))
     original = materials.tree_for(obj)
+    stack = materials.effects(obj)
+    coords = {}
+    source_uv = uv
+    for j, n in enumerate(reversed(stack)):
+        if n.mute:
+            continue
+        if n.node_tree.get("bae_mapping"):
+            source_uv = map_group(t, n, source_uv, source_uv, -560 + j * 220, y + 220)
+        else:
+            coords[n["bae_fx"]] = source_uv
     image = original.nodes.get("BA.Image")
     scalar = materials.node(t, "ShaderNodeValue", -130, y - 270)
     amount = scalar.outputs[0]
@@ -148,7 +160,7 @@ def card(t, g, r, canvas, i, all_rows):
         texture = materials.node(t, "ShaderNodeTexImage", -80, y)
         texture.image = image.image
         texture.extension = "CLIP"
-        link(uv, texture.inputs["Vector"])
+        link(source_uv, texture.inputs["Vector"])
         color = texture.outputs["Color"]
         alpha = g.op("MULTIPLY", texture.outputs["Alpha"], amount)
     else:
@@ -173,9 +185,9 @@ def card(t, g, r, canvas, i, all_rows):
         for k in animation.bag(t).fcurves.find(v.path_from_id("default_value")).keyframe_points:
             k.interpolation = "CONSTANT"
         alpha = g.op("MULTIPLY", alpha, v)
-    for j, n in enumerate(materials.effects(obj)):
-        if not n.mute:
-            color, alpha = map_group(t, n, uv, color, 420 + j * 230, y, alpha)
+    for j, n in enumerate(stack):
+        if not n.mute and not n.node_tree.get("bae_mapping"):
+            color, alpha = map_group(t, n, coords[n["bae_fx"]], color, 420 + j * 230, y, alpha)
     mask = deform.mask_node(obj)
     if mask:
         alpha = g.op("MULTIPLY", alpha, map_group(t, mask, uv, None, 410, y - 210))
@@ -225,6 +237,8 @@ def rebuild(scene, row):
     if n:
         previous = n.node_tree
         n.node_tree = source
+        if old_tree.nodes.get("BA.UV"):
+            materials.rewire(row.obj, materials.effects(row.obj))
         if previous and previous.users == 0:
             extras = [
                 g.node_tree

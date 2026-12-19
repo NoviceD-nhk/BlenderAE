@@ -3,7 +3,7 @@
 
 import bpy
 
-from . import animation, materials, model
+from . import animation, catalog, materials, model
 
 PRESETS = {
     "BLUR": ("模糊和锐化", "高斯模糊", "cloud"),
@@ -11,6 +11,10 @@ PRESETS = {
     "BLOOM": ("风格化", "泛光", "sun"),
     "EXPOSURE": ("颜色校正", "曝光度", "curve"),
     **{key: materials.LIBRARY[key] for key in ("BRIGHT", "HUE", "MONO", "INVERT", "CUSTOM")},
+    **{
+        k: (catalog.RECORDS[code].category, catalog.RECORDS[code].label, "SEQ_STRIP_MODIFIER")
+        for code, k in catalog.COMPOSITOR.items()
+    },
 }
 
 
@@ -108,6 +112,14 @@ def group(kind):
 
     if kind == "CUSTOM":
         t.links.new(src.outputs[0], out.inputs[0])
+    elif kind in catalog.COMPOSITOR.values():
+        from . import compositor_fx
+
+        try:
+            compositor_fx.fill(t, src, out, kind)
+        except Exception:
+            bpy.data.node_groups.remove(t)
+            raise
     else:
         kind_node = {
             "BLUR": "CompositorNodeBlur",
@@ -151,8 +163,9 @@ def add(obj, kind):
         raise ValueError("该效果需要普通画面图层")
     t = tree(obj)
     stack = materials.effects(obj)
+    built = group(kind)
     n = materials.node(t, "CompositorNodeGroup", -200, 50)
-    n.node_tree = group(kind)
+    n.node_tree = built
     n.label = n.node_tree.name.split(".")[0]
     n["bae_fx"] = model.unique()
     n["kind"] = kind

@@ -135,7 +135,12 @@ def fingerprint(tree):
 
 def group(kind):
     if kind not in LIBRARY:
-        from . import shaderfx
+        from . import catalog, shaderfx
+
+        if kind in catalog.SPATIAL.values():
+            from . import distortions
+
+            return distortions.build(kind)
 
         return shaderfx.build(kind)
     name = LIBRARY[kind][1] if kind != "CUSTOM" else "自制效果"
@@ -246,8 +251,13 @@ def rewire(obj, stack):
         alpha = mult.outputs[0] if mult else t.nodes["BA.Info"].outputs["Alpha"]
         t["bae_alpha_chain"] = any(n.node_tree.get("bae_alpha") for n in stack)
     src.location.x = -920 - len(stack) * 230
+    from . import distortions
+
+    distortions.route(t, src, stack)
     for i, n in enumerate(stack):
         n["order"] = i
+        if n.node_tree.get("bae_mapping"):
+            continue
         n.location = (-210 - (len(stack) - i - 1) * 230, 40)
         t.links.new(color, n.inputs[0])
         color = n.outputs[0]
@@ -291,6 +301,12 @@ def add(obj, kind):
     if not t.nodes.get("BA.Surface") or not (t.nodes.get("BA.Image") or t.nodes.get("BA.Info")):
         raise ValueError("原生材质已改动，请在材质编辑器中添加")
     stack = effects(obj)
+    from . import catalog
+
+    if kind in catalog.SPATIAL.values():
+        pic = t.nodes.get("BA.Image")
+        if pic and pic.inputs[0].is_linked and not t.nodes.get("BA.UV"):
+            raise ValueError("贴图已有自定义坐标，请在材质里编辑")
     built = group(kind)
     n = node(t, "ShaderNodeGroup", -220, 0)
     n.node_tree = built
@@ -457,7 +473,7 @@ def change(obj, uid, action):
             n.show_viewport = n.show_render = not n.show_viewport
         else:
             n.mute = not n.mute
-            if n.node_tree.get("bae_alpha"):
+            if n.node_tree.get("bae_alpha") or n.node_tree.get("bae_mapping"):
                 rewire(obj, stack)
         return
     if action == "delete":

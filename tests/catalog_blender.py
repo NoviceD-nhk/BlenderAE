@@ -29,7 +29,11 @@ for code in catalog.ANIM:
 print("ANIM", len(catalog.ANIM), flush=True)
 for code, kind in catalog.FX.items():
     r = engine.create(s, "ADJUST" if kind in catalog.ADJUST_ONLY else "SOLID")
-    n = catalog.apply(s, r, code)
+    try:
+        n = catalog.apply(s, r, code)
+    except Exception:
+        print("Failed", code, kind, flush=True)
+        raise
     assert n and materials.effects(r.obj) and n.node_tree, code
     assert not any(not link.is_valid for link in n.node_tree.links), code
     list(materials.fx_controls(n))

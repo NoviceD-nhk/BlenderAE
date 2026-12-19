@@ -75,6 +75,18 @@ def _run(ctx, cmd):
     p = s.bae
     r = model.active(s)
     t = s.frame_current
+    if op in {"parameter", "bind"}:
+        from . import expressions
+
+        row = p.layers.get(args[0])
+        if not row or not row.obj or row.locked:
+            return UI
+        if op == "parameter":
+            expressions.menu(ctx, row, *args[1:])
+            return UI
+        expressions.bind(s, row, args[1])
+        finish(ctx, sync=False)
+        return OK
     if op == "color":
         bpy.ops.bae.color("INVOKE_DEFAULT", uid=args[0], tag=args[1])
         return UI
@@ -366,7 +378,7 @@ def _run(ctx, cmd):
         if row.locked:
             return UI
         ch = animation.resolve(row, args[1])
-        if not ch:
+        if not ch or not ch.keyable:
             return UI
         if op == "jump":
             times = [f for f in ch.times() if (f - t) * args[2] > 0]
@@ -471,7 +483,14 @@ def _run(ctx, cmd):
             p.library_scroll = 0
             return UI
         if op == "fxop":
-            if args[0].startswith("au:"):
+            if args[0].startswith("ctrl:"):
+                from . import expressions
+
+                if args[1] == "toggle":
+                    bpy.ops.bae.controller("INVOKE_DEFAULT", uid=r.name, ident=args[0][5:])
+                    return UI
+                expressions.change(s, r, *args)
+            elif args[0].startswith("au:"):
                 from . import audiofx
 
                 audiofx.change(s, r, *args)
@@ -496,6 +515,8 @@ def _run(ctx, cmd):
         else:
             kind = "CUSTOM" if op == "custom" else args[0]
             item = catalog.apply(s, r, kind) if kind in catalog.RECORDS else materials.add(r.obj, kind)
+            if kind in catalog.CONTROLLERS:
+                canvas.status["text"] = "右键单击要控制的参数或秒表，选择关联控件"
             if kind in catalog.ANIM:
                 canvas.key_selection.clear()
                 p.scroll = max(0, (p.layers.find(r.name) - 2) * 19)

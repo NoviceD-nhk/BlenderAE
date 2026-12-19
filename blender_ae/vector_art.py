@@ -409,6 +409,7 @@ class Art(layerfx.LayerGraph):
             draw(self.dot(0.17))
         else:
             draw(self.box(1.9, 0.03), y=-0.78)
+            last = 0.0
             for i, val in enumerate(data):
                 x = -0.72 + i * 0.36
                 h = self.maximum(0.001, self.mul(1.6, val))

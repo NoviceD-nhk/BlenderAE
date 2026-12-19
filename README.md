@@ -50,6 +50,12 @@
 
 [实测报告](docs/图层效果实测.html)包括两套程序输出的八组原始 PNG、差值、参数以及测试条件。可下载或从本地直接打开。AE 23.6 安装目录里的 `Corner_Pin.aex` 和 `Drop_Shadow.aex` 是已编译文件。项目使用普通图层的 API 观测结果、原始测试画面和 [Adobe 的扭曲效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)、[透视效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/perspective-effects.html)、[模糊和锐化说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/blur-sharpen-effects.html)做独立实现。运行插件、构建和回归测试都不启动 AE。
 
+## 表达式控制
+
+新建空对象，搜索「滑块控制」并添加。右键单击其他图层的数值，选择「空对象 · 滑块控制」。紫色数值表示已关联，点它可改选或解除。同一滑块可以带动多层，滑块打关键帧后各层随动。旋转输入度数，缩放和不透明度输入百分数。右键 XYZ 中的一个值仅关联该轴，右键秒表则关联整组。
+
+[八种表达式控制](https://helpx.adobe.com/after-effects/desktop/work-with-expressions/expression-controls/expression-controls.html)通过 Blender 驱动实现。控件右上角的设置按钮可以重命名、编辑下拉菜单项。「图层控制」用来跟随选定层的同种变换。可在动画预设里搜索「随机整数」「波形值生成器」「分离 XYZ 比例」「分离 XYZ 位置」。不执行 AE 脚本，不支持粘贴任意 AE 表达式。声音离线处理参数、时间重映射与图层选择器暂不支持关联。
+
 ## 形状预设
 
 选择「动画预设」，搜索「形状」，可以按缩略图查找 [62 个可编辑图案](docs/形状预设.png)。无选择时双击「模拟时钟」可创建一个形状层，见[实际操作界面](docs/模拟时钟.png)。选中已有的平面形状层或纯色层时，第一次应用会用几何节点生成该层的新外观，关闭效果可查看原始形状。已经带有这类形状内容时再次应用会新建一层。
@@ -72,7 +78,7 @@
 
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 151 个效果、513 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 159 个效果、517 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

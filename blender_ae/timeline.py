@@ -45,6 +45,9 @@ def num(value, precision=2):
 
 
 def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
+    driven = bool(channel.drivers(i))
+    command = ("parameter", row.name, tag, i)
+    tint = ("cf9af8" if driven else BLUE) if not row.locked else QUIET
     if channel.boolean:
         x = x + w - 15
         c.rect(x, y - 6, 12, 12, BLUE if value else FIELD)
@@ -52,16 +55,18 @@ def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
         if value:
             c.line(x + 2, y, x + 5, y + 3, "151515", 1.5)
             c.line(x + 5, y + 3, x + 10, y - 3, "151515", 1.5)
-        c.hit(x - 5, y - 9, 22, 18, "check_value", row.name, tag)
+        if driven:
+            c.stroke(x, y - 6, 12, 12, tint)
+        c.hit(x - 5, y - 9, 22, 18, *(command if driven else ("check_value", row.name, tag)))
         return
     if channel.choices:
         idx = max(0, min(len(channel.choices) - 1, int(value) - 1))
         c.rect(x, y - 8, w, 16, FIELD)
-        c.label(x + 4, y, channel.choices[idx], BLUE if not row.locked else QUIET, 9.6, w - 18)
+        c.label(x + 4, y, channel.choices[idx], tint, 9.6, w - 18)
         c.arrow(x + w - 7, y, True, DIM)
-        c.hit(x, y - 9, w, 18, "pick_value", row.name, tag)
+        c.hit(x, y - 9, w, 18, *(command if driven else ("pick_value", row.name, tag)))
         return
-    cmd = ("value", row.name, tag, i)
+    cmd = command if driven else ("value", row.name, tag, i)
     hot = ui.typing.get("cmd") == cmd
     if not hot and c.hover == cmd:
         c.rect(x, y + 6.8, w, 0.65, BLUE)
@@ -87,7 +92,7 @@ def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
         c.label(x + w - 2, y, text[-12:] + "|", TEXT, 10.5, w - 2, "RIGHT")
     else:
         val = num(value, 0 if channel.integer else 2)
-        c.label(x + w - 3, y, val + channel.unit, BLUE if not row.locked else QUIET, 9.9, w - 2, "RIGHT")
+        c.label(x + w - 3, y, val + channel.unit, tint, 9.9, w - 2, "RIGHT")
     c.hit(x - 1, y - 8, w + 2, 16, *cmd)
 
 
@@ -98,8 +103,9 @@ def color_field(c, x, y, w, row, tag, ch):
 
     rgb = "".join(f"{display(v):02x}" for v in ch.values()[:3])
     c.rect(x, y - 7, w, 14, rgb)
-    c.stroke(x, y - 7, w, 14, QUIET)
-    c.hit(x - 2, y - 10, w + 4, 20, "color", row.name, tag)
+    driven = bool(ch.drivers())
+    c.stroke(x, y - 7, w, 14, "cf9af8" if driven else QUIET)
+    c.hit(x - 2, y - 10, w + 4, 20, "parameter" if driven else "color", row.name, tag)
 
 
 def property_rows(r):
@@ -371,7 +377,10 @@ def layer_row(c, p, r, i, y, left, tr, bg):
             size=12,
         )
     if r.obj and (
-        r.obj.get("bae_audio_stack") or materials.effects(r.obj) or any(materials.modifiers(r.obj))
+        r.obj.get("bae_audio_stack")
+        or r.obj.get("bae_controllers")
+        or materials.effects(r.obj)
+        or any(materials.modifiers(r.obj))
     ):
         c.label(flags - 6, cy, "fx", TEXT, 10.5, align="CENTER")
         c.hit(flags - 13, y, 13, ROW, "fx_tab", r.name)
@@ -466,47 +475,57 @@ def draw_time(c, ctx):
             tag, ch = prop
             times = ch.times()
             present = any(abs(k - t) < 0.001 for k in times)
-            c.iconbtn(
-                4,
-                y + 1,
-                14,
-                ROW - 2,
-                "TRIA_LEFT",
-                "jump",
-                r.name,
-                tag,
-                -1,
-                col=DIM if times else QUIET,
-                size=11,
-            )
-            c.iconbtn(
-                18,
-                y + 1,
-                16,
-                ROW - 2,
-                "KEYFRAME_HLT" if present else "KEYFRAME",
-                "diamond",
-                r.name,
-                tag,
-                col=BLUE if present else DIM,
-                size=14,
-            )
-            c.iconbtn(
-                34,
-                y + 1,
-                14,
-                ROW - 2,
-                "TRIA_RIGHT",
-                "jump",
-                r.name,
-                tag,
-                1,
-                col=DIM if times else QUIET,
-                size=11,
-            )
-            c.iconbtn(
-                49, y + 1, 19, ROW - 2, "TIME", "clock", r.name, tag, col=BLUE if times else DIM, size=14
-            )
+            if ch.keyable:
+                c.iconbtn(
+                    4,
+                    y + 1,
+                    14,
+                    ROW - 2,
+                    "TRIA_LEFT",
+                    "jump",
+                    r.name,
+                    tag,
+                    -1,
+                    col=DIM if times else QUIET,
+                    size=11,
+                )
+                c.iconbtn(
+                    18,
+                    y + 1,
+                    16,
+                    ROW - 2,
+                    "KEYFRAME_HLT" if present else "KEYFRAME",
+                    "diamond",
+                    r.name,
+                    tag,
+                    col=BLUE if present else DIM,
+                    size=14,
+                )
+                c.iconbtn(
+                    34,
+                    y + 1,
+                    14,
+                    ROW - 2,
+                    "TRIA_RIGHT",
+                    "jump",
+                    r.name,
+                    tag,
+                    1,
+                    col=DIM if times else QUIET,
+                    size=11,
+                )
+                c.iconbtn(
+                    49,
+                    y + 1,
+                    19,
+                    ROW - 2,
+                    "TIME",
+                    "clock",
+                    r.name,
+                    tag,
+                    col=BLUE if times else DIM,
+                    size=14,
+                )
             width = min(209, max(132, left - 129)) if len(ch.indices) > 1 and not ch.is_color else 83
             c.label(72, center, ch.label, TEXT, 10.2, left - width - 84)
             cell = width / len(ch.indices)

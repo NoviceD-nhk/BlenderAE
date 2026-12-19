@@ -462,6 +462,16 @@ class BAE_OT_input(bpy.types.Operator):
         if ty == "MIDDLEMOUSE":
             return start_drag(self, ctx, event, c, ("pan",), x, y)
         if ty == "RIGHTMOUSE":
+            if cmd and cmd[0] in {
+                "value",
+                "color",
+                "pick_value",
+                "check_value",
+                "axis",
+                "clock",
+                "parameter",
+            }:
+                return commands.run(ctx, ("parameter", *cmd[1:]), self.report)
             if cmd and cmd[0] in {"select", "bar", "asset", "key", "value", "stretch", "trim"}:
                 if not p.layers[cmd[1]].selected:
                     model.select(ctx.scene, p.layers[cmd[1]])

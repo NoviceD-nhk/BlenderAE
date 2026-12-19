@@ -544,7 +544,52 @@ class BAE_OT_color(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class BAE_OT_controller(bpy.types.Operator):
+    bl_idname = "bae.controller"
+    bl_label = "编辑表达式控制"
+    bl_options = {"UNDO"}
+    uid: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
+    ident: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
+    title: StringProperty(name="名称", options={"SKIP_SAVE"})
+    options: StringProperty(name="菜单项", options={"SKIP_SAVE"})
+
+    def invoke(self, ctx, event):
+        from . import expressions
+
+        row = ctx.scene.bae.layers.get(self.uid)
+        if not row or row.locked:
+            return {"CANCELLED"}
+        item = expressions.find(row.obj, self.ident)
+        if not item:
+            return {"CANCELLED"}
+        self.title = item["name"]
+        self.dropdown = "options" in item
+        self.options = "、".join(item.get("options", []))
+        return ctx.window_manager.invoke_props_dialog(self, width=330, confirm_text="确定")
+
+    def draw(self, ctx):
+        self.layout.prop(self, "title")
+        if self.dropdown:
+            self.layout.prop(self, "options")
+            self.layout.label(text="用顿号分隔菜单项，按顺序从 1 开始编号")
+
+    def execute(self, ctx):
+        from . import expressions
+
+        row = ctx.scene.bae.layers.get(self.uid)
+        if not row or row.locked:
+            return {"CANCELLED"}
+        try:
+            expressions.configure(row.obj, self.ident, self.title, self.options.split("、"))
+        except ValueError as e:
+            self.report({"WARNING"}, str(e))
+            return {"CANCELLED"}
+        finish(ctx, sync=False)
+        return {"FINISHED"}
+
+
 CLASSES = [
+    BAE_OT_controller,
     BAE_OT_color,
     BAE_OT_start,
     BAE_OT_load,

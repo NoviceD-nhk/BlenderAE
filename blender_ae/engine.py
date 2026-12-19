@@ -549,6 +549,10 @@ def copy_object(src):
         stack = materials.effects(clone)
         if any(n.node_tree.get("bae_filter") for n in stack):
             materials.rewire(clone, stack)
+    if src.get("bae_controllers"):
+        from . import expressions
+
+        expressions.retarget(src, clone)
     return clone
 
 
@@ -631,6 +635,9 @@ def detach(row):
 def delete(scene, row):
     if row.locked:
         raise ValueError("请先解锁图层")
+    from . import expressions
+
+    expressions.removing(scene, row)
     p = scene.bae
     i = p.layers.find(row.name)
     strip = sound_strip(scene, row)

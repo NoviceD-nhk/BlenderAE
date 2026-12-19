@@ -144,7 +144,7 @@ def run():
     print("OK audio controls", flush=True)
     for key in [r.name for r in p.layers if r.kind != "CAMERA"]:
         engine.delete(s, p.layers[key])
-    bg = engine.create(s, "SOLID", "背景", color=(0.014, 0.032, 0.055, 1))
+    engine.create(s, "SOLID", "背景", color=(0.014, 0.032, 0.055, 1))
     model.select(s, None, sync=False)
     p.query = "形状"
     p.library_scroll = 0
@@ -163,6 +163,32 @@ def run():
     assert not paint.errors, paint.errors
     bpy.ops.screen.screenshot(filepath=str(WORK / "clock.png"))
     print("OK shape previews", flush=True)
+    import json
+
+    from blender_ae import expressions
+
+    uid = r.name
+    obj = r.obj
+    p.query = "表达式控制"
+    assert commands._run(C, ("add", "E08.07")) == commands.OK
+    item = expressions.stack(obj)[0]
+    tag = "ctrl:" + item["id"]
+    expressions.configure(obj, item["id"], "时钟转角")
+    assert commands._run(C, ("bind", uid, json.dumps(["R", 2, uid, item["id"]]))) == commands.OK
+    r.expanded = "RE"
+    workspace.redraw()
+    yield 0.4
+    xy = hit(("value", uid, tag, 0), "LEFT")
+    yield from gesture(xy, (xy[0] + 65, xy[1]))
+    yield 0.25
+    ch = animation.resolve(r, tag)
+    assert ch.values()[0] > 0
+    assert abs(animation.channels(r)["R"].values()[2] - ch.values()[0]) < 0.001
+    assert hit(("parameter", uid, "R", 2), "TIME")
+    yield from gesture(hit(("fxop", "ctrl:" + item["id"], "delete"), "LEFT"))
+    assert not animation.channels(r)["R"].drivers()
+    assert not paint.errors, paint.errors
+    print("OK controller drag, rotation link and unlink", flush=True)
     print("STARTUP PASS", flush=True)
 
 

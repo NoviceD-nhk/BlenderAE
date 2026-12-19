@@ -428,6 +428,10 @@ def inspector(c, ctx, r):
     c.iconbtn(w - 27, 31, 21, 20, "SETTINGS", "layer_settings", r.name, size=14)
     c.top, c.bottom = 55, h - 28
     items = []
+    if obj.get("bae_controllers"):
+        from . import expressions
+
+        items.extend(expressions.panels(obj))
     if obj.get("bae_audio_stack"):
         from . import audiofx
 
@@ -507,7 +511,7 @@ def inspector(c, ctx, r):
             y + 1,
             17,
             18,
-            "HIDE_OFF" if enabled else "HIDE_ON",
+            "SETTINGS" if uid.startswith("ctrl:") else ("HIDE_OFF" if enabled else "HIDE_ON"),
             "fxop",
             uid,
             "toggle",
@@ -553,18 +557,19 @@ def inspector(c, ctx, r):
                 subsection = None
             vector = len(ch.indices) > 1 and not ch.is_color
             if y >= c.top - 3 and y < c.bottom - 8:
-                c.iconbtn(
-                    8,
-                    y + 1,
-                    18,
-                    18,
-                    "TIME",
-                    "clock",
-                    r.name,
-                    tag,
-                    col=BLUE if ch.fcurves() else DIM,
-                    size=13,
-                )
+                if ch.keyable:
+                    c.iconbtn(
+                        8,
+                        y + 1,
+                        18,
+                        18,
+                        "TIME",
+                        "clock",
+                        r.name,
+                        tag,
+                        col=BLUE if ch.fcurves() else DIM,
+                        size=13,
+                    )
                 value_width = min(110, max(55, w * 0.41)) if ch.choices else 56
                 c.label(29, y + 10, ch.label, TEXT, 9.9, w - (45 if vector else 49 + value_width))
                 if ch.is_color:
@@ -585,6 +590,8 @@ def inspector(c, ctx, r):
     c.scrollbar(w - 6, 55, h - 83, p.inspector_scroll, y + p.inspector_scroll - h + 30)
     c.rect(0, h - 28, w, 28, TOP)
     c.rect(0, h - 28, w, 0.7, BORDER)
+    if obj.get("bae_controllers") and w >= 183:
+        c.label(w - 9, h - 14, "右键参数关联控件", DIM, 9.3, w - 112, "RIGHT")
     c.btn(6, h - 24, 89, 20, "添加自制效果", "custom", icon="ADD", bg=None, col=TEXT)
 
 

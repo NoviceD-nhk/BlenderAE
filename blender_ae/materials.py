@@ -584,6 +584,10 @@ def mod_controls(m):
 def controls(obj):
     from .physics import rig_controls
 
+    if obj and obj.get("bae_controllers"):
+        from . import expressions
+
+        yield from expressions.controls(obj)
     if obj and obj.get("bae_audio_stack"):
         from . import audiofx
 
@@ -637,6 +641,10 @@ def change(obj, uid, action):
             for fc in list(b.fcurves):
                 if fc.data_path.startswith(prefix):
                     b.fcurves.remove(fc)
+        if owner.animation_data:
+            for fc in list(owner.animation_data.drivers):
+                if fc.data_path.startswith(prefix):
+                    owner.animation_data.drivers.remove(fc)
         if is_mod:
             from . import layerfx
 

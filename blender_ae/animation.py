@@ -107,6 +107,7 @@ class Channel:
     boolean: bool = False
     choices: tuple = ()
     section: str = ""
+    keyable: bool = True
 
     @property
     def owner(self):
@@ -142,6 +143,19 @@ class Channel:
         else:
             setattr(self.holder, self.attr, val)
 
+    def drivers(self, index=None):
+        data = self.owner.animation_data
+        if not data or not data.drivers:
+            return []
+        path = self.path
+        return [
+            f
+            for f in data.drivers
+            if f.data_path == path
+            and f.array_index in self.indices
+            and (index is None or f.array_index == index)
+        ]
+
     def fcurves(self, index=None):
         b = bag(self.owner)
         if not b:
@@ -158,6 +172,8 @@ class Channel:
         return sorted({round(k.co.x, 4) for f in self.fcurves() for k in f.keyframe_points})
 
     def insert(self, frame, index=None):
+        if not self.keyable:
+            return
         isolate(self.owner)
         # Replacing a key must keep the user's easing or hold setting.
         existing = {fc.array_index: pt.interpolation for fc, pt in self.keys_at(frame)}
@@ -166,7 +182,9 @@ class Channel:
         for fc in self.fcurves(index):
             for k in fc.keyframe_points:
                 if abs(k.co.x - frame) < EPSILON:
-                    k.interpolation = existing.get(fc.array_index, "LINEAR")
+                    k.interpolation = existing.get(
+                        fc.array_index, "CONSTANT" if self.boolean or self.choices else "LINEAR"
+                    )
             fc.update()
 
     def auto(self, frame, index):
@@ -285,6 +303,10 @@ def resolve(row, tag):
         from . import audiofx
 
         return dict(audiofx.controls(row.obj)).get(tag)
+    if tag.startswith("ctrl:"):
+        from . import expressions
+
+        return dict(expressions.controls(row.obj)).get(tag)
     if tag.startswith(("fx:", "mod:")):
         from .materials import controls
 

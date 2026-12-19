@@ -186,6 +186,7 @@ FX.update(COMPOSITOR)
 BASIC = {"INVERT", "CHECK", "BRIGHT", "HUE", "EXPOSURE", "MONO"}
 AUDIO = {f"E01.{i:02d}" for i in range(10)} | {f"P13.{i:02d}" for i in range(7)} | {"P08.16"}
 VECTORS = {k for k in RECORDS if k[:3] in {"P09", "P10", "P11", "P12"}}
+CONTROLLERS = {k for k in RECORDS if k.startswith("E08.")} | {"P04.24", "P04.25", "P04.26", "P08.54"}
 ANIM = {}
 for i, mode in enumerate(("bungee", "fade", "flicker", "grow", "pop", "shrink", "slide", "spin", "tumble")):
     ANIM[f"P00.{i:02}"] = (mode, "in")
@@ -259,7 +260,7 @@ ANIM.update(
 
 
 def status(code):
-    if code in VECTORS:
+    if code in VECTORS or code in CONTROLLERS:
         return "近似"
     if code in AUDIO:
         return "可用" if code == "E01.00" else "近似"
@@ -301,6 +302,10 @@ def apply(scene, row, code):
 
     if status(code) == "待实现":
         raise ValueError("该项目仍待实现")
+    if code in CONTROLLERS:
+        from . import expressions
+
+        return expressions.apply(scene, row, code)
     if code in VECTORS:
         from . import vector_art
 

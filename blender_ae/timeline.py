@@ -52,7 +52,14 @@ def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
     hot = ui.typing.get("cmd") == cmd
     if axis:
         on = bool(channel.fcurves(i))
-        c.label(x + 5, y, "XYZ"[i], BLUE if on else QUIET, 9.6, align="CENTER")
+        c.label(
+            x + 5,
+            y,
+            ("RGBA" if channel.is_color else "XYZW")[i],
+            BLUE if on else QUIET,
+            9.6,
+            align="CENTER",
+        )
         c.hit(x - 2, y - 9, 14, 18, "axis", row.name, tag, i)
         x += 12
         w -= 12
@@ -67,6 +74,17 @@ def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
         val = num(value, 0 if channel.integer else 2)
         c.label(x + w - 3, y, val + channel.unit, BLUE if not row.locked else QUIET, 10.8, w - 2, "RIGHT")
     c.hit(x - 1, y - 9, w + 2, 18, *cmd)
+
+
+def color_field(c, x, y, w, row, tag, ch):
+    def display(value):
+        value = max(0, min(1, value))
+        return round(255 * (12.92 * value if value <= 0.0031308 else 1.055 * value ** (1 / 2.4) - 0.055))
+
+    rgb = "".join(f"{display(v):02x}" for v in ch.values()[:3])
+    c.rect(x, y - 7, w, 14, rgb)
+    c.stroke(x, y - 7, w, 14, QUIET)
+    c.hit(x - 2, y - 10, w + 4, 20, "color", row.name, tag)
 
 
 def property_rows(r):
@@ -288,10 +306,12 @@ def draw_time(c, ctx):
             c.hit(42, y, 18, ROW, "jump", r.name, tag, 1)
             c.stopwatch(88, center, bool(times), bg)
             c.hit(77, y, 21, ROW, "clock", r.name, tag)
-            width = min(229, max(139, left - 152)) if len(ch.indices) > 1 else 96
+            width = min(229, max(139, left - 152)) if len(ch.indices) > 1 and not ch.is_color else 96
             c.label(104, center, ch.label, DIM, 11, left - width - 115)
             cell = width / len(ch.indices)
-            for m, (ind, val) in enumerate(zip(ch.indices, ch.values())):
+            if ch.is_color:
+                color_field(c, left - 75, center, 57, r, tag, ch)
+            for m, (ind, val) in enumerate(zip(ch.indices, ch.values()) if not ch.is_color else []):
                 value_field(
                     c,
                     left - width - 6 + m * cell,

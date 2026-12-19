@@ -75,6 +75,9 @@ def _run(ctx, cmd):
     p = s.bae
     r = model.active(s)
     t = s.frame_current
+    if op == "color":
+        bpy.ops.bae.color("INVOKE_DEFAULT", uid=args[0], tag=args[1])
+        return UI
     if op in {"settings", "new_comp", "layer_settings", "search", "goto", "help", "nest", "stretch"}:
         if op in {"layer_settings", "stretch"} and not (args or r):
             return UI

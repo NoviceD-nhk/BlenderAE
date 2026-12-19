@@ -6,7 +6,7 @@ import bpy
 from . import canvas as ui
 from . import materials, model, workspace
 from .canvas import BLUE, BORDER, DIM, FIELD, GOLD, LINE, PANEL, PICK, TEXT, TOP
-from .timeline import num, value_field
+from .timeline import color_field, num, value_field
 from .timing import clock, rate
 
 
@@ -240,12 +240,24 @@ def inspector(c, ctx, r):
             y += 25
         controls = materials.mod_controls(fx) if mod else materials.fx_controls(fx)
         for tag, ch in controls:
+            vector = len(ch.indices) > 1 and not ch.is_color
             if y > c.top - 5 and y < c.bottom - 9:
                 c.stopwatch(17, y + 11, bool(ch.fcurves()), PANEL)
                 c.hit(6, y, 23, 22, "clock", r.name, tag)
-                c.label(33, y + 11, ch.label, DIM, 10.8, w - 113)
-                value_field(c, w - 77, y + 11, 64, r, tag, ch, 0, ch.values()[0], PANEL)
+                c.label(33, y + 11, ch.label, DIM, 10.8, w - (47 if vector else 113))
+                if ch.is_color:
+                    color_field(c, w - 78, y + 11, 60, r, tag, ch)
+                elif not vector:
+                    value_field(c, w - 77, y + 11, 64, r, tag, ch, 0, ch.values()[0], PANEL)
             y += 22
+            if vector:
+                if y > c.top - 5 and y < c.bottom - 9:
+                    span = (w - 41) / len(ch.indices)
+                    for i, val in zip(ch.indices, ch.values()):
+                        value_field(
+                            c, 30 + i * span, y + 11, span - 4, r, tag, ch, i, val, PANEL, axis=True
+                        )
+                y += 22
         y += 4
     c.top, c.bottom = 0, h
     c.scrollbar(w - 7, 65, h - 94, p.inspector_scroll, y + p.inspector_scroll - h + 34)

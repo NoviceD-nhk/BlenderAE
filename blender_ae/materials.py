@@ -281,34 +281,69 @@ def edited(n):
     return fingerprint(n.node_tree) != n.node_tree.get("bae_original")
 
 
+def make_control(socket, attr, name, kind, interface=None):
+    if not hasattr(socket, attr) or socket.is_property_readonly(attr):
+        return None
+    if kind in {"RGBA", "VECTOR"}:
+        count = len(getattr(socket, attr))
+        if 2 <= count <= 4:
+            return Channel(
+                socket,
+                attr,
+                name,
+                tuple(range(count)),
+                indexed=True,
+                step=0.005 if kind == "RGBA" else 0.01,
+                lower=0 if kind == "RGBA" else -1e6,
+                is_color=kind == "RGBA",
+            )
+    if kind in {"INT", "BOOLEAN", "VALUE"}:
+        low, high = getattr(interface, "min_value", -1e5), getattr(interface, "max_value", 1e5)
+        if kind == "BOOLEAN":
+            low, high = 0, 1
+        step = 0.005 if high <= 10 else (0.05 if interface else 0.01)
+        return Channel(
+            socket,
+            attr,
+            name,
+            step=step if kind == "VALUE" else 0.15,
+            lower=low,
+            upper=high,
+            integer=kind != "VALUE",
+            boolean=kind == "BOOLEAN",
+        )
+
+
 def fx_controls(n):
     uid = n["bae_fx"]
-    for i, socket in enumerate(n.inputs):
-        if socket.type == "VALUE" and not socket.is_linked and socket.enabled:
-            interface = next(
-                (s for s in n.node_tree.interface.items_tree if s.identifier == socket.identifier), None
-            )
-            low, high = getattr(interface, "min_value", -1e5), getattr(interface, "max_value", 1e5)
-            step = 0.005 if high <= 10 else 0.05
-            yield (
-                f"fx:{uid}:{socket.identifier}",
-                Channel(socket, "default_value", tr(socket.name), step=step, lower=low, upper=high),
-            )
-    if edited(n):
-        for inner in n.node_tree.nodes:
-            if inner.bl_idname in {"NodeGroupInput", "NodeGroupOutput"}:
+    ports = {s.identifier: s for s in n.node_tree.interface.items_tree if s.item_type == "SOCKET"}
+    for socket in n.inputs:
+        if socket.is_linked or not socket.enabled or socket.hide_value or socket.hide:
+            continue
+        ch = make_control(
+            socket, "default_value", tr(socket.name), socket.type, ports.get(socket.identifier)
+        )
+        if ch:
+            yield f"fx:{uid}:{socket.identifier}", ch
+    if not edited(n):
+        return
+    for inner in n.node_tree.nodes:
+        if inner.bl_idname in {"NodeGroupInput", "NodeGroupOutput"}:
+            continue
+        output = inner.bl_idname in {
+            "ShaderNodeRGB",
+            "ShaderNodeValue",
+            "CompositorNodeRGB",
+            "CompositorNodeValue",
+        }
+        for s in inner.outputs if output else inner.inputs:
+            if not s.enabled or (not output and (s.is_linked or s.hide_value or s.hide)):
                 continue
-            for s in inner.inputs:
-                if s.type == "VALUE" and s.enabled and not s.is_linked and not s.hide_value and not s.hide:
-                    yield (
-                        f"fx:{uid}:{inner.name}:{s.identifier}",
-                        Channel(
-                            s,
-                            "default_value",
-                            f"{inner.label or tr(inner.bl_label)} · {tr(s.name)}",
-                            step=0.01,
-                        ),
-                    )
+            title = inner.label or tr(inner.bl_label)
+            name = title if title == tr(s.name) else f"{title} · {tr(s.name)}"
+            ch = make_control(s, "default_value", name, s.type)
+            if ch:
+                yield f"fx:{uid}:{inner.name}:{s.identifier}", ch
 
 
 def modifiers(obj):
@@ -325,6 +360,23 @@ def modifiers(obj):
 
 
 def mod_controls(m):
+    if m.type == "NODES" and m.node_group:
+        kinds = {
+            "NodeSocketFloat": "VALUE",
+            "NodeSocketInt": "INT",
+            "NodeSocketBool": "BOOLEAN",
+            "NodeSocketColor": "RGBA",
+            "NodeSocketVector": "VECTOR",
+        }
+        for s in m.node_group.interface.items_tree:
+            if s.item_type != "SOCKET" or s.in_out != "INPUT" or s.hide_in_modifier:
+                continue
+            kind = kinds.get(s.socket_type)
+            holder = getattr(m.properties.inputs, s.identifier, None)
+            if kind and holder:
+                ch = make_control(holder, "value", tr(s.name), kind, s)
+                if ch:
+                    yield f"mod:{m.name}:{s.identifier}", ch
     if m.type == "CLOTH":
         yield (
             f"mod:{m.name}:mass",

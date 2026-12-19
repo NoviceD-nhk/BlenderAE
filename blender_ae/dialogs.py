@@ -12,7 +12,7 @@ from bpy.props import (
     StringProperty,
 )
 
-from . import blending, engine, materials, model, workspace
+from . import animation, blending, engine, materials, model, workspace
 from .timing import Span, rate
 
 
@@ -456,7 +456,67 @@ class BAE_OT_dialog(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class BAE_OT_color(bpy.types.Operator):
+    bl_idname = "bae.color"
+    bl_label = "编辑效果颜色"
+    bl_options = {"UNDO"}
+    uid: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
+    tag: StringProperty(options={"HIDDEN", "SKIP_SAVE"})
+    color: FloatVectorProperty(
+        name="颜色", size=4, subtype="COLOR", min=0, soft_max=1, default=(1, 1, 1, 1), options={"SKIP_SAVE"}
+    )
+
+    def channel(self, ctx):
+        row = ctx.scene.bae.layers.get(self.uid)
+        if not row or row.locked or not row.obj:
+            return None
+        ch = animation.resolve(row, self.tag)
+        return ch if ch and ch.is_color else None
+
+    def invoke(self, ctx, event):
+        ch = self.channel(ctx)
+        if not ch:
+            return {"CANCELLED"}
+        self.original = tuple(ch.values())
+        self.color = (*self.original, 1)[:4]
+        return ctx.window_manager.invoke_props_dialog(self, width=295, title=ch.label, confirm_text="确定")
+
+    def draw(self, ctx):
+        self.layout.template_color_picker(self, "color", value_slider=True)
+        self.layout.prop(self, "color", text="颜色")
+        self.layout.prop(self, "color", index=3, text="不透明度", slider=True)
+
+    def apply_color(self, ctx, values, commit=False):
+        ch = self.channel(ctx)
+        if not ch:
+            return False
+        for index in ch.indices:
+            ch.set(index, values[index])
+        if commit:
+            armed = {fc.array_index for fc in ch.fcurves()}
+            if armed:
+                for i in armed:
+                    ch.insert(ctx.scene.frame_current, i)
+        ch.owner.update_tag()
+        workspace.redraw(ctx)
+        return True
+
+    def check(self, ctx):
+        return self.apply_color(ctx, self.color)
+
+    def cancel(self, ctx):
+        if hasattr(self, "original"):
+            self.apply_color(ctx, self.original)
+
+    def execute(self, ctx):
+        if not self.apply_color(ctx, self.color, True):
+            return {"CANCELLED"}
+        finish(ctx, sync=False)
+        return {"FINISHED"}
+
+
 CLASSES = [
+    BAE_OT_color,
     BAE_OT_start,
     BAE_OT_load,
     BAE_FH_media,

@@ -103,6 +103,8 @@ class Channel:
     indexed: bool = False
     custom: bool = False
     integer: bool = False
+    is_color: bool = False
+    boolean: bool = False
 
     @property
     def owner(self):
@@ -125,6 +127,8 @@ class Channel:
         val = max(self.lower, min(self.upper, shown)) / self.factor
         if self.integer:
             val = round(val)
+        if self.boolean:
+            val = bool(round(val))
         if self.custom:
             if self.indexed:
                 self.holder[self.attr][i] = val

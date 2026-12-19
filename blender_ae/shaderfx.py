@@ -116,6 +116,24 @@ class Shader(Graph):
             port.min_value, port.max_value, port.default_value = lo, hi, value
         return self.start.outputs[name]
 
+    def checkbox(self, name, default=False):
+        new_socket(self.t, name, "NodeSocketBool").default_value = default
+        return self.start.outputs[name]
+
+    def option(self, name, default, labels):
+        p = new_socket(self.t, name, "NodeSocketInt")
+        p.min_value = 1
+        p.max_value = len(labels)
+        p.default_value = default
+        self.t["bae_options_" + p.identifier] = "|".join(labels)
+        return self.start.outputs[name]
+
+    def test(self, value, choice):
+        return self.op("COMPARE", value, choice, 0.25)
+
+    def choose(self, f, a, b):
+        return self.add(a, self.mul(f, self.minus(b, a)))
+
     def wire(self, source, socket):
         if isinstance(source, bpy.types.NodeSocket):
             self.t.links.new(source, socket)

@@ -157,20 +157,11 @@ def group(kind):
         socket.min_value, socket.max_value, socket.default_value = low, high, value
         link(left.outputs.get(label), dest)
 
-    if kind in {"NOISE", "CLOUD", "FINE", "CHECK"}:
+    if kind == "CHECK":
         uv = node(t, "ShaderNodeTexCoord", -550, -250)
-        item = node(t, "ShaderNodeTexChecker" if kind == "CHECK" else "ShaderNodeTexNoise", -265)
+        item = node(t, "ShaderNodeTexChecker", -265)
         link(uv.outputs["UV"], item.inputs["Vector"])
-        if kind != "CHECK":
-            item.noise_dimensions = "4D"
-            scale, detail = {"NOISE": (7, 4), "FINE": (85, 2), "CLOUD": (2.1, 7)}[kind]
-            parameter("缩放", item.inputs["Scale"], scale, 0.01, 1000)
-            parameter("细节", item.inputs["Detail"], detail, 0, 15)
-            parameter("粗糙度", item.inputs["Roughness"], 0.6, 0, 1)
-            parameter("演化", item.inputs["W"], 0, -10000, 10000)
-            parameter("扭曲", item.inputs["Distortion"], 0, 0, 500)
-        else:
-            parameter("缩放", item.inputs["Scale"], 12, 0.01, 1000)
+        parameter("缩放", item.inputs["Scale"], 12, 0.01, 1000)
         mix = node(t, "ShaderNodeMixRGB", 75, 140)
         link(ref, mix.inputs[1])
         link(item.outputs[0], mix.inputs[2])
@@ -363,7 +354,12 @@ def add(obj, kind):
             raise ValueError("贴图已有自定义坐标，请在材质里编辑")
     from . import filters
 
-    built = filters.build(obj, kind) if kind in filters.KINDS else group(kind)
+    if kind in {"NOISE", "CLOUD", "FINE"}:
+        from . import fractal
+
+        built = fractal.build(obj, kind)
+    else:
+        built = filters.build(obj, kind) if kind in filters.KINDS else group(kind)
     n = node(t, "ShaderNodeGroup", -220, 0)
     n.node_tree = built
     n.label = n.node_tree.name.split(".")[0]
@@ -423,7 +419,11 @@ def fx_controls(n):
             socket, "default_value", tr(socket.name), socket.type, ports.get(socket.identifier)
         )
         if ch:
-            if n.node_tree.get("bae_filter"):
+            if n.node_tree.get("bae_fractal"):
+                from . import fractal
+
+                fractal.decorate(ch)
+            elif n.node_tree.get("bae_filter"):
                 if ch.indexed and not ch.is_color:
                     ch.indices = (0, 1)
                     ch.unit = "m"

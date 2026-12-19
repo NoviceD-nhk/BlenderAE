@@ -527,7 +527,22 @@ def inspector(c, ctx, r):
                 left = 161 if uid in corner_ids else 91
                 c.label(left, y + 9, "已编辑", GOLD, 9.8, w - left - 12)
             y += 22
+        subsection = None
         for tag, ch in controls:
+            if ch.section:
+                key = "params:" + uid + ":" + ch.section
+                opened = key in p.folded.split("|")
+                if ch.section != subsection:
+                    if y >= c.top - 3 and y < c.bottom - 8:
+                        c.arrow(22, y + 10, opened)
+                        c.label(34, y + 10, ch.section, TEXT, 10, w - 44)
+                        c.hit(11, y, w - 21, 20, "fold", key)
+                    y += 20
+                subsection = ch.section
+                if not opened:
+                    continue
+            else:
+                subsection = None
             vector = len(ch.indices) > 1 and not ch.is_color
             if y >= c.top - 3 and y < c.bottom - 8:
                 c.iconbtn(

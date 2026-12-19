@@ -106,6 +106,7 @@ class Channel:
     is_color: bool = False
     boolean: bool = False
     choices: tuple = ()
+    section: str = ""
 
     @property
     def owner(self):

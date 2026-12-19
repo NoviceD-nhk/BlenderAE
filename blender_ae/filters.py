@@ -41,29 +41,6 @@ class Filter(Shader):
         self.texel = (1 / self.size[0], 1 / self.size[1], 0)
         self.shared = None
 
-    def checkbox(self, name, default=False):
-        new_socket(self.t, name, "NodeSocketBool").default_value = default
-        return self.start.outputs[name]
-
-    def option(self, name, default, labels):
-        p = new_socket(self.t, name, "NodeSocketInt")
-        p.min_value = 1
-        p.max_value = len(labels)
-        p.default_value = default
-        self.t["bae_options_" + p.identifier] = "|".join(labels)
-        return self.start.outputs[name]
-
-    def test(self, value, choice):
-        return self.op("COMPARE", value, choice, 0.25)
-
-    def choose(self, f, a, b):
-        return self.add(a, self.mul(f, self.minus(b, a)))
-
-    def extent(self, uv):
-        x, y = self.parts(uv)[:2]
-        peak = self.maximum(self.abs(self.minus(x, 0.5)), self.abs(self.minus(y, 0.5)))
-        return self.op("LESS_THAN", peak, 0.500001)
-
     def sample(self, uv, repeat=None):
         if not self.shared:
             self.shared = sampling.new_input()

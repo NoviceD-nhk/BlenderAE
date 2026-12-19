@@ -78,6 +78,15 @@ def run():
     yield 0.28
     yield from gesture(hit(("effect", "E13.02"), "RIGHT"), hit(("bar", uid)))
     assert materials.effects(r.obj)[0]["kind"] == "NOISE"
+    fx = materials.effects(r.obj)[0]
+    branch = "params:" + fx["bae_fx"] + ":变换"
+    tag = next(tag for tag, ch in materials.fx_controls(fx) if ch.label == "缩放")
+    yield 0.4
+    yield from gesture(hit(("fold", branch), "LEFT"))
+    assert hit(("value", uid, tag, 0), "LEFT")
+    yield from gesture(hit(("fold", branch), "LEFT"))
+    assert not paint.errors, paint.errors
+    print("OK noise controls", flush=True)
     p.query = "Mocha AE"
     workspace.redraw()
     yield 0.24

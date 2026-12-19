@@ -22,7 +22,7 @@ c.window.scene = s
 r = engine.create(s, "CUBE", "模型", first=30, duration=120)
 id1 = r.name
 noise = materials.add(r.obj, "NOISE")
-scale = next(materials.fx_controls(noise))[1]
+scale = next(ch for _, ch in materials.fx_controls(noise) if ch.label == "缩放")
 ch = animation.channels(r)["P"]
 for f, x in [(30, 0), (150, 12)]:
     ch.set(0, x)
@@ -50,7 +50,9 @@ def check(sc, uid, t, x):
     assert len(proxies) == 2, len(proxies)
     cube = next(o for o in proxies if o["bae_route"] == id1)
     ellipse = next(o for o in proxies if o != cube)
-    val = next(materials.fx_controls(materials.effects(cube)[0]))[1].values()[0]
+    val = next(
+        ch for _, ch in materials.fx_controls(materials.effects(cube)[0]) if ch.label == "缩放"
+    ).values()[0]
     print("instance", uid[:4], t, cube.location.x, val, ellipse.hide_render)
     assert abs(cube.location.x - x) < 0.001, (t, cube.location.x, x)
     assert abs(val - x - 1) < 0.001, (val, x)

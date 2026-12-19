@@ -354,7 +354,11 @@ def add(obj, kind):
             raise ValueError("贴图已有自定义坐标，请在材质里编辑")
     from . import filters
 
-    if kind in {"NOISE", "CLOUD", "FINE"}:
+    if kind in {"SPECTRUM", "WAVEFORM"}:
+        from . import sound_view
+
+        built = sound_view.build(obj, kind)
+    elif kind in {"NOISE", "CLOUD", "FINE"}:
         from . import fractal
 
         built = fractal.build(obj, kind)
@@ -367,6 +371,15 @@ def add(obj, kind):
     n["kind"] = kind
     n.width = 190
     rewire(obj, stack + [n])
+    if built.get("bae_signal"):
+        from . import sound_view
+
+        scene = next(s for s in obj.users_scene if any(r.obj == obj for r in s.bae.layers))
+        try:
+            sound_view.update(scene, next(r for r in scene.bae.layers if r.obj == obj), n)
+        except Exception:
+            change(obj, n["bae_fx"], "delete")
+            raise
     return n
 
 
@@ -419,7 +432,11 @@ def fx_controls(n):
             socket, "default_value", tr(socket.name), socket.type, ports.get(socket.identifier)
         )
         if ch:
-            if n.node_tree.get("bae_fractal"):
+            if n.node_tree.get("bae_signal"):
+                from . import sound_view
+
+                sound_view.decorate(ch)
+            elif n.node_tree.get("bae_fractal"):
                 from . import fractal
 
                 fractal.decorate(ch)
@@ -635,8 +652,12 @@ def change(obj, uid, action):
             from . import sampling
 
             unused = list(sampling.samplers(old_tree))
+            bank = old_tree.nodes.get("BA.Measurements") if old_tree.get("bae_signal") else None
+            img = bank.image if bank else None
             bpy.data.node_groups.remove(old_tree)
             sampling.cleanup(unused)
+            if img and not img.users and img.get("bae_samples"):
+                bpy.data.images.remove(img)
     else:
         j = i + (1 if action == "down" else -1)
         if not 0 <= j < len(stack):

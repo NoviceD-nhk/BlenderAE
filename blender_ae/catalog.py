@@ -31,6 +31,8 @@ with Path(__file__).with_name("catalog.tsv").open(encoding="utf8", newline="") a
 # interchange or a pixel-identical renderer exists. Keep unsupported rows inert.
 FX = {
     "E13.02": "NOISE",
+    "E09.02": "SPECTRUM",
+    "E09.03": "WAVEFORM",
     "E09.11": "CHECK",
     "E06.04": "BRIGHT",
     "E06.22": "HUE",

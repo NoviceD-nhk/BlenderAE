@@ -112,6 +112,18 @@ def map_group(t, source, uv, color, x, y, alpha=None):
                 )
     if coord_nodes:
         t.links.new(uv, n.inputs["原始坐标"])
+    if nt.get("bae_signal") and nt.nodes.get("BA.SampleFrame"):
+        # Carry the analysis clock along the same time map as the card.
+        if nt == source.node_tree:
+            nt = nt.copy()
+            nt["bae_internal"] = True
+            n.node_tree = nt
+        new_socket(nt, "音频位置")
+        entry = next(k for k in nt.nodes if k.bl_idname == "NodeGroupInput")
+        for ln in list(nt.nodes["BA.SampleFrame"].outputs[0].links):
+            nt.links.new(entry.outputs["音频位置"], ln.to_socket)
+        src = source.node_tree.nodes["BA.SampleFrame"].outputs[0]
+        transfer(animation.Channel(src, "default_value", ""), n.inputs["音频位置"], False)
     if nt.get("bae_uv") and n.inputs.get("效果坐标"):
         t.links.new(uv, n.inputs["效果坐标"])
     if color is not None:

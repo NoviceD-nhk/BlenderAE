@@ -27,6 +27,12 @@ def finish(ctx, *, sync=True):
             from . import compositions
 
             compositions.retime(scene, row)
+    for row in scene.bae.layers:
+        for fx in materials.effects(row.obj):
+            if fx.node_tree.get("bae_signal"):
+                from . import sound_view
+
+                sound_view.update(scene, row, fx)
     scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
     if sync:
         model.sync_view(scene)

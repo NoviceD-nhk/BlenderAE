@@ -29,6 +29,8 @@ for code in catalog.ANIM:
 print("ANIM", len(catalog.ANIM), flush=True)
 for code, kind in catalog.FX.items():
     r = engine.create(s, "SOLID")
+    if kind in {"SPECTRUM", "WAVEFORM"}:
+        catalog.apply(s, r, "E01.09")
     try:
         n = catalog.apply(s, r, code)
     except Exception:

@@ -823,6 +823,10 @@ def change(obj, uid, action):
         if not old_tree.users:
             from . import sampling
 
+            if old_tree.get("bae_local_data") == "WAVES":
+                from . import waveworld
+
+                waveworld.discard(old_tree)
             unused = list(sampling.samplers(old_tree))
             kernels = {
                 n.node_tree

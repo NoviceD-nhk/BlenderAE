@@ -198,9 +198,15 @@
 
 「CC 下雨」「CC 下雪」默认叠在所选图层上。关闭「与原始图像合成」只输出带透明度的雨雪。可调节景深、风力、摆动、地面高度和嵌入深度。「CC 气泡」按源图反射，支持向内或向外淡化。用「CC 细雨」在图片上生成扩散水纹。「CC 星爆」从图层网格取色，速度为负时后退。按 [CycoreFX HD 手册](https://www.cycorefx.com/downloads/cfx_hd_std/CycoreFX%20HD%201.8.9%20Manual.pdf)中的行为独立实现。数量和体积由多个深度上的程序纹理近似，较大的颗粒可能互相遮盖。
 
+## 波形环境与焦散
+
+1. 给纯色层添加「波形环境」。切换「高度图」与「线框预览」。可以启用两个波源，分别调节位置、形状、相位和频率。在「地面图层」选择黑白图，明亮的部分形成浅滩或阻挡水流的岸线。视频地面读取首帧原始像素。
+2. 给池底图片加「焦散」。将「水面」指定为波形环境所在层，把「水面 · 输入」切到「效果和蒙版」。可以关掉波形层的眼睛。「底部」默认取当前层的源图。「天空」可另选图层。折射率为 1 时池底没有折射变形。
+3. 按 [Adobe 模拟效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/simulation-effects.html)处理取样范围。焦散忽略作用层自身的蒙版及源 Alpha。波形环境采用有限差分计算传播和反射，长边最多 384 个采样点。缓存仅在内存中，回拖或修改较早的关键帧可能触发重算。焦散通过波高的一阶和二阶变化估算折射和聚光。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 273 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 275 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

@@ -98,7 +98,11 @@ def refresh(scene, row):
         kind = fx.node_tree.get("bae_local_data")
         if not kind:
             continue
-        if kind == "EXR":
+        if kind == "WAVES":
+            from . import waveworld
+
+            waveworld.update(scene, row, fx)
+        elif kind == "EXR":
             from . import exrfx
 
             exrfx.update(scene, row, fx)

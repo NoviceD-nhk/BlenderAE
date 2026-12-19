@@ -95,6 +95,8 @@ def controls(obj, fx):
     rows = candidates(scene, obj)
     if fx.get("kind") == "MATCH_GRAIN":
         rows = [r for r in rows if materials.tree_for(r.obj).nodes.get("BA.Image")]
+    if fx.get("kind") == "WAVE_WORLD":
+        rows = [r for r in rows if r.kind != "FLAT"]
     base = ("本图层", *(r.title for r in rows))
     targets = (LOCAL, *(r.name for r in rows))
     for slot, label in enumerate(slots(fx)):
@@ -103,7 +105,11 @@ def controls(obj, fx):
         optional = fallback(fx, slot) == NONE
         names = ("无", *base) if optional else base
         for switch in (False, True):
-            if switch and (uid(fx, slot) in {LOCAL, NONE} or fx.get("kind") == "MATCH_GRAIN"):
+            if switch and (
+                uid(fx, slot) in {LOCAL, NONE}
+                or fx.get("kind") == "MATCH_GRAIN"
+                or fx.node_tree.get(f"bae_pixels_{slot}")
+            ):
                 continue
             prop = "bae_mode_" if switch else "bae_source_"
             key = prop + str(slot)
@@ -247,6 +253,13 @@ def source_signature(obj, src, level):
 
 
 def choose(scene, obj, fx, slot, source=LOCAL, level=1, force=False):
+    if fx.node_tree.get(f"bae_pixels_{slot}"):
+        if source not in {NONE, LOCAL} and (not scene or not scene.bae.layers.get(source)):
+            source = fallback(fx, slot)
+        fx[f"bae_source_{slot}"] = source
+        fx[f"bae_mode_{slot}"] = 1
+        fx.id_data.update_tag()
+        return
     if source == NONE and fallback(fx, slot) == NONE:
         key = f"bae_ref_sig_{slot}"
         if not force and fx.get(key) == NONE:

@@ -225,6 +225,7 @@ FX.update(LETTER_FX)
 # These use the same layer-local, re-sampleable shader as the other filters.
 # Keep this registry importable by the offline catalog without importing bpy.
 FILTERS = {
+    "water": {"E16.01": "CAUSTICS", "E16.17": "WAVE_WORLD"},
     "weather": {
         "E16.03": "CC_BUBBLES",
         "E16.04": "DRIZZLE",

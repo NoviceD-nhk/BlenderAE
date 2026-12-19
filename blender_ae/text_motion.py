@@ -65,7 +65,7 @@ def build_source(obj):
     return m
 
 
-def build_finish(obj):
+def build_finish(obj, stroke=False):
     g = LayerGraph("BA · 文字填充", "")
     g.t[FINISH] = True
     fill = g.geo("FillCurve")
@@ -76,7 +76,14 @@ def build_finish(obj):
     # geometry of 3D-rotated letters and bridge neighbouring contours.
     g.wire(g.geometry, fill.inputs[0])
     g.wire(fill.outputs[0], real.inputs[0])
-    g.wire(real.outputs[0], mat.inputs[0])
+    if stroke:
+        from . import text_art
+
+        g.t["bae_outlines"] = True
+        out = text_art.draw_edges(g, real.outputs[0])
+    else:
+        out = real.outputs[0]
+    g.wire(out, mat.inputs[0])
     m = g.put(obj, mat.outputs[0])
     obj.modifiers.move(obj.modifiers.find(m.name), 1)
     return m
@@ -155,7 +162,32 @@ def opacity(obj, enable):
     blending.sync_transparency(obj)
 
 
+def finish_style(obj):
+    from . import vector_art
+
+    stroke = any(
+        layerfx.kind_of(m) == MOTION and m.node_group.get("bae_glyph_stroke") for m in obj.modifiers
+    )
+    fin = part(obj, FINISH)
+    if fin and bool(fin.node_group.get("bae_outlines")) != stroke:
+        old = fin.node_group
+        index = obj.modifiers.find(fin.name)
+        obj.modifiers.remove(fin)
+        if not old.users:
+            bpy.data.node_groups.remove(old)
+        fin = build_finish(obj, stroke)
+        obj.modifiers.move(obj.modifiers.find(fin.name), index)
+        sync(obj)
+    t = materials.tree_for(obj)
+    if t and (
+        t.nodes.get("BA.ArtSource")
+        or any(layerfx.kind_of(m) == MOTION and m.node_group.get("bae_glyph_ink") for m in obj.modifiers)
+    ):
+        vector_art.sync_material(obj)
+
+
 def cleanup(obj):
+    finish_style(obj)
     if any(layerfx.kind_of(m) == MOTION for m in obj.modifiers):
         return
     for key in (SOURCE, FINISH):
@@ -256,6 +288,8 @@ class Glyph(LayerGraph):
                 u = self.clip(
                     self.add(0.5, self.div(self.minus(edge, 0.5), self.maximum(0.0001, smoothness)))
                 )
+        elif pattern == "style" and spec.get("style") != "carve":
+            u = progress
         else:
             delay = p("错开", spec.get("delay", 0.38 if moving else 1.5), 0, 30)
             u = self.clip(self.minus(self.mul(progress, self.add(1, delay)), self.mul(delay, rank)))
@@ -373,6 +407,10 @@ class Glyph(LayerGraph):
             data = self.move(data, "TranslateInstances", "Translation", self.combine(*deltas))
         if not moving:
             data = write(self, data, ALPHA, self.mul(named(self, ALPHA), alpha))
+        if "style" in spec:
+            from . import text_art
+
+            data = text_art.decorate(self, data, spec, idx, rank, u, progress)
         return data
 
 
@@ -406,9 +444,10 @@ def apply(scene, row, code):
         result = g.animate(spec)
         if not part(obj, SOURCE):
             build_source(obj)
-            build_finish(obj)
+            build_finish(obj, g.t.get("bae_glyph_stroke", False))
         opacity(obj, True)
         motion = g.put(obj, result)
+        finish_style(obj)
         sync(obj, drivers=True)
         end = part(obj, FINISH)
         obj.modifiers.move(obj.modifiers.find(motion.name), obj.modifiers.find(end.name))

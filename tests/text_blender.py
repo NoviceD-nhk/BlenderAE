@@ -23,7 +23,7 @@ uid = r.name
 obj = r.obj
 
 
-def sample(ob, frame):
+def sample(ob, frame, include_ink=False):
     s.frame_set(frame)
     bpy.context.view_layer.update()
     evaluated = ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
@@ -36,6 +36,12 @@ def sample(ob, frame):
         if text_motion.ALPHA in mesh.attributes:
             mesh.attributes[text_motion.ALPHA].data.foreach_get("value", alpha)
         assert np.isfinite(pts).all() and np.isfinite(alpha).all()
+        if include_ink and "bae_art_ink" in mesh.attributes:
+            ink = mesh.attributes["bae_art_ink"]
+            values = np.empty(len(ink.data) * 4, np.float32)
+            ink.data.foreach_get("color", values)
+            assert np.isfinite(values).all()
+            alpha = np.concatenate([alpha, values])
         return pts.reshape(-1, 3), alpha
     finally:
         evaluated.to_mesh_clear()
@@ -129,9 +135,9 @@ for code in catalog.TEXT_PRESETS:
     try:
         mod = motion(code)
         t = next(materials.mod_controls(mod))[1].times()
-        a1, v1 = sample(obj, int(t[0]))
-        a2, v2 = sample(obj, int(t[0] + (t[1] - t[0]) * 0.43))
-        a3, v3 = sample(obj, int(t[1]))
+        a1, v1 = sample(obj, int(t[0]), True)
+        a2, v2 = sample(obj, int(t[0] + (t[1] - t[0]) * 0.43), True)
+        a3, v3 = sample(obj, int(t[1]), True)
         assert (
             len({len(a1), len(a2), len(a3)}) > 1
             or np.ptp(np.stack([a1, a2, a3]), axis=0).max() > 0.0001

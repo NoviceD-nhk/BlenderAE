@@ -664,7 +664,12 @@ def sync_material(obj):
     t = materials.tree_for(obj)
     if not t:
         return
-    art = [m for m in obj.modifiers if layerfx.kind_of(m) == KIND]
+    art = [
+        m
+        for m in obj.modifiers
+        if layerfx.kind_of(m) == KIND
+        or (layerfx.kind_of(m) == "TEXT_MOTION" and m.node_group.get("bae_glyph_ink"))
+    ]
     for m in art:
         node = m.node_group.nodes.get("BA.ArtMaterial")
         if node and node.inputs["Material"].default_value != obj.active_material:

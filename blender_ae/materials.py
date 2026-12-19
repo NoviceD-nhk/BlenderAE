@@ -637,7 +637,9 @@ def mod_controls(m):
                         elif s.name == "时间（秒）":
                             ch.unit, ch.step = "s", 1
                     if m.node_group.get("bae_layerfx") == "TEXT_MOTION":
-                        if s.name == "进度" or "缩放" in s.name:
+                        if s.name in {"描边宽度", "阴影 X", "阴影 Y"}:
+                            ch.unit, ch.step = "m", 0.002
+                        elif s.name in {"进度", "放大幅度", "暗部不透明度"} or "缩放" in s.name:
                             ch.unit, ch.step = "%", 0.5
                         elif "旋转" in s.name:
                             ch.unit, ch.step = "°", 0.5

@@ -10,7 +10,7 @@ pins. No image sequence, secondary render process or intermediate files.
 
 import bpy
 
-from . import compositions, engine, flat, layer_stack, materials
+from . import collapsed, compositions, engine, flat, layer_stack, materials
 
 TAG = "bae_shot"
 COORD = "bae_coord_pass"
@@ -32,6 +32,9 @@ def proxy_map(stage):
 
 
 def camera(stage, row):
+    if row.kind == "COMP":
+        collapsed.camera(stage, row)
+        return
     local = compositions.sample(row.id_data, row, stage.frame_current_final)
     candidates = [
         r for r in row.source.bae.layers if r.kind == "CAMERA" and r.enabled and r.first <= local < r.end
@@ -142,12 +145,14 @@ def build(scene, row):
     src = row.source
     if not src.camera:
         src.camera = compositions.default_camera(src)
-    stage = bpy.data.scenes.new("独立画面 · " + row.title)
+    shared = row.kind == "COMP"
+    view = scene if shared else src
+    stage = bpy.data.scenes.new(("折叠变换 · " if shared else "独立画面 · ") + row.title)
     row.stage = stage
     stage[TAG] = row.name
     stage.bae.width = src.bae.width
     stage.render.engine = src.render.engine
-    stage.world = src.world
+    stage.world = view.world
     stage.view_settings.view_transform = src.view_settings.view_transform
     stage.frame_start = scene.frame_start
     stage.frame_end = scene.frame_end
@@ -160,7 +165,7 @@ def build(scene, row):
         "filter_size",
         "compositor_device",
     ):
-        setattr(stage.render, attr, getattr(src.render, attr))
+        setattr(stage.render, attr, getattr(view.render, attr))
     for attr in ("fps", "fps_base", "resolution_percentage"):
         setattr(stage.render, attr, getattr(scene.render, attr))
     stage.render.use_sequencer = False
@@ -168,15 +173,22 @@ def build(scene, row):
     stage.eevee.taa_samples = scene.eevee.taa_samples
     root = engine.container(stage)
     path = [(scene, row)]
-    reference = compositions.default_camera(src)
-    cam = reference.copy()
-    cam.parent = None
-    cam["bae_stage_camera"] = True
-    cam["bae_helper"] = True
-    root.objects.link(cam)
-    compositions.native_time_curve(cam, path)
-    stage.camera = cam
-    compositions.spawn(stage, None, path, root)
+    if shared:
+        stage.render.film_transparent = True
+        if not scene.camera:
+            scene.camera = compositions.default_camera(scene)
+        collapsed.lights(stage)
+        collapsed.install(row.obj)
+    else:
+        reference = compositions.default_camera(src)
+        cam = reference.copy()
+        cam.parent = None
+        cam["bae_stage_camera"] = True
+        cam["bae_helper"] = True
+        root.objects.link(cam)
+        compositions.native_time_curve(cam, path)
+        stage.camera = cam
+    compositions.spawn(stage, row.obj if shared else None, path, root)
     camera(stage, row)
     stage.frame_set(scene.frame_current, subframe=scene.frame_subframe)
     with bpy.context.temp_override(scene=stage, view_layer=stage.view_layers[0]):
@@ -186,6 +198,7 @@ def build(scene, row):
     previous = image(row.obj)
     coordinates(row.obj)
     flat.install(scene, row, picture(stage))
+    engine.set_range(row, compositions.permitted(scene, row))
     if previous and previous.get(TAG) == row.name and not previous.users:
         bpy.data.images.remove(previous)
 
@@ -211,13 +224,14 @@ def release(scene, row):
         layer_stack.clear(stage, record)
     compositions.remove_proxies(stage, row.name)
     for obj in list(stage.objects):
-        if obj.get("bae_stage_camera") and len(obj.users_scene) == 1:
+        if (obj.get("bae_stage_camera") or collapsed.SOURCE in obj) and len(obj.users_scene) == 1:
             bpy.data.objects.remove(obj, do_unlink=True)
     groups = list(stage.collection.children)
     bpy.data.scenes.remove(stage)
     for c in groups:
         if c.get("bae_objects") and not c.objects and not c.children and not c.users:
             bpy.data.collections.remove(c)
+    collapsed.remove(row.obj)
     mod = uv_modifier(row.obj)
     if mod:
         group = mod.node_group

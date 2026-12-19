@@ -6,7 +6,7 @@ import bpy
 from . import materials
 from .animation import Channel
 
-SUPPORTED = {"IMAGE", "MOVIE", "PSD", "SOLID", "SHAPE", "FLAT"}
+SUPPORTED = {"IMAGE", "MOVIE", "PSD", "SOLID", "SHAPE", "FLAT", "COMP"}
 
 
 def bounds(obj):
@@ -67,6 +67,7 @@ def internal(m):
             m.node_group.get("bae_pins")
             or m.node_group.get("bae_anchor")
             or m.node_group.get("bae_coord_pass")
+            or m.node_group.get("bae_camera_plane")
         )
     )
 

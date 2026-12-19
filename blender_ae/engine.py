@@ -435,7 +435,7 @@ def set_range(row, enabled):
     if not obj:
         return
     if row.is_matte:
-        enabled = not (row.kind == "COMP" and row.obj.type == "MESH")
+        enabled = not (row.kind == "COMP" and not row.stage and row.obj.type == "MESH")
     if row.kind == "ADJUST":
         enabled = enabled and bool(obj.get("bae_mask_pass"))
     span = Span.read(row)
@@ -470,7 +470,7 @@ def refresh(scene):
             from . import adjustment
 
             adjustment.update(scene, r, enabled)
-        set_range(r, enabled and not (r.kind == "COMP" and r.obj.type == "MESH"))
+        set_range(r, enabled and not (r.kind == "COMP" and not r.stage and r.obj.type == "MESH"))
         if r.source:
             from . import compositions
 
@@ -552,7 +552,7 @@ def change_span(scene, row, new):
         from . import adjustment
 
         adjustment.update(scene, row, enabled)
-    set_range(row, enabled and not (row.kind == "COMP" and row.obj.type == "MESH"))
+    set_range(row, enabled and not (row.kind == "COMP" and not row.stage and row.obj.type == "MESH"))
 
 
 def copy_object(src):

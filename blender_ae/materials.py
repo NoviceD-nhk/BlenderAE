@@ -567,6 +567,7 @@ def modifiers(obj):
                     or m.node_group.get("bae_pins")
                     or m.node_group.get("bae_padding")
                     or m.node_group.get("bae_coord_pass")
+                    or m.node_group.get("bae_camera_plane")
                     or m.node_group.get("bae_text_source")
                     or m.node_group.get("bae_text_finish")
                 )

@@ -374,12 +374,17 @@ def spawn(scene, parent, path, collection):
 
 
 def rebuild(scene, row):
+    from . import collapsed, projected
+
+    if collapsed.needs(row):
+        projected.build(scene, row)
+        return
+    if row.kind == "COMP" and row.stage:
+        projected.release(scene, row)
     if row.kind == "FLAT":
         from . import flat
 
         if row.stage or not flat.eligible(row.source.bae.layers):
-            from . import projected
-
             projected.build(scene, row)
         else:
             flat.rebuild(scene, row)
@@ -437,7 +442,8 @@ def owners(obj):
 def retime(scene, row, *, timing=True):
     if not row.source or not row.obj:
         return
-    if row.kind == "FLAT" and timing:
+    surface = row.kind == "FLAT" or row.stage
+    if surface and timing:
         from . import flat, projected
 
         if row.stage:
@@ -446,7 +452,7 @@ def retime(scene, row, *, timing=True):
             flat.retime(scene, row)
     proxies = proxy_objects(scene, row.name)
     if not proxies:
-        if row.kind == "FLAT":
+        if surface:
             if any(child.sound for child in row.source.bae.layers):
                 flat_audio(scene, row)
             return
@@ -471,7 +477,7 @@ def retime(scene, row, *, timing=True):
                     track = ad.nla_tracks.get("合成时间")
                     if track and track.strips:
                         write_time(track.strips[0], path)
-        if row.kind != "FLAT":
+        if not surface:
             visible_driver(obj, path, src, child)
         update_media(scene, path, child, obj)
 

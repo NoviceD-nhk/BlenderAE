@@ -388,9 +388,10 @@ class BAE_OT_dialog(bpy.types.Operator):
             u.prop(self, "title")
             from . import flat
 
+            rows = model.selection(s)
             u.label(
                 text="独立画面，可直接打图钉"
-                if flat.eligible(model.selection(s))
+                if flat.eligible(rows) or any(r.kind == "CAMERA" for r in rows)
                 else "共享三维空间，保留外部相机和灯光"
             )
         elif self.kind == "help":

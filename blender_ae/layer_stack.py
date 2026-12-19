@@ -34,7 +34,9 @@ class Part:
 
     @property
     def split(self):
-        return self.row.is_matte or bool(self.row.matte_id) or bool(self.row.stage)
+        return (
+            self.row.is_matte or bool(self.row.matte_id) or bool(self.row.stage) or self.row.kind == "FLAT"
+        )
 
     @property
     def scope(self):
@@ -160,6 +162,18 @@ def layout(scene):
 
 
 def needed(parts):
+    if len(parts) == 1:
+        p = parts[0]
+        if (
+            p.row.kind == "FLAT"
+            and not p.row.stage
+            and not p.row.is_matte
+            and not p.matte
+            and not p.clips
+            and not p.atop
+            and p.mode == "NORMAL"
+        ):
+            return False
     below = False
     for p in parts:
         if p.mode == "ADJUST":
@@ -353,7 +367,7 @@ def prepare(scene, parts, belong):
     for part in parts:
         if part.only:
             continue
-        if part.mode == "ADJUST" or part.matte or part.row.stage:
+        if part.mode == "ADJUST" or part.matte or part.row.stage or part.row.kind == "FLAT":
             seen.clear()
         elif part.index:
             under[part.index] = seen.copy()
@@ -592,6 +606,9 @@ def compile_nodes(scene, t, parts, views):
 
 
 def sync(scene):
+    from . import collapsed
+
+    collapsed.sync(scene)
     scene_items = scene.bae.layers
     record = current(scene)
     if (
@@ -600,7 +617,7 @@ def sync(scene):
         and not any(
             r.stage
             or r.blend != "NORMAL"
-            or r.kind in {"ADJUST", "COMP"}
+            or r.kind in {"ADJUST", "COMP", "FLAT"}
             or r.clipping
             or r.preserve_alpha
             or r.matte_id
@@ -692,8 +709,20 @@ def interactive(ctx, row):
     scene = ctx.scene
     if row and row.kind == "ADJUST" and bool(row.obj.get("bae_mask_pass")) != adjustment.region(row):
         sync(scene)
+    if row and row.kind == "COMP":
+        from . import collapsed
+
+        if collapsed.needs(row) != bool(row.stage):
+            sync(scene)
     if not current(scene):
         return
+    for item in scene.bae.layers:
+        stage = item.stage
+        if not stage or item.kind != "COMP":
+            continue
+        with ctx.temp_override(scene=stage, view_layer=stage.view_layers[0]):
+            for view in stage.view_layers:
+                view.update()
     for view in layers(scene).values():
         view.update()
     if scene.get("bae_stack_id"):

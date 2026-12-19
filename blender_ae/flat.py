@@ -564,6 +564,7 @@ def install(scene, row, source):
     link(old_tree.nodes["BA.Info"].outputs["Alpha"], mult.inputs[1])
     mix = next(nn for nn in old_tree.nodes if nn.bl_idname == "ShaderNodeMixShader")
     link(mult.outputs[0], mix.inputs[0])
+    old_tree["bae_alpha_chain"] = True
     materials.rewire(row.obj, materials.effects(row.obj))
 
 
@@ -589,11 +590,11 @@ def toggle(scene, row):
 
     if not row.source or not row.obj:
         return
-    if row.kind == "FLAT":
-        if row.stage:
-            from . import projected
+    if row.stage:
+        from . import projected
 
-            projected.release(scene, row)
+        projected.release(scene, row)
+    if row.kind == "FLAT":
         row.kind = "COMP"
         row.expanded = ""
         compositions.rebuild(scene, row)

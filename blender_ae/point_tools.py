@@ -99,6 +99,33 @@ def current(ctx):
     return None
 
 
+def surface_matrix(ctx, obj):
+    row = ctx.scene.bae.layers.get(obj.get("bae_id", ""))
+    if not (row and row.kind == "COMP" and row.source and obj.type == "MESH" and ctx.scene.camera):
+        return obj.matrix_world
+    # Collapsed effects operate in the projected camera frame, including
+    # before the first pen point has created a closed mask.
+    from mathutils import Matrix
+
+    scene = ctx.scene
+    graph = ctx.evaluated_depsgraph_get()
+    cam = scene.camera.evaluated_get(graph)
+    lens = cam.calc_matrix_camera(
+        graph,
+        x=scene.render.resolution_x,
+        y=scene.render.resolution_y,
+        scale_x=scene.render.pixel_aspect_x,
+        scale_y=scene.render.pixel_aspect_y,
+    )
+    inverse = lens.inverted_safe()
+    origin = inverse @ Vector((0.0, 0.0, 0.0, 1.0))
+    divisor = origin.w or 1.0
+    center = origin.xyz / divisor
+    w, h = deform.bounds(obj)
+    scale = (inverse[0][0] * 2.0 / (w * divisor), inverse[1][1] * 2.0 / (h * divisor), 1.0, 1.0)
+    return cam.matrix_world @ Matrix.Translation(center) @ Matrix.Diagonal(scale)
+
+
 def anchor(obj):
     mod, key = animation.anchor_info(obj)
     return getattr(mod.properties.inputs, key).value.copy() if mod else Vector((0, 0, 0))
@@ -107,11 +134,14 @@ def anchor(obj):
 class MaskSurface:
     """Project and pick on the evaluated mesh with exactly its texture coordinates."""
 
-    def __init__(self, mesh, size, offset):
+    def __init__(self, mesh, size, offset, transform=None):
         w, h = size
         uv = mesh.uv_layers.active.uv
         raw = [Vector(((v.vector.x - 0.5) * w, (v.vector.y - 0.5) * h, 0)) for v in uv]
-        moved = [mesh.vertices[loop.vertex_index].co + offset for loop in mesh.loops]
+        moved = [mesh.vertices[loop.vertex_index].co for loop in mesh.loops]
+        if transform is not None:
+            moved = [transform @ pt for pt in moved]
+        moved = [pt + offset for pt in moved]
         self.indices = [tuple(face.loops) for face in mesh.loop_triangles]
         self.surfaces = (raw, moved)
         self.bvh = tuple(
@@ -151,7 +181,9 @@ def mask_surface(ctx, obj):
         mesh = evaluated.data
         if not mesh or not mesh.uv_layers.active or not mesh.polygons:
             return None
-        state["surface"] = MaskSurface(mesh, deform.bounds(obj), offset)
+        world = surface_matrix(ctx, obj)
+        xform = world.inverted_safe() @ obj.matrix_world if world != obj.matrix_world else None
+        state["surface"] = MaskSurface(mesh, deform.bounds(obj), offset, xform)
         state["surface_key"] = key
     return state["surface"]
 
@@ -160,7 +192,7 @@ def project(ctx, obj, p):
     surface = mask_surface(ctx, obj)
     if surface:
         p = surface.convert(p)
-    world = obj.matrix_world @ (Vector((p[0], p[1], 0)) - anchor(obj))
+    world = surface_matrix(ctx, obj) @ (Vector((p[0], p[1], 0)) - anchor(obj))
     return location_3d_to_region_2d(ctx.region, ctx.region_data, world)
 
 
@@ -168,7 +200,7 @@ def unproject(ctx, obj, x, y):
     xy = (x - ctx.region.x, y - ctx.region.y)
     origin = region_2d_to_origin_3d(ctx.region, ctx.region_data, xy)
     direction = region_2d_to_vector_3d(ctx.region, ctx.region_data, xy)
-    inv = obj.matrix_world.inverted_safe()
+    inv = surface_matrix(ctx, obj).inverted_safe()
     local = inv @ origin + anchor(obj)
     ray = inv.to_3x3() @ direction
     if abs(ray.z) < 1e-7:
@@ -210,7 +242,7 @@ def surface_modifier(ctx, r):
 
 
 def surface_projection(ctx, obj):
-    matrix = ctx.region_data.perspective_matrix @ obj.matrix_world
+    matrix = ctx.region_data.perspective_matrix @ surface_matrix(ctx, obj)
     offset = anchor(obj)
     w, h = ctx.region.width * 0.5, ctx.region.height * 0.5
 

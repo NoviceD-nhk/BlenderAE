@@ -84,6 +84,12 @@ class BAE_OT_load(bpy.types.Operator):
     bl_options = {"UNDO"}
     directory: StringProperty(subtype="DIR_PATH", options={"SKIP_SAVE", "HIDDEN"})
     files: CollectionProperty(type=bpy.types.OperatorFileListElement, options={"SKIP_SAVE", "HIDDEN"})
+    exr_sequence: BoolProperty(
+        name="EXR 序列",
+        description="选择首帧会连续读取到编号中断处，多选可指定首尾帧",
+        default=False,
+        options={"SKIP_SAVE"},
+    )
     filepath: StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
     filter_glob: StringProperty(
         default=";".join("*" + s for s in engine.EXTS.split(";")), options={"HIDDEN"}
@@ -98,6 +104,16 @@ class BAE_OT_load(bpy.types.Operator):
     def execute(self, ctx):
         files = [os.path.join(self.directory, f.name) for f in self.files] or [self.filepath]
         successes = 0
+        if self.exr_sequence:
+            from . import exr
+
+            try:
+                exr.sequence(ctx.scene, files)
+                successes = 1
+                files = []
+            except (ValueError, RuntimeError, OSError) as exc:
+                self.report({"WARNING"}, str(exc))
+                return {"CANCELLED"}
         for path in files:
             try:
                 engine.load(ctx.scene, path)

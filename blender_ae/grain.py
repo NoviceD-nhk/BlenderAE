@@ -19,6 +19,10 @@ def source(scene, r, at):
         return None, -1
     pic = materials.tree_for(r.obj).nodes.get("BA.Image")
     if pic and pic.image and min(pic.image.size) > 0:
+        if r.obj.get("bae_exr_sequence"):
+            from . import exr
+
+            return pic.image, exr.frame_path(scene, r, at)
         return pic.image, film.frame_at(scene, r, at) if r.kind == "MOVIE" else -1
     return None, -1
 
@@ -82,7 +86,13 @@ def update(scene, row, fx):
     for i, (name, (im, index)) in enumerate(zip(LEVELS, sources)):
         result, rho = ZERO, 0.0
         if im:
-            pixels = film.pixels(im, index) if index >= 0 else fill.source_data(im)
+            if isinstance(index, str):
+                from . import exr
+
+                with exr.Book(index) as book:
+                    pixels = book.pack(book.beauty)
+            else:
+                pixels = film.pixels(im, index) if index >= 0 else fill.source_data(im)
             result, rho = estimate(
                 pixels, linear=im.is_float or im.colorspace_settings.name not in {"sRGB", "sRGB - Texture"}
             )

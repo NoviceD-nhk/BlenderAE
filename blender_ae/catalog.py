@@ -225,6 +225,16 @@ FX.update(LETTER_FX)
 # These use the same layer-local, re-sampleable shader as the other filters.
 # Keep this registry importable by the offline catalog without importing bpy.
 FILTERS = {
+    "exrfx": {
+        "E00.00": "EXR_PASS",
+        "E00.01": "EXR_CRYPTO",
+        "E00.02": "EXR_MATTE",
+        "E00.03": "EXR_DOF",
+        "E00.04": "EXR_CHANNEL",
+        "E00.05": "EXR_FOG",
+        "E00.06": "EXR_ID",
+        "E00.07": "EXR_IDENTIFIER",
+    },
     "enhance": {"E07.17": "UPSCALE"},
     "grain": {"E13.03": "MATCH_GRAIN"},
     "fill": {"E09.20": "PAINT_BUCKET"},

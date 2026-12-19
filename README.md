@@ -164,9 +164,17 @@
 
 视频像素分析通过 [FFmpeg libavfilter](https://ffmpeg.org/doxygen/8.0/group__lavfi.html) 读取 Blender 5.3 安装目录自带的动态库，使用本地文件解码，保留两个解码器，回拖时从片头重新定位。实测平台为 Windows 上的 Blender 5.3.1。没有单独提供这些动态库的发行版无法使用视频像素分析，图片处理不依赖它。
 
+## EXR 素材与 3D 通道
+
+导入多通道或多部分 EXR 会读取合成图。导入文件时勾选“EXR 序列”并选首帧，从该帧连续读取到编号中断为止。多选首尾两张可指定区间。序列按合成帧率导入，支持独立的图层伸缩和时间重映射，需保留原目录及文件名。
+
+在素材图层上添加 3D 通道提取、提取器、深度遮罩、景深、雾 3D、ID 遮罩、标识符或加密遮罩（Cryptomatte）。按文件内容列出通道，缺少相应渲染通道时会提示。ID 可按数值指定或在画面上拾取。加密遮罩可通过内嵌清单中的名字选择、追加和排除，保留交界像素的覆盖率。预览中“拾取位置”旁的十字按钮用于点选。操作对照 [Adobe 3D 通道说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/3d-channel-effects.html)。
+
+支持常规 OpenEXR 和 Blender 多层渲染结果，暂不读取深度采样 Deep EXR、外部清单、RLA 或 RPF。切换通道或切换序列帧需从源文件读取数据。序列请保持分辨率和通道结构一致。
+
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 260 个效果、577 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 268 个效果、577 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

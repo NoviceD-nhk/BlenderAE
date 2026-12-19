@@ -457,6 +457,7 @@ def inspector(c, ctx, r):
     tables = {}
     path_effects = {}
     upscalers = set()
+    crypto_labels = {}
     for m in sorted(materials.modifiers(obj), key=lambda item: bool(layerfx.kind_of(item))):
         effect = layerfx.kind_of(m)
         if effect in layerfx.CORNERS:
@@ -481,6 +482,8 @@ def inspector(c, ctx, r):
             )
         )
     for n in materials.effects(obj):
+        if n.get("kind") == "EXR_CRYPTO":
+            crypto_labels[n["bae_fx"]] = n.node_tree.get("bae_selected", "")
         if n.get("kind") == "UPSCALE":
             upscalers.add(n["bae_fx"])
         if n.node_tree.get("bae_table"):
@@ -564,6 +567,8 @@ def inspector(c, ctx, r):
                 c.btn(87, y, 72, 18, "编辑文字", "lettering", r.name, uid[2:], bg=None, col=BLUE, size=10)
                 if obj.modifiers[uid[2:]].node_group.get("bae_layerfx") == "PATH_TEXT":
                     c.btn(162, y, 65, 18, "调整路径", "tool", "CORNER", uid[2:], bg=None, col=BLUE, size=10)
+            if uid in crypto_labels and not edited:
+                c.label(91, y + 9, crypto_labels[uid], DIM, 10, w - 98)
             if uid in upscalers:
                 c.btn(87, y, 64, 18, "适合宽度", "fit_fx", uid, "0", bg=None, col=BLUE, size=10)
                 c.btn(153, y, 64, 18, "适合高度", "fit_fx", uid, "1", bg=None, col=BLUE, size=10)

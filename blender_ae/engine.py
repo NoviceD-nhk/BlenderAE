@@ -315,7 +315,12 @@ def load(scene, path, first=None):
         r.media_length = strip.content_duration
         r.end = first + strip.content_duration
     elif suffix in STILLS | MOVIES:
-        img = bpy.data.images.load(filepath, check_existing=True)
+        if suffix == ".exr":
+            from . import exr
+
+            img = exr.load(filepath)
+        else:
+            img = bpy.data.images.load(filepath, check_existing=True)
         w, h = img.size
         if not w or not h:
             raise ValueError("无法解码 " + name)
@@ -534,6 +539,9 @@ def copy_object(src):
             t = m.node_tree
             if t:
                 animation.isolate(t)
+                if src.get("bae_exr_sequence") and (pic := t.nodes.get("BA.Image")) and pic.image:
+                    pic.image = pic.image.copy()
+                    pic.image["bae_exr_path"] = ""
                 for n in t.nodes:
                     if (n.get("bae_fx") or n.name in {"BA.Mask", "BA.Flat", "BA.Matte"}) and n.node_tree:
                         if n.name == "BA.Flat":
@@ -730,7 +738,7 @@ def set_parent(row, parent):
 
 
 def remap(scene, row):
-    if row.kind not in {"COMP", "MOVIE", "FLAT"}:
+    if row.kind not in {"COMP", "MOVIE", "FLAT"} and not (row.obj and row.obj.get("bae_exr_sequence")):
         raise ValueError("普通物体请先预合成")
     o = row.obj
     if row.remap:

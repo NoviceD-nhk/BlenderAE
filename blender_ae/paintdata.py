@@ -90,11 +90,19 @@ def signature(ch):
 def refresh(scene, row):
     if not row.obj or not row.obj.get("bae_local_data"):
         return
+    if row.obj.get("bae_exr_sequence"):
+        from . import exr
+
+        exr.update_sequence(scene, row)
     for fx in materials.effects(row.obj):
         kind = fx.node_tree.get("bae_local_data")
         if not kind:
             continue
-        if kind == "GRAIN":
+        if kind == "EXR":
+            from . import exrfx
+
+            exrfx.update(scene, row, fx)
+        elif kind == "GRAIN":
             from . import grain
 
             grain.update(scene, row, fx)

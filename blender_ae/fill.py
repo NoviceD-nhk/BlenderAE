@@ -144,6 +144,7 @@ def update(scene, row, fx):
         (
             index,
             image.as_pointer() if image else 0,
+            image.get("bae_exr_path", "") if image else "",
             w,
             h,
             x,
@@ -174,7 +175,7 @@ def update(scene, row, fx):
         out[..., 0] = edges(data, stroke, soft, radius, width)
         out[..., 1] = match
     out[..., 3] = 1
-    paintdata.store(dataset, out, pack=not video)
+    paintdata.store(dataset, out, pack=not video and not row.obj.get("bae_exr_sequence"))
     t["bae_data_key"] = key
 
 

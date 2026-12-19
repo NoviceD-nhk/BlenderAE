@@ -210,8 +210,6 @@ def draw_right(c, ctx):
                         state[key] = "近似"
         for r in catalog.search(p.library_tab, query, p.include_pending):
             state[r.code] = catalog.status(r.code)
-            if catalog.FX.get(r.code) in catalog.ADJUST_ONLY:
-                state[r.code] = "调整层·近似"
             groups.setdefault(r.category, []).append(
                 (r.code, r.label, "ACTION" if r.code.startswith("P") else "SHADERFX")
             )
@@ -442,17 +440,23 @@ def inspector(c, ctx, r):
                 list(rig_controls(obj)),
             )
         )
-    for m in materials.modifiers(obj):
-        kind = "物理模拟" if m.type == "CLOTH" else "修改器"
+    from . import layerfx
+
+    corner_ids = set()
+    for m in sorted(materials.modifiers(obj), key=lambda item: bool(layerfx.kind_of(item))):
+        effect = layerfx.kind_of(m)
+        if effect in layerfx.CORNERS:
+            corner_ids.add("m:" + m.name)
+        kind = "图层效果" if effect else ("物理模拟" if m.type == "CLOTH" else "修改器")
         items.append(
             (
                 kind,
                 "m:" + m.name,
                 m.name,
                 m.show_viewport,
-                icons.EFFECT.get(m.type, "MODIFIER"),
+                "SHADERFX" if effect else icons.EFFECT.get(m.type, "MODIFIER"),
                 m.type == "NODES",
-                False,
+                bool(effect and materials.fingerprint(m.node_group) != m.node_group.get("bae_original")),
                 list(materials.mod_controls(m)),
             )
         )
@@ -515,8 +519,11 @@ def inspector(c, ctx, r):
         y += 3
         if nodes:
             c.btn(11, y, 72, 18, "编辑节点", "nodes", uid, icon="NODETREE", bg=None, col=BLUE, size=10)
+            if uid in corner_ids:
+                c.btn(87, y, 71, 18, "调整四角", "tool", "CORNER", uid[2:], bg=None, col=BLUE, size=10)
             if edited:
-                c.label(91, y + 9, "已编辑", GOLD, 9.8, w - 103)
+                left = 161 if uid in corner_ids else 91
+                c.label(left, y + 9, "已编辑", GOLD, 9.8, w - left - 12)
             y += 22
         for tag, ch in controls:
             vector = len(ch.indices) > 1 and not ch.is_color
@@ -533,11 +540,14 @@ def inspector(c, ctx, r):
                     col=BLUE if ch.fcurves() else DIM,
                     size=13,
                 )
-                c.label(29, y + 10, ch.label, TEXT, 9.9, w - (45 if vector else 105))
+                value_width = min(110, max(55, w * 0.41)) if ch.choices else 56
+                c.label(29, y + 10, ch.label, TEXT, 9.9, w - (45 if vector else 49 + value_width))
                 if ch.is_color:
                     color_field(c, w - 70, y + 10, 56, r, tag, ch)
                 elif not vector:
-                    value_field(c, w - 70, y + 10, 56, r, tag, ch, 0, ch.values()[0], CARD)
+                    value_field(
+                        c, w - 14 - value_width, y + 10, value_width, r, tag, ch, 0, ch.values()[0], CARD
+                    )
             y += 20
             if vector:
                 if y >= c.top - 3 and y < c.bottom - 8:

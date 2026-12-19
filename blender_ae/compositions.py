@@ -156,11 +156,20 @@ def copy_materials(src, obj, path):
         native_time_curve(m, path)
         if m.node_tree:
             native_time_curve(m.node_tree, path)
+            sampled = any(n.node_tree.get("bae_filter") for n in materials_effects(m))
             for n in materials_effects(m):
-                if n.node_tree.animation_data:
+                if n.node_tree.animation_data or sampled:
                     n.node_tree = n.node_tree.copy()
                     n.node_tree["bae_instance"] = True
                     native_time_curve(n.node_tree, path)
+            if sampled:
+                from . import materials
+
+                mask = m.node_tree.nodes.get("BA.Mask")
+                if mask:
+                    mask.node_tree = mask.node_tree.copy()
+                    mask.node_tree["bae_instance"] = True
+                materials.rewire(obj, materials.effects(obj))
 
 
 def materials_effects(mat):
@@ -211,6 +220,9 @@ def update_media(scene, path, child, obj):
                 engine.bind(d, obj, '["bae_seconds"]', "seconds")
                 value = f"seconds*{child.media_fps:.9g}"
             d.expression = f"max(0,min({u.frame_duration - 1},floor({value}+.00001)))-(floor(frame)%{u.frame_duration})"
+            from . import sampling
+
+            sampling.refresh_image(n)
     if not child.sound:
         return
     strip = scene.sequence_editor and scene.sequence_editor.strips.get(obj.get("bae_strip", ""))

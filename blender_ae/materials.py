@@ -238,17 +238,50 @@ def rewire(obj, stack):
     color = src.outputs[0] if src.name == "BA.Flat" else src.outputs["Color"]
     alpha = None
     if t.get("bae_alpha_chain") or any(n.node_tree.get("bae_alpha") for n in stack):
-        # Insert effects before the user's mask and matte, in either order.
+        # Use the mask as a source for neighbourhood samples. Matte and
+        # transform opacity belong after the whole layer, including its shadow.
         alpha_dest = t.nodes["BA.Opacity"].inputs[0]
-        for _ in range(2):
+        for _ in range(5):
             if not alpha_dest.links:
                 break
             upstream = alpha_dest.links[0].from_node
-            if upstream.name not in {"BA.MaskBlend", "BA.Matte"}:
+            if upstream.name == "BA.MaskBlend":
+                t.links.new(upstream.inputs[0].links[0].from_socket, alpha_dest)
+                continue
+            if upstream.name not in {"BA.Matte", "BA.ShadowBlend", "BA.TextFade"}:
                 break
             alpha_dest = upstream.inputs[0]
         mult = t.nodes.get("BA.Multiply")
         alpha = mult.outputs[0] if mult else t.nodes["BA.Info"].outputs["Alpha"]
+        post = t.nodes.get("BA.LayerOpacity")
+        neutral = t.nodes.get("BA.SourceAlpha")
+        if any(n.node_tree.get("bae_filter") for n in stack):
+            if not post:
+                post = node(t, "ShaderNodeMath", 32, -270, "LayerOpacity")
+                post.operation = "MULTIPLY"
+                t.links.new(t.nodes["BA.Info"].outputs["Alpha"], post.inputs[1])
+            if src.name == "BA.Flat":
+                alpha = src.outputs[1]
+            elif src.name == "BA.Image":
+                alpha = src.outputs["Alpha"]
+            else:
+                if not neutral:
+                    neutral = node(t, "ShaderNodeValue", -930, -450, "SourceAlpha")
+                    neutral.outputs[0].default_value = 1
+                alpha = neutral.outputs[0]
+        else:
+            if post:
+                t.nodes.remove(post)
+                post = None
+            if neutral:
+                t.nodes.remove(neutral)
+        from . import bounds
+
+        alpha = bounds.sync(obj, stack, alpha)
+        mask = t.nodes.get("BA.MaskBlend")
+        if mask:
+            t.links.new(alpha, mask.inputs[0])
+            alpha = mask.outputs[0]
         t["bae_alpha_chain"] = any(n.node_tree.get("bae_alpha") for n in stack)
     src.location.x = -920 - len(stack) * 230
     from . import distortions
@@ -266,13 +299,25 @@ def rewire(obj, stack):
             if not n.mute:
                 alpha = n.outputs[1]
     if alpha is not None:
+        if post:
+            t.links.new(alpha, post.inputs[0])
+            alpha = post.outputs[0]
         t.links.new(alpha, alpha_dest)
-    t.links.new(color, dest.inputs[0])
-    mode = obj.active_material.get("bae_blend", "NORMAL")
-    if mode != "NORMAL":
-        from . import blending
+    from . import sampling
 
+    sampling.route(t, stack)
+    t.links.new(color, dest.inputs[0])
+    if t.nodes.get("BA.ShadowBlend"):
+        from . import layerfx
+
+        layerfx.shadow_material(obj)
+    mode = obj.active_material.get("bae_blend", "NORMAL")
+    from . import blending
+
+    if mode != "NORMAL":
         blending.set_blend(obj, mode)
+    else:
+        blending.sync_transparency(obj)
 
 
 def add(obj, kind):
@@ -282,6 +327,15 @@ def add(obj, kind):
         return adjustment.add(obj, kind)
     if not obj or obj.type not in {"MESH", "CURVE", "FONT"}:
         raise ValueError("请先选择画面图层")
+    from . import layerfx
+
+    if kind in layerfx.CORNERS:
+        return layerfx.add_corner(obj, kind)
+    if kind in layerfx.SHADOWS:
+        from . import bounds
+
+        if not bounds.rectangular(obj):
+            return layerfx.add_shadow(obj, kind)
     if kind in {"RIGID", "STATIC", "CLOTH"}:
         from . import physics
 
@@ -307,7 +361,9 @@ def add(obj, kind):
         pic = t.nodes.get("BA.Image")
         if pic and pic.inputs[0].is_linked and not t.nodes.get("BA.UV"):
             raise ValueError("贴图已有自定义坐标，请在材质里编辑")
-    built = group(kind)
+    from . import filters
+
+    built = filters.build(obj, kind) if kind in filters.KINDS else group(kind)
     n = node(t, "ShaderNodeGroup", -220, 0)
     n.node_tree = built
     n.label = n.node_tree.name.split(".")[0]
@@ -342,6 +398,7 @@ def make_control(socket, attr, name, kind, interface=None):
         low, high = getattr(interface, "min_value", -1e5), getattr(interface, "max_value", 1e5)
         if kind == "BOOLEAN":
             low, high = 0, 1
+        options = interface.id_data.get("bae_options_" + interface.identifier, "") if interface else ""
         step = 0.005 if high <= 10 else (0.05 if interface else 0.01)
         return Channel(
             socket,
@@ -352,6 +409,7 @@ def make_control(socket, attr, name, kind, interface=None):
             upper=high,
             integer=kind != "VALUE",
             boolean=kind == "BOOLEAN",
+            choices=tuple(options.split("|")) if options else (),
         )
 
 
@@ -365,11 +423,42 @@ def fx_controls(n):
             socket, "default_value", tr(socket.name), socket.type, ports.get(socket.identifier)
         )
         if ch:
+            if n.node_tree.get("bae_filter"):
+                if ch.indexed and not ch.is_color:
+                    ch.indices = (0, 1)
+                    ch.unit = "m"
+                if ch.label in {
+                    "不透明度",
+                    "投影距离",
+                    "与原始图像混合",
+                    "发光阈值",
+                    "屏幕增益",
+                    "屏幕平衡",
+                    "剪切黑色",
+                    "剪切白色",
+                }:
+                    ch.unit, ch.step = "%", 0.5
+                elif ch.label in {"方向", "描边角度", "旋转"} and not ch.choices:
+                    ch.unit, ch.step = "°", 0.5
+                elif ch.label in {
+                    "距离",
+                    "模糊度",
+                    "发光半径",
+                    "模糊半径",
+                    "半径",
+                    "柔和度",
+                    "模糊长度",
+                    "羽化",
+                    "宽度",
+                    "半径 X",
+                    "半径 Y",
+                }:
+                    ch.unit, ch.step = "px", 0.5
             yield f"fx:{uid}:{socket.identifier}", ch
     if not edited(n):
         return
     for inner in n.node_tree.nodes:
-        if inner.bl_idname in {"NodeGroupInput", "NodeGroupOutput"}:
+        if inner.bl_idname in {"NodeGroupInput", "NodeGroupOutput"} or inner.get("bae_tap"):
             continue
         output = inner.bl_idname in {
             "ShaderNodeRGB",
@@ -393,7 +482,11 @@ def modifiers(obj):
             if (
                 m.type == "NODES"
                 and m.node_group
-                and (m.node_group.get("bae_anchor") or m.node_group.get("bae_pins"))
+                and (
+                    m.node_group.get("bae_anchor")
+                    or m.node_group.get("bae_pins")
+                    or m.node_group.get("bae_padding")
+                )
             ):
                 continue
             if m.type in MODS:
@@ -417,6 +510,19 @@ def mod_controls(m):
             if kind and holder:
                 ch = make_control(holder, "value", tr(s.name), kind, s)
                 if ch:
+                    if m.node_group.get("bae_layerfx") and kind == "VECTOR":
+                        ch.indices = (0, 1)
+                        ch.unit = "m"
+                    if m.node_group.get("bae_layerfx") in {"SHADOW", "RADIAL_SHADOW"}:
+                        ch.unit = {
+                            "不透明度": "%",
+                            "方向": "°",
+                            "距离": "px",
+                            "柔和度": "px",
+                            "投影距离": "%",
+                        }.get(s.name, ch.unit)
+                        if kind == "VALUE":
+                            ch.step = 0.5
                     yield f"mod:{m.name}:{s.identifier}", ch
     if m.type == "CLOTH":
         yield (
@@ -471,9 +577,17 @@ def change(obj, uid, action):
     if action == "toggle":
         if is_mod:
             n.show_viewport = n.show_render = not n.show_viewport
+            if n.type == "NODES":
+                from . import layerfx
+
+                layerfx.adjust_mesh(obj)
         else:
             n.mute = not n.mute
-            if n.node_tree.get("bae_alpha") or n.node_tree.get("bae_mapping"):
+            if (
+                n.node_tree.get("bae_alpha")
+                or n.node_tree.get("bae_mapping")
+                or any(f.node_tree.get("bae_filter") for f in stack)
+            ):
                 rewire(obj, stack)
         return
     if action == "delete":
@@ -485,19 +599,39 @@ def change(obj, uid, action):
                 if fc.data_path.startswith(prefix):
                     b.fcurves.remove(fc)
         if is_mod:
+            from . import layerfx
+
+            group = n.node_group if n.type == "NODES" else None
+            shadow = layerfx.kind_of(n) in layerfx.SHADOWS
             obj.modifiers.remove(n)
+            if shadow:
+                layerfx.shadow_material(obj)
+            if group and group.get("bae_layerfx") and not group.users:
+                bpy.data.node_groups.remove(group)
+            layerfx.adjust_mesh(obj)
             return
         stack.remove(n)
         old_tree = n.node_tree
         tree_for(obj).nodes.remove(n)
         if not old_tree.users:
+            from . import sampling
+
+            unused = list(sampling.samplers(old_tree))
             bpy.data.node_groups.remove(old_tree)
+            sampling.cleanup(unused)
     else:
         j = i + (1 if action == "down" else -1)
         if not 0 <= j < len(stack):
             return
         if is_mod:
+            from . import layerfx
+
+            if bool(layerfx.kind_of(n)) != bool(layerfx.kind_of(stack[j])) or (
+                layerfx.kind_of(n) in layerfx.SHADOWS
+            ) != (layerfx.kind_of(stack[j]) in layerfx.SHADOWS):
+                return
             obj.modifiers.move(obj.modifiers.find(n.name), obj.modifiers.find(stack[j].name))
+            layerfx.adjust_mesh(obj)
             return
         stack[i], stack[j] = stack[j], stack[i]
     rewire(obj, stack)

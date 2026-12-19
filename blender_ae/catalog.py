@@ -35,9 +35,7 @@ FX = {
     "E06.22": "HUE",
     "E06.03": "MONO",
     "E04.06": "INVERT",
-    "E02.11": "BLUR",
     "E06.20": "EXPOSURE",
-    "E17.16": "GLOW",
 }
 FX.update(
     {
@@ -178,8 +176,10 @@ COMPOSITOR = {
     "E17.15": "EDGES",
     "E21.03": "SPACE",
 }
+# An adjustment layer is an optional target. The catalogue always points
+# to the ordinary layer implementation.
+FX.update({"E02.11": "BLUR", "E17.16": "GLOW"})
 FX.update(COMPOSITOR)
-ADJUST_ONLY = {"BLUR", "GLOW", *COMPOSITOR.values()}
 BASIC = {"INVERT", "CHECK", "BRIGHT", "HUE", "EXPOSURE", "MONO"}
 ANIM = {}
 for i, mode in enumerate(("bungee", "fade", "flicker", "grow", "pop", "shrink", "slide", "spin", "tumble")):
@@ -299,8 +299,6 @@ def apply(scene, row, code):
         raise ValueError("该项目仍待实现")
     if code in FX:
         kind = FX[code]
-        if kind in ADJUST_ONLY and row.kind != "ADJUST":
-            raise ValueError("请新建或选择调整图层，再添加这个效果")
         return materials.add(row.obj, kind)
     if code in ANIM:
         from . import presets

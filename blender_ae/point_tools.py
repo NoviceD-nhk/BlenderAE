@@ -11,7 +11,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.geometry import barycentric_transform
 
-from . import animation, canvas, deform, model, workspace
+from . import animation, canvas, deform, layerfx, materials, model, workspace
 from .dialogs import finish
 
 state = {}
@@ -26,21 +26,32 @@ def stop(scene):
     workspace.redraw()
 
 
-def activate(scene, tool):
+def activate(scene, tool, modifier=""):
     r = model.active(scene)
-    if scene.bae.tool == tool:
+    if (
+        scene.bae.tool == tool
+        and state.get("modifier", "") == modifier
+        and r
+        and state.get("uid") == r.name
+    ):
         stop(scene)
         return
     if not r or not r.obj or r.locked or r.kind not in deform.SUPPORTED or r.obj.type != "MESH":
         raise ValueError("请先选择未锁定的图片、视频、纯色或平面形状图层")
+    if tool == "CORNER":
+        mod = r.obj.modifiers.get(modifier)
+        if not mod or layerfx.kind_of(mod) not in layerfx.CORNERS or not mod.show_viewport:
+            raise ValueError("请先启用边角定位")
     state.clear()
-    state.update(uid=r.name, points=[], tangents=[])
+    state.update(uid=r.name, points=[], tangents=[], modifier=modifier)
     scene.bae.tool = tool
-    r.expanded = "I" if tool == "PIN" else "V"
+    r.expanded = {"PIN": "I", "CORNER": "E", "PEN": "V"}[tool]
     scene.bae.scroll = scene.bae.layers.find(r.name) * 22
-    canvas.status["text"] = (
-        "单击添加，拖动变形，Esc 退出" if tool == "PIN" else "单击画直线，拖出曲线，回车闭合"
-    )
+    canvas.status["text"] = {
+        "PIN": "单击添加，拖动变形，Esc 退出",
+        "PEN": "单击画直线，拖出曲线，回车闭合",
+        "CORNER": "拖动四角，回车完成",
+    }[tool]
     workspace.redraw()
 
 
@@ -49,6 +60,8 @@ def current(ctx):
         return None
     r = model.active(ctx.scene)
     if r and r.obj and r.name == state.get("uid") and not r.locked:
+        if ctx.scene.bae.tool == "CORNER" and not r.obj.modifiers.get(state.get("modifier", "")):
+            return None
         return r
     return None
 
@@ -89,7 +102,8 @@ def mask_surface(ctx, obj):
     if ctx.scene.bae.tool != "PEN":
         return None
     mod = deform.pin_modifier(obj)
-    if not mod or not mod.show_viewport:
+    corners = [m for m in layerfx.corners(obj) if m.show_viewport]
+    if not (mod and mod.show_viewport) and not corners:
         return None
     offset = anchor(obj)
     key = (
@@ -97,6 +111,7 @@ def mask_surface(ctx, obj):
         ctx.scene.frame_current_final,
         tuple(offset),
         tuple(tuple(ch.values()) for _, ch in deform.pin_channels(obj)),
+        tuple(tuple(ch.values()) for m in corners for _, ch in materials.mod_controls(m)),
     )
     if state.get("surface_key") != key:
         evaluated = obj.evaluated_get(ctx.evaluated_depsgraph_get())
@@ -136,6 +151,10 @@ def unproject(ctx, obj, x, y):
 def handles(ctx, r):
     if ctx.scene.bae.tool == "PIN":
         yield from deform.pin_channels(r.obj)
+    elif ctx.scene.bae.tool == "CORNER":
+        mod = r.obj.modifiers.get(state.get("modifier", ""))
+        if mod and mod.show_viewport:
+            yield from list(materials.mod_controls(mod))[:4]
     else:
         for name, ch in deform.mask_channels(r.obj):
             if name[5:].isdecimal():
@@ -216,11 +235,20 @@ def draw():
         return
     pen = ctx.scene.bae.tool == "PEN"
     c = canvas.Canvas(ctx, "POINTS")
+    corner = ctx.scene.bae.tool == "CORNER"
     points = [c.coords(*xy) for _, xy in projected(ctx, r)]
     if pen:
         draw_path(c, ctx, r)
+    elif corner and len(points) == 4:
+        for a, b in ((0, 1), (1, 3), (3, 2), (2, 0)):
+            c.line(*points[a], *points[b], "102a45", 2.5)
+            c.line(*points[a], *points[b], "7bc8ff", 1)
     for i, (x, y) in enumerate(points):
-        if pen:
+        if corner:
+            c.rect(x - 5, y - 5, 10, 10, "102338")
+            c.rect(x - 4, y - 4, 8, 8, "80c7fc")
+            c.rect(x - 2, y - 2, 4, 4, "17324c")
+        elif pen:
             c.rect(x - 4, y - 4, 8, 8, "122334")
             c.rect(x - 3, y - 3, 6, 6, "ffcb68" if i == 0 else "8fd5ff")
         else:
@@ -233,6 +261,8 @@ def draw():
             if deform.mask_node(r.obj)
             else "单击定点  ·  拖出曲线  ·  回车闭合  ·  退格撤回"
         )
+    elif corner:
+        message = "拖动四角  ·  回车完成  ·  Esc 退出"
     else:
         message = "单击放置图钉  ·  拖动自动打帧  ·  Esc 退出"
     c.rect(12, 48, 254, 22, "151515d8")
@@ -242,7 +272,7 @@ def draw():
 
 class BAE_OT_points(bpy.types.Operator):
     bl_idname = "bae.points"
-    bl_label = "编辑蒙版和图钉"
+    bl_label = "编辑蒙版、图钉和四角"
     bl_options = {"UNDO"}
 
     @classmethod
@@ -296,6 +326,8 @@ class BAE_OT_points(bpy.types.Operator):
                         closest = d
         if self.tag:
             ch = animation.resolve(r, self.tag)
+            if not ch:
+                return {"CANCELLED"}
             self.old = ch.values()
             self.changed = False
             self.time = ctx.scene.frame_current
@@ -305,6 +337,11 @@ class BAE_OT_points(bpy.types.Operator):
             self.armed = bool(ch.fcurves())
             ctx.window_manager.modal_handler_add(self)
             return {"RUNNING_MODAL"}
+        if ctx.scene.bae.tool == "CORNER":
+            if close_path:
+                stop(ctx.scene)
+                return {"CANCELLED"}
+            return {"PASS_THROUGH"}
         try:
             if pen:
                 if deform.mask_node(r.obj):

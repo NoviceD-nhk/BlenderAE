@@ -34,6 +34,9 @@ def configure(scene, *, width=1920, height=1080, fps=30, duration=300):
     scene.render.resolution_x, scene.render.resolution_y = width, height
     scene.render.resolution_percentage = 100
     scene.render.engine = "BLENDER_EEVEE"
+    # New compositions are usually pixel-aligned cards. EEVEE's wide default
+    # reconstruction filter partially clears even a full-size opaque solid.
+    scene.render.filter_size = 0.75
     scene.view_settings.view_transform = "Standard"
     scene.render.film_transparent = True
     scene.render.image_settings.file_format = "PNG"
@@ -382,6 +385,9 @@ def update_media(scene, row):
     d.expression = (
         f"max(0,min({u.frame_duration - 1},floor({value}+0.00001)))-(floor(frame)%{u.frame_duration})"
     )
+    from . import sampling
+
+    sampling.refresh_image(node)
 
 
 def clear_variables(driver):
@@ -525,6 +531,10 @@ def copy_object(src):
         if m.type == "NODES" and m.node_group and not m.node_group.get("bae_anchor"):
             m.node_group = m.node_group.copy()
             animation.isolate(m.node_group)
+    if clone.active_material and clone.active_material.get("bae"):
+        stack = materials.effects(clone)
+        if any(n.node_tree.get("bae_filter") for n in stack):
+            materials.rewire(clone, stack)
     return clone
 
 

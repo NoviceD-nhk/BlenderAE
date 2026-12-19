@@ -89,7 +89,9 @@ def add_pin(row, position, frame):
         new_socket(t, "几何数据", "NodeSocketGeometry")
         new_socket(t, "几何数据", "NodeSocketGeometry", True)
         mod.node_group = t
-        obj.modifiers.move(len(obj.modifiers) - 1, 0)
+        from . import bounds as layer_bounds
+
+        obj.modifiers.move(len(obj.modifiers) - 1, 1 if layer_bounds.get_mod(obj) else 0)
     t = mod.node_group
     rest = list(t.get("bae_rest", []))
     position = (position[0], position[1], 0.0)
@@ -140,6 +142,9 @@ def add_pin(row, position, frame):
     added = dict(pin_channels(obj))["pin:" + keys[-1]]
     added.holder.value = position
     added.insert(frame)
+    from . import layerfx
+
+    layerfx.adjust_mesh(obj)
     row.expanded = "I"
     return "pin:" + keys[-1]
 
@@ -335,6 +340,8 @@ def mask(row, points, tangents=None):
     mt.links.new(old, prod.inputs[0])
     mt.links.new(n.outputs[0], prod.inputs[1])
     mt.links.new(prod.outputs[0], mix.inputs[0])
+    if mt.get("bae_alpha_chain") or mt.nodes.get("BA.UV"):
+        materials.rewire(obj, materials.effects(obj))
     row.expanded = "V"
     return n
 
@@ -347,6 +354,9 @@ def remove(row, tool):
         m = pin_modifier(obj)
         if m:
             obj.modifiers.remove(m)
+            from . import layerfx
+
+            layerfx.adjust_mesh(obj)
         row.expanded = row.expanded.replace("I", "")
     elif mask_node(obj):
         nt = materials.tree_for(obj)
@@ -356,4 +366,5 @@ def remove(row, tool):
             nt.links.new(prod.inputs[0].links[0].from_socket, prod.outputs[0].links[0].to_socket)
             nt.nodes.remove(prod)
             nt.nodes.remove(n)
+            materials.rewire(obj, materials.effects(obj))
         row.expanded = row.expanded.replace("V", "")

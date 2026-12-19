@@ -50,7 +50,7 @@ try {
     & "$PSScriptRoot\Build-BlenderAE.ps1" -Executable $blender
     python -B -m unittest discover -s tests -p 'test_*.py' -v
     if ($LASTEXITCODE -ne 0) { throw '时间换算未通过' }
-    foreach ($name in @('core','nesting','media','deform','blending','adjustment','physics','catalog','looks')) {
+    foreach ($name in @('core','nesting','media','deform','blending','adjustment','physics','catalog','looks','layerfx','filters','stack')) {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
@@ -64,6 +64,9 @@ try {
             Copy-Item -LiteralPath "$work\start.png" -Destination "$root\docs\空白合成.png" -Force
             Copy-Item -LiteralPath "$work\nodes.png" -Destination "$root\docs\节点编辑.png" -Force
             Copy-Item -LiteralPath "$work\edited.png" -Destination "$root\docs\效果控件.png" -Force
+            Copy-Item -LiteralPath "$work\corner.png" -Destination "$root\docs\边角定位.png" -Force
+            Copy-Item -LiteralPath "$work\shadow.png" -Destination "$root\docs\投影.png" -Force
+            Copy-Item -LiteralPath "$work\reference.html" -Destination "$root\docs\图层效果实测.html" -Force
         }
     }
     Invoke-BlenderAECheck -Name 'install' -Expected 'ZIP INSTALL PASS'

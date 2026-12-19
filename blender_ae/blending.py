@@ -25,6 +25,30 @@ def opacity_mix(tree):
     )
 
 
+def sync_transparency(obj):
+    # Screen-space dither on a flat film layer is visible at soft edges and
+    # changes with the sample count. Use EEVEE alpha blending for these cards.
+    mat = obj.active_material
+    if not mat or not mat.get("bae") or not mat.node_tree:
+        return
+    tree = mat.node_tree
+    shadow = bool(tree.nodes.get("BA.ShadowBlend"))
+    filtered = not mat.get("lit") and any(
+        n.node_tree.get("bae_filter") and not n.mute for n in materials.effects(obj)
+    )
+    if shadow or filtered or mat.get("bae_blend", "NORMAL") != "NORMAL":
+        if "bae_old_render" not in mat:
+            mat["bae_old_render"] = mat.surface_render_method
+            mat["bae_old_overlap"] = mat.use_transparency_overlap
+        mat.surface_render_method = "BLENDED"
+        mat.use_transparency_overlap = shadow
+    elif "bae_old_render" in mat:
+        mat.surface_render_method = mat["bae_old_render"]
+        mat.use_transparency_overlap = mat["bae_old_overlap"]
+        del mat["bae_old_render"]
+        del mat["bae_old_overlap"]
+
+
 def set_blend(obj, mode):
     tree = materials.tree_for(obj)
     if not tree:
@@ -38,10 +62,10 @@ def set_blend(obj, mode):
         if item.get("bae_blend"):
             tree.nodes.remove(item)
     mat["bae_blend"] = mode
+    sync_transparency(obj)
     link = tree.links.new
     source = base.outputs[0]
     if mode == "NORMAL":
-        mat.surface_render_method = "DITHERED"
         link(source, mix.inputs[2])
         return
 
@@ -50,8 +74,6 @@ def set_blend(obj, mode):
         n["bae_blend"] = True
         return n
 
-    mat.surface_render_method = "BLENDED"
-    mat.use_transparency_overlap = False
     if mat.get("lit"):
         lit = create("ShaderNodeShaderToRGB", 270, -600)
         link(source, lit.inputs[0])

@@ -45,6 +45,22 @@ def num(value, precision=2):
 
 
 def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
+    if channel.boolean:
+        x = x + w - 15
+        c.rect(x, y - 6, 12, 12, BLUE if value else FIELD)
+        c.stroke(x, y - 6, 12, 12, BLUE if value else DIM)
+        if value:
+            c.line(x + 2, y, x + 5, y + 3, "151515", 1.5)
+            c.line(x + 5, y + 3, x + 10, y - 3, "151515", 1.5)
+        c.hit(x - 5, y - 9, 22, 18, "check_value", row.name, tag)
+        return
+    if channel.choices:
+        idx = max(0, min(len(channel.choices) - 1, int(value) - 1))
+        c.rect(x, y - 8, w, 16, FIELD)
+        c.label(x + 4, y, channel.choices[idx], BLUE if not row.locked else QUIET, 9.6, w - 18)
+        c.arrow(x + w - 7, y, True, DIM)
+        c.hit(x, y - 9, w, 18, "pick_value", row.name, tag)
+        return
     cmd = ("value", row.name, tag, i)
     hot = ui.typing.get("cmd") == cmd
     if not hot and c.hover == cmd:

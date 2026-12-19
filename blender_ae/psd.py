@@ -355,8 +355,11 @@ def reload(scene, row):
                 continue
             swaps.append((n, image_from_record(reader, item, depth)))
         for n, image in swaps:
+            from . import sampling
+
             old = n.image
             n.image = image
+            sampling.refresh_image(n)
             if old and old.users == 0 and old.get("bae_psd"):
                 bpy.data.images.remove(old)
             done += 1

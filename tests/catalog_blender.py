@@ -28,15 +28,22 @@ for code in catalog.ANIM:
     engine.delete(s, row)
 print("ANIM", len(catalog.ANIM), flush=True)
 for code, kind in catalog.FX.items():
-    r = engine.create(s, "ADJUST" if kind in catalog.ADJUST_ONLY else "SOLID")
+    r = engine.create(s, "SOLID")
     try:
         n = catalog.apply(s, r, code)
     except Exception:
         print("Failed", code, kind, flush=True)
         raise
-    assert n and materials.effects(r.obj) and n.node_tree, code
-    assert not any(not link.is_valid for link in n.node_tree.links), code
-    list(materials.fx_controls(n))
+    if isinstance(n, bpy.types.NodesModifier):
+        assert n.node_group and n.node_group.get("bae_layerfx") == kind, code
+        assert list(materials.mod_controls(n)), code
+        tree = n.node_group
+    else:
+        assert n and materials.effects(r.obj) and n.node_tree, code
+        list(materials.fx_controls(n))
+        tree = n.node_tree
+    assert all(link.is_valid for link in tree.links), code
+    assert not s.compositor_effects, code
     engine.delete(s, r)
 for code in [*catalog.TRANSITIONS, *catalog.SHADER_PRESETS]:
     r = engine.create(s, "TEXT" if 15 <= int(code[1:3]) <= 32 else "SOLID")

@@ -10,7 +10,7 @@ import bpy
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "tests"))
 runpy.run_path(str(root / "tools/launch.py"))
-from ui_events import WORK, gesture, hit, panel
+from ui_events import WORK, gesture, hit, panel, press
 
 from blender_ae import (
     animation,
@@ -20,6 +20,7 @@ from blender_ae import (
     materials,
     model,
     paint,
+    point_tools,
     workspace,
 )
 
@@ -96,7 +97,74 @@ def run():
     workspace.redraw()
     yield 0.4
     assert not paint.errors, paint.errors
+    yield from check_layer_effects(s)
     print("STARTUP PASS", flush=True)
+
+
+def check_layer_effects(s):
+    p = s.bae
+    bg = engine.create(s, "SOLID", "背景", color=(0.035, 0.115, 0.26, 1))
+    bg.obj.location.z = 0.1
+    card = engine.create(s, "SOLID", "前景", size=(5.2, 3.2), color=(0.94, 0.24, 0.025, 1))
+    card.obj.location.z = 0.2
+    uid = card.name
+    engine.refresh(s)
+    model.select(s, card)
+    s.frame_set(0)
+    p.query = "边角定位"
+    workspace.redraw()
+    yield 0.42
+    yield from gesture(hit(("effect", "E07.16"), "RIGHT"), hit(("bar", uid)))
+    assert p.tool == "CORNER", p.tool
+    mod = next(materials.modifiers(card.obj))
+    tag, ch = next(materials.mod_controls(mod))
+    area = next(a for a in C.screen.areas if a.type == "VIEW_3D")
+    reg = workspace.region(area)
+
+    def view(x, y):
+        with C.temp_override(area=area, region=reg):
+            q = point_tools.project(C, card.obj, (x, y))
+            return int(reg.x + q.x), int(reg.y + q.y)
+
+    yield from gesture(hit(("clock", uid, tag), "LEFT"))
+    s.frame_set(30)
+    yield 0.3
+    yield from gesture(view(-2.6, 1.6), view(-1.2, 1.0))
+    assert abs(ch.values()[0] + 1.2) < 0.04 and abs(ch.values()[1] - 1) < 0.04, ch.values()
+    assert ch.times() == [0, 30], ch.times()
+    yield from gesture(view(-1.2, 1.0), view(-0.45, 0.65), escape=True)
+    assert abs(ch.values()[0] + 1.2) < 0.04, ch.values()
+    assert not paint.errors, paint.errors
+    yield 0.3
+    bpy.ops.screen.screenshot(filepath=str(WORK / "corner.png"))
+    yield from press("RET", view(0, 0))
+    assert p.tool == ""
+    yield from gesture(hit(("tool", "CORNER", mod.name), "LEFT"))
+    assert p.tool == "CORNER"
+    yield from press("ESC", view(0, 0))
+    assert p.tool == ""
+    print("OK corner handles", flush=True)
+    yield from gesture(hit(("fxop", "m:" + mod.name, "delete"), "LEFT"))
+    p.query = "投影"
+    workspace.redraw()
+    yield 0.3
+    yield from gesture(hit(("effect", "E15.08"), "RIGHT"), hit(("bar", uid)))
+    yield 0.7
+    shadow = materials.effects(card.obj)[-1]
+    controls = {ch.label: (tag, ch) for tag, ch in materials.fx_controls(shadow)}
+    tag, ch = controls["距离"]
+    xy = hit(("value", uid, tag, 0), "LEFT")
+    yield from gesture(xy, (xy[0] + 120, xy[1]))
+    assert ch.values()[0] > 20, ch.values()
+    tag, ch = controls["仅阴影"]
+    yield from gesture(hit(("check_value", uid, tag), "LEFT"))
+    assert ch.values()[0]
+    yield from gesture(hit(("check_value", uid, tag), "LEFT"))
+    assert not ch.values()[0]
+    assert not s.compositor_effects[:] and not paint.errors, paint.errors
+    yield 0.3
+    bpy.ops.screen.screenshot(filepath=str(WORK / "shadow.png"))
+    print("OK shadow controls", flush=True)
 
 
 g = run()

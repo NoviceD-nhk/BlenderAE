@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Sample the layer at another UV, preserving its active upstream effects.
+
+A material cannot read the completed frame. This builds a small shared shader
+group for each filter's input. Every tap sees the same source, mask, movie time,
+and animated controls. Controls are passed via sockets rather than copied or
+updated from a frame handler.
+"""
+
+import bpy
+
+from . import materials
+from .deform import Graph, new_socket
+from .shaderfx import Shader
+
+PASS = "参数输出 · "
+INPUT = "图层参数 · "
+
+
+def new_input():
+    t = bpy.data.node_groups.new("图层输入", "ShaderNodeTree")
+    t["bae_sampler"] = True
+    new_socket(t, "采样坐标", "NodeSocketVector")
+    new_socket(t, "颜色", "NodeSocketColor", True)
+    new_socket(t, "透明度", output=True)
+    return t
+
+
+def update_movie(src, dst):
+    if not src.image or src.image.source not in {"MOVIE", "SEQUENCE"}:
+        return
+    a, b = src.image_user, dst.image_user
+    for key in ("use_auto_refresh", "use_cyclic", "frame_start", "frame_duration", "frame_offset"):
+        setattr(b, key, getattr(a, key))
+    data = src.id_data.animation_data
+    curve = data.drivers.find(a.path_from_id("frame_offset")) if data else None
+    if not curve:
+        return
+    dest = b.driver_add("frame_offset").driver
+    for v in list(dest.variables):
+        dest.variables.remove(v)
+    for v in curve.driver.variables:
+        var = dest.variables.new()
+        var.name = v.name
+        var.type = v.type
+        for left, right in zip(var.targets, v.targets):
+            left.id_type = right.id_type
+            left.id = right.id
+            left.data_path = right.data_path
+    dest.expression = curve.driver.expression
+
+
+def samplers(tree):
+    for n in tree.nodes:
+        if n.get("bae_tap") and n.node_tree and n.node_tree.get("bae_sampler"):
+            yield n.node_tree
+
+
+def refresh_image(node):
+    """Retime every texture tap when a clip is stretched or a PSD is reloaded."""
+    for group in node.id_data.nodes:
+        if not group.get("bae_fx") or not group.node_tree:
+            continue
+        for tree in set(samplers(group.node_tree)):
+            dest = tree.nodes.get("BA.Image")
+            if dest:
+                dest.image = node.image
+                update_movie(node, dest)
+
+
+def cleanup(trees):
+    for t in set(trees):
+        if t and not t.users and t.get("bae_sampler"):
+            bpy.data.node_groups.remove(t)
+
+
+def connect_parameter(node, sock):
+    """Expose an existing control's value without moving its f-curves."""
+    tree = node.node_tree
+    name = PASS + sock.identifier
+    existing = node.outputs.get(name)
+    if not existing:
+        was_edited = materials.edited(node)
+        left = next((k for k in tree.nodes if k.bl_idname == "NodeGroupInput"), None)
+        right = next(
+            (k for k in tree.nodes if k.bl_idname == "NodeGroupOutput" and k.is_active_output), None
+        )
+        if not left or not right:
+            return None
+        new_socket(tree, name, sock.bl_idname, True).hide_value = True
+        ref = next(k for k in left.outputs if k.identifier == sock.identifier)
+        tree.links.new(ref, right.inputs[name])
+        existing = node.outputs.get(name)
+        if not was_edited:
+            tree["bae_original"] = materials.fingerprint(tree)
+    return existing
+
+
+class Source(Shader):
+    def __init__(self, tree, mat):
+        Graph.__init__(self, tree)
+        self.start = materials.node(tree, "NodeGroupInput", -1000)
+        self.end = materials.node(tree, "NodeGroupOutput", 650)
+        self.coord = self.start.outputs[0]
+        self.mat = mat
+        self.nodes = {}
+        self.params = {}
+        self.pending = []
+
+    def instance(self, node, uv):
+        already = self.nodes.get(node)
+        if already:
+            return already
+        local = self.make("Group")
+        local.node_tree = node.node_tree
+        self.nodes[node] = local
+        if node.node_tree.get("bae_mapping"):
+            self.wire(uv, local.inputs[0])
+        elif node.node_tree.get("bae_uv") and local.inputs.get("效果坐标"):
+            self.wire(uv, local.inputs["效果坐标"])
+        for i, sock in enumerate(node.inputs):
+            if sock.name.startswith(INPUT):
+                if sock.links:
+                    self.pending.append((sock.links[0].from_socket, local.inputs[i]))
+                continue
+            if sock.is_linked or not hasattr(sock, "default_value") or sock.hide_value:
+                continue
+            out = connect_parameter(node, sock)
+            if out:
+                name = INPUT + str(len(self.params) + 1) + " · " + sock.type
+                new_socket(self.t, name, sock.bl_idname).hide_value = True
+                self.params[out] = self.start.outputs[name]
+                self.wire(self.start.outputs[name], local.inputs[i])
+            else:
+                local.inputs[i].default_value = sock.default_value
+        return local
+
+    def build(self, prefix):
+        prefix = [n for n in prefix if not n.mute]
+        uv = self.coord
+        coords = {}
+        for node in reversed(prefix):
+            if node.node_tree.get("bae_mapping"):
+                uv = self.instance(node, uv).outputs[0]
+            else:
+                coords[node] = uv
+        info = self.make("ObjectInfo")
+        color, alpha = info.outputs["Color"], 1.0
+        pic = self.mat.nodes.get("BA.Image")
+        flat = self.mat.nodes.get("BA.Flat")
+        if flat:
+            src = self.instance(flat, uv)
+            color = src.outputs[0]
+            alpha = src.outputs[1]
+        elif pic:
+            tex = self.make("TexImage", uv)
+            tex.name = "BA.Image"
+            tex.image = pic.image
+            tex.extension = pic.extension
+            tex.interpolation = pic.interpolation
+            update_movie(pic, tex)
+            color = tex.outputs["Color"]
+            alpha = tex.outputs["Alpha"]
+        if self.mat.nodes.get("BA.Bounds"):
+            from . import bounds
+
+            alpha = self.mul(alpha, bounds.clipping(self.t, self.coord))
+        mask = self.mat.nodes.get("BA.Mask")
+        if mask:
+            alpha = self.mul(alpha, self.instance(mask, uv).outputs[0])
+        for node in prefix:
+            if node.node_tree.get("bae_mapping"):
+                continue
+            local = self.instance(node, coords[node])
+            self.wire(color, local.inputs[0])
+            color = local.outputs[0]
+            if node.node_tree.get("bae_alpha"):
+                self.wire(alpha, local.inputs[1])
+                alpha = local.outputs[1]
+        for out, dest in self.pending:
+            if out in self.params:
+                self.wire(self.params[out], dest)
+        self.wire(color, self.end.inputs[0])
+        self.wire(alpha, self.end.inputs[1])
+        self.align_nodes()
+
+
+def bind(mat, target, prefix):
+    tree = target.node_tree
+    taps = [n for n in tree.nodes if n.get("bae_tap")]
+    if not taps:
+        return
+    old = list(samplers(tree))
+    edited = materials.edited(target)
+    src = Source(new_input(), mat)
+    try:
+        src.build(prefix)
+        start = next(n for n in tree.nodes if n.bl_idname == "NodeGroupInput")
+        for n in taps:
+            # The first three socket identifiers are stable on every source.
+            n.node_tree = src.t
+        for out, param in src.params.items():
+            name = param.name
+            if not target.inputs.get(name):
+                new_socket(tree, name, param.bl_idname).hide_value = True
+            mat.links.new(out, target.inputs[name])
+            for tap in taps:
+                tree.links.new(start.outputs[name], tap.inputs[name])
+        for s in list(tree.interface.items_tree):
+            if (
+                s.item_type == "SOCKET"
+                and s.in_out == "INPUT"
+                and s.name.startswith(INPUT)
+                and not src.start.outputs.get(s.name)
+            ):
+                tree.interface.remove(s)
+        if not edited:
+            tree["bae_original"] = materials.fingerprint(tree)
+    except Exception:
+        cleanup([src.t])
+        raise
+    cleanup(old)
+
+
+def route(mat, stack):
+    if not any(n.node_tree.get("bae_filter") for n in stack):
+        return
+    for i, n in enumerate(stack):
+        if n.node_tree.get("bae_filter"):
+            bind(mat, n, stack[:i])

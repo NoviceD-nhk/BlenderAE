@@ -78,6 +78,40 @@ def _run(ctx, cmd):
     if op == "color":
         bpy.ops.bae.color("INVOKE_DEFAULT", uid=args[0], tag=args[1])
         return UI
+    if op in {"check_value", "pick_value", "set_value"}:
+        row = p.layers.get(args[0])
+        if not row or row.locked:
+            return UI
+        tag = args[1].rsplit("|", 1)[0] if op == "set_value" else args[1]
+        channel = animation.resolve(row, tag)
+        if not channel:
+            return UI
+        if op == "pick_value" and channel.choices:
+
+            def draw(menu, context):
+                for i, name in enumerate(channel.choices, 1):
+                    b = menu.layout.operator(
+                        "bae.action", text=name, icon="CHECKMARK" if channel.values()[0] == i else "NONE"
+                    )
+                    b.action = "set_value"
+                    b.uid = row.name
+                    b.option = f"{tag}|{i}"
+
+            ctx.window_manager.popup_menu(draw, title=channel.label)
+            return UI
+        if op == "check_value" and channel.boolean:
+            value = 1 - int(channel.values()[0])
+        elif op == "set_value" and channel.choices:
+            value = int(args[1].rsplit("|", 1)[1])
+            if not 1 <= value <= len(channel.choices):
+                return UI
+        else:
+            return UI
+        channel.set(0, value)
+        channel.auto(t, 0)
+        channel.owner.update_tag()
+        finish(ctx, sync=False)
+        return OK
     if op in {
         "settings",
         "new_comp",
@@ -279,7 +313,7 @@ def _run(ctx, cmd):
     elif op in {"tool", "pin", "pen"}:
         from . import point_tools
 
-        point_tools.activate(s, args[0] if args else op.upper())
+        point_tools.activate(s, *(args or (op.upper(),)))
     elif op in {"clear_pins", "clear_mask"} and r and not r.locked:
         from . import deform, point_tools
 
@@ -431,6 +465,11 @@ def _run(ctx, cmd):
             return UI
         if op == "fxop":
             materials.change(r.obj, *args)
+            if p.tool == "CORNER" and args[1] in {"toggle", "delete"}:
+                from . import point_tools
+
+                if args[0] == "m:" + point_tools.state.get("modifier", ""):
+                    point_tools.stop(s)
             p.inspector_scroll = 0
         elif op == "nodes":
             ref = args[0]
@@ -452,6 +491,10 @@ def _run(ctx, cmd):
             else:
                 p.tab = "FX"
             p.inspector_scroll = 0
+            if catalog.FX.get(kind, kind) in {"POWER_PIN", "CORNER_PIN"} and r.kind != "ADJUST":
+                from . import point_tools
+
+                point_tools.activate(s, "CORNER", item.name)
             if kind in {"CUSTOM", "NODES"}:
                 workspace.show_nodes(ctx, item.node_tree if kind == "CUSTOM" else item.node_group, r.obj)
                 p.library_scroll = 0

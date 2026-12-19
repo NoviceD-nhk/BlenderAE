@@ -224,7 +224,7 @@ def expose(n):
 def route(t, src, stack):
     maps = [n for n in stack if n.node_tree.get("bae_mapping")]
     uv = t.nodes.get("BA.UV")
-    if not uv and not maps:
+    if not uv and not maps and not any(n.node_tree.get("bae_filter") for n in stack):
         return
     if not uv:
         uv = materials.node(t, "ShaderNodeTexCoord", -1650, 480, "UV")
@@ -246,5 +246,10 @@ def route(t, src, stack):
         t.links.new(current, src.inputs["Vector"])
     elif src.name == "BA.Flat":
         socket = expose(src)
+        if socket is not None:
+            t.links.new(current, socket)
+    mask = t.nodes.get("BA.Mask")
+    if mask:
+        socket = expose(mask)
         if socket is not None:
             t.links.new(current, socket)

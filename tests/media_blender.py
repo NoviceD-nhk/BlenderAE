@@ -15,7 +15,7 @@ WORK.mkdir(exist_ok=True, parents=True)
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import blender_ae as ba
-from blender_ae import animation, engine, psd
+from blender_ae import animation, catalog, engine, materials, psd
 from blender_ae.timing import Span
 
 ba.register()
@@ -100,8 +100,12 @@ image = take(s, 0)
 print("PSD rendered", image[32, 40], image[32, 56], flush=True)
 assert image[32, 40, 0] > 0.9 and image[32, 56, 1] > 0.9
 make_psd(path, 128)
+filter_node = catalog.apply(s, r, "E02.11")
+filter_node.inputs["模糊度"].default_value = 5
 assert psd.reload(s, r) == (2, 0)
 assert ch.times() == [0, 4]
+assert abs(take(s, 0)[32, 56, 1] - 0.5) < 0.06
+materials.change(r.obj, filter_node["bae_fx"], "delete")
 print("PSD PASS", flush=True)
 from blender_ae import compositions, deform, flat
 
@@ -149,6 +153,8 @@ s = make_scene()
 r = engine.load(s, str(path), 0)
 print("MOVIE loaded", r.end, r.media_fps, r.sound, flush=True)
 assert r.end == 6 and r.media_fps == 12
+filter_node = catalog.apply(s, r, "E02.09")
+filter_node.inputs["模糊长度"].default_value = 8
 engine.change_span(s, r, Span.read(r).retime(200))
 a = take(s, 0)[32, 48]
 b = take(s, 10)[32, 48]

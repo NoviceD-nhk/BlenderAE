@@ -105,6 +105,7 @@ class Channel:
     integer: bool = False
     is_color: bool = False
     boolean: bool = False
+    choices: tuple = ()
 
     @property
     def owner(self):

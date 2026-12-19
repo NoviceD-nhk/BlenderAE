@@ -7,12 +7,13 @@ from . import animation, deform, materials
 from .deform import Graph, new_socket
 from .shaderfx import Shader
 
-CORNERS = {"CORNER_PIN", "POWER_PIN", "BEZIER_WARP", "MESH_WARP"}
+CORNERS = {"CORNER_PIN", "POWER_PIN", "BEZIER_WARP", "MESH_WARP", "LIQUIFY"}
 NAMES = {
     "CORNER_PIN": "边角定位",
     "POWER_PIN": "CC Power Pin",
     "BEZIER_WARP": "贝塞尔曲线变形",
     "MESH_WARP": "网格变形",
+    "LIQUIFY": "液化",
 }
 
 
@@ -159,7 +160,11 @@ def add_corner(obj, kind):
         sub = g.geo("SubdivideMesh")
         sub.name = "BA.Subdivide"
         g.wire(g.geometry, sub.inputs[0])
-        if kind in {"BEZIER_WARP", "MESH_WARP"}:
+        if kind == "LIQUIFY":
+            from . import liquify
+
+            dest = liquify.build(g, w, h, sub, pixel_size(obj))
+        elif kind in {"BEZIER_WARP", "MESH_WARP"}:
             from . import warp as surface_warp
 
             dest = surface_warp.surface(g, w, h, sub, kind)

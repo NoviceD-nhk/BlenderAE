@@ -563,6 +563,10 @@ class BAE_OT_view_key(bpy.types.Operator):
                 return {"PASS_THROUGH"}
             cmd = c.find(*point(ctx, event, c))
             if event.type == "MOUSEMOVE":
+                if ctx.scene.bae.tool == "CORNER":
+                    from . import point_tools
+
+                    point_tools.brush_hover(ctx, event)
                 if ui.hover.get(c.id) != cmd:
                     ui.hover.clear()
                     ui.hover[c.id] = cmd

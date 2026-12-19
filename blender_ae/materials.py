@@ -534,6 +534,20 @@ def mod_controls(m):
                     if m.node_group.get("bae_layerfx") and kind == "VECTOR":
                         ch.indices = (0, 1)
                         ch.unit = "m"
+                    if m.node_group.get("bae_layerfx") == "LIQUIFY":
+                        if s.name in {"画笔压力", "扭曲百分比", "湍流抖动"}:
+                            ch.unit, ch.step = "%", 0.5
+                        if s.name == "画笔大小":
+                            ch.unit, ch.step = "px", 1.0
+                        if s.name in {
+                            "画笔大小",
+                            "画笔压力",
+                            "工具",
+                            "湍流抖动",
+                            "冻结区域蒙版",
+                            "查看网格",
+                        }:
+                            ch.keyable = False
                     if m.node_group.get("bae_layerfx") == "VECTOR_ART":
                         if s.name in {"进度", "大小"} or s.name.startswith("数据 "):
                             ch.unit, ch.step = "%", 0.5

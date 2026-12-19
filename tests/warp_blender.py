@@ -100,5 +100,46 @@ warp.resize(m, 31, 31, 7)
 assert len(list(warp.points(m))) == 1028
 assert len(positions(r, 0)) == 129 * 129
 assert np.isfinite(positions(r, 0)).all()
+materials.change(r.obj, "m:" + m.name, "delete")
+from blender_ae import deform, liquify
+
+m = catalog.apply(s, r, "E07.19")
+before = positions(r, 0)
+params = {ch.label: ch for _, ch in materials.mod_controls(m)}
+params["画笔大小"].set(0, 22)
+old = liquify.read(m)
+for mode in range(1, 11):
+    params["工具"].set(0, mode)
+    if mode >= 9:
+        stamp = np.zeros_like(old)
+        stamp[50:74, 48:62, 1] = 0.12
+        liquify.write(m, stamp)
+    original = liquify.read(m)
+    tool = liquify.Stroke(m, (0, 0), (-0.27, 0))
+    tool.move((0.3, 0.1))
+    assert np.max(abs(liquify.read(m) - original)) > 0.0005, mode
+    assert np.isfinite(positions(r, mode)).all()
+    tool.cancel()
+    assert np.allclose(liquify.read(m), original)
+liquify.write(m, old)
+params["工具"].set(0, 1)
+tool = liquify.Stroke(m, (0, 0))
+tool.move((0.24, 0))
+params["扭曲百分比"].set(0, 0)
+params["扭曲百分比"].insert(0)
+assert np.allclose(positions(r, 0), before)
+params["扭曲百分比"].set(0, 100)
+params["扭曲百分比"].insert(20)
+after = positions(r, 20)
+assert np.max(abs(after - before)) > 0.05
+assert np.max(abs((after + before) / 2 - positions(r, 10))) < 0.0001
+deform.mask(r, [(-1.8, -1), (0, -1), (0, 1), (-1.8, 1)])
+params["冻结区域蒙版"].set(0, 2)
+liquify.write(m, old)
+tool = liquify.Stroke(m, (0, 0))
+tool.move((0.1, 0))
+result = liquify.read(m)
+assert np.allclose(result[:, 12:60, :], 0)
+assert result.max() > 0.02
 print("WARP PASS", flush=True)
 ba.unregister()

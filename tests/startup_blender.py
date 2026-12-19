@@ -270,6 +270,22 @@ def check_layer_effects(s):
         yield from gesture(hit(("fxop", "m:" + m.name, "delete"), "LEFT"))
         s.frame_set(30)
         print("OK warp overlay", code, flush=True)
+    from blender_ae import liquify
+
+    p.query = "液化"
+    workspace.redraw()
+    yield 0.32
+    yield from gesture(hit(("effect", "E07.19"), "RIGHT"), hit(("bar", uid)))
+    m = next(materials.modifiers(card.obj))
+    yield from gesture(view(-2.6, 0), view(-2.17, 0.16))
+    data = liquify.read(m)
+    assert data.max() > 0.02, data.max()
+    yield from gesture(view(0, -1.4), view(0.1, -0.9), escape=True)
+    assert (liquify.read(m) == data).all()
+    yield from press("RET", view(0, 0))
+    yield from gesture(hit(("fxop", "m:" + m.name, "delete"), "LEFT"))
+    assert not paint.errors, paint.errors
+    print("OK liquify paint and cancel", flush=True)
     p.query = "投影"
     workspace.redraw()
     yield 0.3

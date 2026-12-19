@@ -33,6 +33,7 @@ FX = {
     "E13.02": "NOISE",
     "E07.00": "BEZIER_WARP",
     "E07.21": "MESH_WARP",
+    "E07.19": "LIQUIFY",
     "E09.02": "SPECTRUM",
     "E09.03": "WAVEFORM",
     "E09.11": "CHECK",

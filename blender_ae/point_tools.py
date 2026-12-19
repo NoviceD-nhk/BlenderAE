@@ -54,6 +54,8 @@ def activate(scene, tool, modifier=""):
     }[tool]
     if tool == "CORNER" and layerfx.kind_of(mod) in {warp.BEZIER, warp.MESH}:
         canvas.status["text"] = "拖动顶点或切点，回车完成"
+    if tool == "CORNER" and layerfx.kind_of(mod) == warp.LIQUID:
+        canvas.status["text"] = "按住画笔在图层上涂抹，回车完成"
     workspace.redraw()
 
 
@@ -304,6 +306,10 @@ def path_geometry(r):
     n = deform.mask_node(r.obj)
     if not n:
         return list(map(Vector, state.get("points", []))), list(map(Vector, state.get("tangents", [])))
+    return mask_geometry(n)
+
+
+def mask_geometry(n):
     pts = []
     tangents = []
     for i in range(int(n["points"])):
@@ -357,6 +363,20 @@ def draw_path(c, ctx, r):
             c.dot(x, y, 2.9, "ffcb68")
 
 
+def brush_modifier(r):
+    m = r.obj.modifiers.get(state.get("modifier", ""))
+    if m and m.show_viewport and layerfx.kind_of(m) == warp.LIQUID:
+        return m
+    return None
+
+
+def brush_hover(ctx, event):
+    r = current(ctx)
+    if r and brush_modifier(r):
+        state["cursor"] = unproject(ctx, r.obj, event.mouse_x, event.mouse_y)
+        ctx.area.tag_redraw()
+
+
 def draw():
     ctx = bpy.context
     r = current(ctx)
@@ -366,7 +386,13 @@ def draw():
     c = canvas.Canvas(ctx, "POINTS")
     corner = ctx.scene.bae.tool == "CORNER"
     m = surface_modifier(ctx, r)
-    if m:
+    brush = brush_modifier(r)
+    if brush:
+        from . import liquify
+
+        brush_message = liquify.draw(c, brush, state, surface_projection(ctx, r.obj))
+        points = []
+    elif m:
         draw_grid(c, ctx, r, m)
         points = []
     else:
@@ -395,6 +421,8 @@ def draw():
             if deform.mask_node(r.obj)
             else "单击定点  ·  拖出曲线  ·  回车闭合  ·  退格撤回"
         )
+    elif brush:
+        message = brush_message
     elif m:
         message = "拖动顶点或切点  ·  Shift 多选  ·  回车完成"
     elif corner:
@@ -438,6 +466,29 @@ class BAE_OT_points(bpy.types.Operator):
         pos = unproject(ctx, r.obj, event.mouse_x, event.mouse_y)
         if pos is None:
             return {"CANCELLED"}
+        m = brush_modifier(r)
+        if m:
+            from . import liquify
+
+            if event.type in {"RET", "NUMPAD_ENTER"}:
+                stop(ctx.scene)
+                return {"CANCELLED"}
+            if event.alt:
+                state["clone"] = pos
+                workspace.redraw(ctx)
+                return {"CANCELLED"}
+            try:
+                self.stroke = liquify.Stroke(m, pos, state.get("clone"))
+            except ValueError as exc:
+                self.report({"WARNING"}, str(exc))
+                return {"CANCELLED"}
+            self.timer = None
+            if self.stroke.tool in liquify.REPEAT:
+                self.timer = ctx.window_manager.event_timer_add(1 / 25, window=ctx.window)
+            state["cursor"] = pos
+            self.stroke.move(pos, True)
+            ctx.window_manager.modal_handler_add(self)
+            return {"RUNNING_MODAL"}
         self.tag = ""
         self.drawing = False
         self.handle_sign = 0
@@ -520,6 +571,26 @@ class BAE_OT_points(bpy.types.Operator):
 
     def modal(self, ctx, event):
         r = current(ctx)
+        if hasattr(self, "stroke"):
+            cancel = not r or event.type in {"ESC", "RIGHTMOUSE", "WINDOW_DEACTIVATE"}
+            done = event.type == "LEFTMOUSE" and event.value == "RELEASE"
+            if done or cancel:
+                if self.timer:
+                    ctx.window_manager.event_timer_remove(self.timer)
+                    self.timer = None
+                if cancel:
+                    self.stroke.cancel()
+                finish(ctx, sync=False)
+                return {"CANCELLED"} if cancel or not self.stroke.changed else {"FINISHED"}
+            if event.type == "MOUSEMOVE" or (
+                self.timer and event.type == "TIMER" and event.timer == self.timer
+            ):
+                pos = unproject(ctx, r.obj, event.mouse_x, event.mouse_y)
+                if pos:
+                    self.stroke.move(pos, event.type == "TIMER")
+                    state["cursor"] = pos
+                    workspace.redraw(ctx)
+            return {"RUNNING_MODAL"}
         if hasattr(self, "grid_edit"):
             return move_surface(self, ctx, r, event) if r else {"CANCELLED"}
         if self.drawing and r:
@@ -584,7 +655,9 @@ def register():
     if kc:
         km = kc.keymaps.new(name="3D View", space_type="VIEW_3D", region_type="WINDOW")
         for key in ["LEFTMOUSE", "RIGHTMOUSE", "ESC", "RET", "NUMPAD_ENTER", "BACK_SPACE"]:
-            bindings.append((km, km.keymap_items.new("bae.points", key, "PRESS", head=True)))
+            bindings.append(
+                (km, km.keymap_items.new("bae.points", key, "PRESS", head=True, any=key == "LEFTMOUSE"))
+            )
 
 
 def unregister():

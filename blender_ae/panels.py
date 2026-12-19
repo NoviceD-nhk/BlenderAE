@@ -534,9 +534,11 @@ def inspector(c, ctx, r):
         if nodes:
             c.btn(11, y, 72, 18, "编辑节点", "nodes", uid, icon="NODETREE", bg=None, col=BLUE, size=10)
             if uid in corner_ids:
-                controls_name = {"BEZIER_WARP": "调整曲线", "MESH_WARP": "调整网格"}.get(
-                    corner_ids[uid], "调整四角"
-                )
+                controls_name = {
+                    "BEZIER_WARP": "调整曲线",
+                    "MESH_WARP": "调整网格",
+                    "LIQUIFY": "使用画笔",
+                }.get(corner_ids[uid], "调整四角")
                 c.btn(87, y, 71, 18, controls_name, "tool", "CORNER", uid[2:], bg=None, col=BLUE, size=10)
                 if corner_ids[uid] in {"MESH_WARP", "BEZIER_WARP"}:
                     tree = obj.modifiers[uid[2:]].node_group

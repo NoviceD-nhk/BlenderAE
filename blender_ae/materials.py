@@ -400,6 +400,17 @@ def add(obj, kind):
         if built.get("bae_guide"):
             paths.ensure_guide(obj, t.nodes.get("BA.Mask"))
     rewire(obj, stack + [n])
+    if built.get("bae_local_data"):
+        from . import paintdata, references
+
+        obj["bae_local_data"] = True
+        scene = references.scene_of(obj)
+        try:
+            if scene:
+                paintdata.refresh(scene, scene.bae.layers[obj["bae_id"]])
+        except Exception:
+            change(obj, n["bae_fx"], "delete")
+            raise
     if built.get("bae_signal"):
         from . import sound_view
 
@@ -776,6 +787,11 @@ def change(obj, uid, action):
                 for n in old_tree.nodes
                 if getattr(n, "node_tree", None) and n.node_tree.get("bae_iteration")
             }
+            data_image = None
+            if old_tree.get("bae_local_data"):
+                from . import paintdata
+
+                data_image = paintdata.bank(old_tree)
             bank = old_tree.nodes.get("BA.Measurements") if old_tree.get("bae_signal") else None
             img = bank.image if bank else None
             table = next((n.image for n in old_tree.nodes if n.get("bae_table_tap") and n.image), None)
@@ -784,6 +800,8 @@ def change(obj, uid, action):
             for group in kernels:
                 if not group.users:
                     bpy.data.node_groups.remove(group)
+            if data_image and not data_image.users and data_image.get("bae_local_data"):
+                bpy.data.images.remove(data_image)
             if table and not table.users and table.get("bae_table"):
                 bpy.data.images.remove(table)
             if img and not img.users and img.get("bae_samples"):

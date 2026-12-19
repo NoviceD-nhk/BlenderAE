@@ -543,6 +543,10 @@ def copy_object(src):
                         else:
                             n.node_tree = n.node_tree.copy()
                         animation.isolate(n.node_tree)
+                        if n.node_tree.get("bae_local_data"):
+                            from . import paintdata
+
+                            paintdata.isolate(n.node_tree)
     for m in clone.modifiers:
         if m.type == "NODES" and m.node_group and not m.node_group.get("bae_anchor"):
             m.node_group = m.node_group.copy()

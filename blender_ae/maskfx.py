@@ -33,7 +33,7 @@ def limits(g):
 
 def brush(g):
     dist, arc, length = path_data(g)
-    color = g.parameter("颜色", (1, 1, 1))
+    color = g.parameter("描边颜色", (1, 1, 1))
     radius = g.parameter("画笔大小", 4, 0.01, 2000)
     hard = channels.opacity(g, "画笔硬度", 79)
     opacity = channels.opacity(g, "不透明度", 100)
@@ -59,7 +59,7 @@ def scribble(g):
     signed, arc, length = path_data(g)
     fill = g.option("填充类型", 1, ("内部", "居中边缘", "内侧边缘", "外侧边缘"))
     edge = g.parameter("边缘宽度", 12, 0, 4096)
-    color = g.parameter("颜色", (1, 1, 1))
+    color = g.parameter("描边颜色", (1, 1, 1))
     opacity = channels.opacity(g, "不透明度", 100)
     angle = g.mul(RAD, g.parameter("角度", 60, -36000, 36000))
     width = g.parameter("描边宽度", 2, 0.1, 50)
@@ -122,7 +122,7 @@ def vegas(g):
     inv = g.checkbox("反转输入")
     threshold = channels.opacity(g, "阈值", 50)
     blur = g.parameter("预模糊", 1, 0, 256)
-    color = g.parameter("颜色", (1, 0.68, 0.03))
+    color = g.parameter("描边颜色", (1, 0.68, 0.03))
     width = g.parameter("宽度", 4, 0.01, 1000)
     hardness = channels.opacity(g, "硬度", 90)
     segments = integer(g, "段数", 12, 1, 1000)

@@ -106,6 +106,8 @@ class Shader(Graph):
         self._xy = None
 
     def parameter(self, name, value, lo=0, hi=1):
+        if name == "颜色" or (getattr(self, "alpha", False) and name == "透明度"):
+            raise ValueError("效果参数与图层输入重名，请为参数指定用途")
         if self.start.outputs.get(name):
             return self.start.outputs[name]
         if isinstance(value, tuple):

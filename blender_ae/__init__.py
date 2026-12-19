@@ -31,6 +31,10 @@ def frame_start(scene, *args):
     if hasattr(scene, "bae") and scene.bae.version:
         engine.switch_camera(scene)
         for row in scene.bae.layers:
+            if row.obj and row.obj.get("bae_local_data"):
+                from . import paintdata
+
+                paintdata.refresh(scene, row)
             if row.obj and row.obj.get("bae_has_sampling"):
                 from . import point_sample
 

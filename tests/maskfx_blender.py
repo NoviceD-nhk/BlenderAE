@@ -33,6 +33,9 @@ p.add("E09.23", 绘画样式=2, 结束=50, 画笔大小=3, 画笔硬度=100)
 assert p.render()[..., 3].max() < 0.01
 deform.mask(p.row, [xy(10, 25), xy(110, 25), xy(110, 65)], closed=False)
 a = p.render()
+assert a[25, 76, :3].min() > 0.9
+p.params(描边颜色=(1, 0, 0, 1))
+assert p.render()[25, 76, 1] < 0.01
 assert a[25, 76, 3] > 0.97 and a[25, 85, 3] < 0.02 and a[33, 110, 3] < 0.02
 b = p.render(结束=100)
 assert b[49, 110, 3] > 0.96

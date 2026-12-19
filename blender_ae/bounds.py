@@ -115,9 +115,7 @@ def limit_group():
     return t
 
 
-def sync(obj, stack, alpha):
-    t = materials.tree_for(obj)
-    limit = t.nodes.get("BA.Bounds")
+def requirements(obj, stack):
     pixel = layerfx.pixel_size(obj)
     padding = []
     if rectangular(obj):
@@ -144,6 +142,13 @@ def sync(obj, stack, alpha):
                 padding.append((n.inputs["柔和度"], pixel * 1.3))
             elif kind == "GLOW":
                 padding.append((n.inputs["发光半径"], pixel * 0.7))
+    return padding
+
+
+def sync(obj, stack, alpha):
+    t = materials.tree_for(obj)
+    limit = t.nodes.get("BA.Bounds")
+    padding = requirements(obj, stack)
     install(obj, padding)
     if not padding:
         if limit:

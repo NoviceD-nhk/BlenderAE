@@ -536,7 +536,12 @@ def copy_object(src):
                 animation.isolate(t)
                 for n in t.nodes:
                     if (n.get("bae_fx") or n.name in {"BA.Mask", "BA.Flat", "BA.Matte"}) and n.node_tree:
-                        n.node_tree = n.node_tree.copy()
+                        if n.name == "BA.Flat":
+                            from . import flat
+
+                            n.node_tree = flat.copy_clock(n.node_tree)
+                        else:
+                            n.node_tree = n.node_tree.copy()
                         animation.isolate(n.node_tree)
     for m in clone.modifiers:
         if m.type == "NODES" and m.node_group and not m.node_group.get("bae_anchor"):

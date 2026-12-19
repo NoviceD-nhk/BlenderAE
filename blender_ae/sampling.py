@@ -92,7 +92,9 @@ def cleanup(trees):
             bpy.data.node_groups.remove(t)
             for nt in set(extra):
                 if not nt.users:
-                    bpy.data.node_groups.remove(nt)
+                    from . import flat
+
+                    flat.release(nt)
 
 
 def connect_parameter(node, sock):

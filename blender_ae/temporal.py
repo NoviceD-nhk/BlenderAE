@@ -95,7 +95,9 @@ def split(taps, tree):
         for node in group.nodes:
             src = getattr(node, "node_tree", None)
             if src and src.get("bae_flat") and src.animation_data and src.animation_data.nla_tracks:
-                node.node_tree = src.copy()
+                from . import flat
+
+                node.node_tree = flat.copy_clock(src)
                 node.node_tree["bae_sample_clock"] = True
 
 
@@ -265,9 +267,12 @@ def sync(obj, fx, scene=None, *, flat_only=False):
             for n in group.nodes:
                 tree = getattr(n, "node_tree", None)
                 if tree and tree.get("bae_sample_clock"):
-                    fc = strip_curve(tree)
-                    if fc:
-                        clocks.append((i, fc))
+                    from .flat import owned
+
+                    for owner in owned(tree):
+                        fc = strip_curve(owner)
+                        if fc:
+                            clocks.append((i, fc))
     if clocks and (base := strip_curve(flat.node_tree)):
         scene = scene or references.scene_of(obj)
         if scene:

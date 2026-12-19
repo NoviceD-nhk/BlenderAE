@@ -50,7 +50,7 @@ try {
     & "$PSScriptRoot\Build-BlenderAE.ps1" -Executable $blender
     python -B -m unittest discover -s tests -p 'test_*.py' -v
     if ($LASTEXITCODE -ne 0) { throw '时间换算未通过' }
-    foreach ($name in @('core','nesting','media','deform','blending','adjustment','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','colorfx','immersive','generators','flowfx','wipes','paths','maskfx')) {
+    foreach ($name in @('core','nesting','media','deform','blending','adjustment','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','colorfx','immersive','generators','flowfx','wipes','paths','maskfx','flatmedia','flatstack')) {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }

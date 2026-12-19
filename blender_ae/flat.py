@@ -22,14 +22,16 @@ def eligible(rows):
         o = r.obj
         if (
             not o
-            or r.kind not in {"PSD", "IMAGE", "SOLID", "SHAPE"}
+            or r.kind not in {"PSD", "IMAGE", "SOLID", "SHAPE", "MOVIE"}
             or o.type != "MESH"
             or len(o.data.vertices) != 4
             or o.parent
             or o.constraints
             or not materials.tree_for(o)
             or any(
-                not m.type == "NODES" or not m.node_group or not m.node_group.get("bae_anchor")
+                not m.type == "NODES"
+                or not m.node_group
+                or not (m.node_group.get("bae_anchor") or m.node_group.get("bae_padding"))
                 for m in o.modifiers
             )
             or abs(o.rotation_euler.x) + abs(o.rotation_euler.y) + abs(o.location.z) > 0.00001
@@ -80,10 +82,148 @@ def transfer(channel, sock, vector=True):
         copy_curve(fc, sock, fc.array_index if vector else None)
 
 
-def map_group(t, source, uv, color, x, y, alpha=None):
+def movie_frames(t, tex, row, effect=None, moment=None):
+    """Drive image_user as an ordinary socket animation in *source* time.
+
+    With a cycle of one Blender wraps every scene frame back to frame zero
+    before applying frame_offset. Offsets then index the full movie directly.
+    The enclosing NLA strip supplies independent time, stretch and remapping.
+    """
+    import math
+
+    from . import temporal
+    from .timing import nearest, rate
+
+    scene = row.id_data
+    fps = rate(scene)
+    source_fps = row.media_fps
+    length = max(1, nearest(row.media_length * source_fps / fps))
+    user = tex.image_user
+    user.driver_remove("frame_offset")
+    user.use_auto_refresh = True
+    user.use_cyclic = True
+    user.frame_start = 0
+    user.frame_duration = 1
+    user.frame_offset = 0
+    user.keyframe_insert("frame_offset", frame=0)
+    fc = animation.bag(t).fcurves.find(user.path_from_id("frame_offset"))
+    fc.keyframe_points.clear()
+    source = animation.channels(row).get("M") if row.remap else None
+    remap = source.fcurves() if source else []
+    scheduled = {}
+    if effect and moment is not None:
+        mat = row.obj.active_material
+        for _, name, prop in temporal.tasks(effect):
+            curves = animation.Channel(mat, prop, prop, custom=True).fcurves()
+            scheduled[name] = curves[0].evaluate if curves else lambda f, x=mat[prop]: x
+
+    def index(frame):
+        val = (frame - row.origin) * source_fps * 100 / (fps * row.stretch)
+        if row.remap:
+            val = (remap[0].evaluate(frame) if remap else row.obj.get("bae_seconds", 0)) * source_fps
+        if effect and moment is not None:
+            params = {name: fn(frame) for name, fn in scheduled.items()}
+            val = temporal.evaluate(effect["kind"], moment, val, source_fps, params)
+        return max(0, min(length - 1, math.floor(val + 0.00001)))
+
+    times = []
+    previous = None
+    for frame in range(row.first, row.end + 1):
+        position = index(frame)
+        if position != previous or frame == row.end:
+            times.extend((frame, position))
+        previous = position
+    if not times:
+        times = [0, 0]
+    fc.keyframe_points.add(len(times) // 2)
+    fc.keyframe_points.foreach_set("co", times)
+    for pt in fc.keyframe_points:
+        pt.interpolation = "CONSTANT"
+    fc.update()
+
+
+def fork_movies(tree, row, effect, cache):
+    """Localise just the nested samplers that contain this occurrence's clip."""
+    if tree in cache:
+        return cache[tree]
+    if tree.get("bae_external"):
+        return tree
+    cache[tree] = tree
+    children = {}
+    for n in tree.nodes:
+        group = getattr(n, "node_tree", None)
+        if not group:
+            continue
+        fork = fork_movies(group, row, effect, cache)
+        if group != fork:
+            children[n.name] = fork
+    tex = tree.nodes.get("BA.Image")
+    movie = tex and tex.image and tex.image.source in {"MOVIE", "SEQUENCE"}
+    if not children and not movie:
+        return tree
+    local = tree.copy()
+    cache[tree] = local
+    local["bae_internal"] = True
+    for name, group in children.items():
+        local.nodes[name].node_tree = group
+    if movie:
+        local.animation_data_clear()
+        movie_frames(local, local.nodes[tex.name], row, effect, local.get("bae_moment"))
+    return local
+
+
+def owned(t):
+    seen = set()
+
+    def visit(tree):
+        if tree in seen:
+            return
+        seen.add(tree)
+        yield tree
+        for n in tree.nodes:
+            group = getattr(n, "node_tree", None)
+            if group and group.get("bae_internal"):
+                yield from visit(group)
+
+    return visit(t)
+
+
+def copy_clock(t):
+    cache = {}
+
+    def branch(tree):
+        if tree in cache:
+            return cache[tree]
+        local = tree.copy()
+        cache[tree] = local
+        for n in local.nodes:
+            child = getattr(n, "node_tree", None)
+            if child and child.get("bae_internal"):
+                n.node_tree = branch(child)
+        return local
+
+    return branch(t)
+
+
+def release(tree):
+    if tree.users:
+        return
+    pending = set(owned(tree))
+    while pending:
+        free = {item for item in pending if not item.users}
+        if not free:
+            break
+        pending -= free
+        for item in free:
+            bpy.data.node_groups.remove(item)
+
+
+def map_group(t, source, uv, color, x, y, alpha=None, *, linked=None, row=None):
     """Adapt a layer-local preset to the UVs of this card."""
     n = materials.node(t, "ShaderNodeGroup", x, y)
     nt = source.node_tree
+    if row and row.kind == "MOVIE" and source.get("bae_fx"):
+        nt = fork_movies(nt, row, source, {})
     coord_nodes = [k for k in nt.nodes if k.bl_idname == "ShaderNodeTexCoord" and k.outputs["UV"].is_linked]
     if coord_nodes:
         nt = nt.copy()
@@ -96,19 +236,36 @@ def map_group(t, source, uv, color, x, y, alpha=None):
             for link in list(coord.outputs["UV"].links):
                 nt.links.new(inp.outputs["原始坐标"], link.to_socket)
     n.node_tree = nt
+    if linked is not None:
+        linked[source] = n
     for i, s in enumerate(source.inputs):
+        if s.is_linked and linked is not None:
+            remote = s.links[0].from_socket
+            upstream = linked.get(remote.node)
+            if upstream:
+                t.links.new(upstream.outputs[remote.name], n.inputs[i])
+        if source.node_tree.get("bae_schedule_" + s.name):
+            from . import temporal
+
+            mat = row.obj.active_material
+            prop = temporal.key(source, source.node_tree["bae_schedule_" + s.name])
+            n.inputs[i].default_value = mat[prop]
+            transfer(animation.Channel(mat, prop, prop, custom=True), n.inputs[i], False)
+            continue
         if hasattr(s, "default_value") and not s.is_linked:
             n.inputs[i].default_value = s.default_value
-            if s.type in {"VALUE", "VECTOR", "RGBA"}:
+            if s.type in {"VALUE", "VECTOR", "RGBA", "BOOLEAN", "INT"}:
                 transfer(
                     animation.Channel(
                         s,
                         "default_value",
                         "",
-                        indices=tuple(range(len(s.default_value))) if s.type != "VALUE" else (0,),
+                        indices=tuple(range(len(s.default_value)))
+                        if s.type in {"VECTOR", "RGBA"}
+                        else (0,),
                     ),
                     n.inputs[i],
-                    s.type != "VALUE",
+                    s.type in {"VECTOR", "RGBA"},
                 )
     if coord_nodes:
         t.links.new(uv, n.inputs["原始坐标"])
@@ -170,42 +327,74 @@ def card(t, g, r, canvas, i, all_rows):
     amount = scalar.outputs[0]
     amount.default_value = obj.color[3]
     transfer(ch["T"], amount, False)
+    linked = {}
     if image:
         texture = materials.node(t, "ShaderNodeTexImage", -80, y)
         texture.image = image.image
         texture.extension = "CLIP"
+        texture.interpolation = image.interpolation
         link(source_uv, texture.inputs["Vector"])
+        if r.kind == "MOVIE":
+            movie_frames(t, texture, r)
         color = texture.outputs["Color"]
-        alpha = g.op("MULTIPLY", texture.outputs["Alpha"], amount)
+        alpha = texture.outputs["Alpha"]
     else:
         solid = materials.node(t, "ShaderNodeRGB", -120, y)
         solid.outputs[0].default_value = (*obj.color[:3], 1)
         color = solid.outputs[0]
         for fc in animation.Channel(obj, "color", "", (0, 1, 2)).fcurves():
             copy_curve(fc, color, fc.array_index)
-        sep = materials.node(t, "ShaderNodeSeparateXYZ", 110, y)
-        link(uv, sep.inputs[0])
-        alpha = amount
-        for axis in sep.outputs[:2]:
-            valid = g.op("LESS_THAN", g.op("ABSOLUTE", g.op("SUBTRACT", axis, 0.5)), 0.500001)
-            alpha = g.op("MULTIPLY", alpha, valid)
+        alpha = 1
+    from . import bounds
+
+    # Source bounds and masks precede the effect stack. Opacity and time
+    # visibility belong after it, including for alpha-generating effects.
+    alpha = g.op("MULTIPLY", alpha, bounds.clipping(t, uv))
+    mask = deform.mask_node(obj)
+    if mask:
+        coverage = map_group(t, mask, source_uv, None, 210, y - 210, linked=linked, row=r)
+        alpha = g.op("MULTIPLY", alpha, coverage)
+    for j, n in enumerate(stack):
+        if not n.mute and not n.node_tree.get("bae_mapping"):
+            color, alpha = map_group(
+                t, n, coords[n["bae_fx"]], color, 420 + j * 230, y, alpha, linked=linked, row=r
+            )
+    # Match the finite extent of the mesh, including animated effect padding.
+    padding = 0
+    for prop, factor, *toggle in bounds.requirements(obj, stack):
+        if prop.node not in linked:
+            continue
+
+        def animated(sock):
+            node = materials.node(t, "ShaderNodeValue", 410, y - 480)
+            value = node.outputs[0]
+            value.default_value = sock.default_value
+            transfer(animation.Channel(sock, "default_value", ""), value, False)
+            return value
+
+        radius = g.op("MULTIPLY", g.op("ABSOLUTE", animated(prop)), factor)
+        if toggle:
+            radius = g.op("MULTIPLY", radius, animated(toggle[0]))
+        padding = g.op("ADD", padding, radius)
+    if isinstance(padding, int):
+        alpha = g.op("MULTIPLY", alpha, bounds.clipping(t, uv))
+    else:
+        xy = materials.node(t, "ShaderNodeSeparateXYZ", 520, y - 600)
+        link(pos, xy.inputs[0])
+        for axis, size in zip(xy.outputs, (w, h)):
+            cover = g.op("LESS_THAN", g.op("ABSOLUTE", axis), g.op("ADD", size * 0.5, padding))
+            alpha = g.op("MULTIPLY", alpha, cover)
     if not r.enabled or (any(item.solo for item in all_rows) and not r.solo):
-        alpha = g.op("MULTIPLY", alpha, 0)
+        amount = 0
     elif r.first > 0 or r.end < r.id_data.frame_end + 1:
         v = materials.node(t, "ShaderNodeValue", -100, y - 365).outputs[0]
-        for frame, value in [(r.first - 1, 0), (r.first, 1), (r.end, 0)]:
+        for frame, value in [(r.first - 1, 0), (r.first, 1), (r.end - 1, 1), (r.end, 0)]:
             v.default_value = value
             v.keyframe_insert("default_value", frame=frame)
         for k in animation.bag(t).fcurves.find(v.path_from_id("default_value")).keyframe_points:
             k.interpolation = "CONSTANT"
-        alpha = g.op("MULTIPLY", alpha, v)
-    for j, n in enumerate(stack):
-        if not n.mute and not n.node_tree.get("bae_mapping"):
-            color, alpha = map_group(t, n, coords[n["bae_fx"]], color, 420 + j * 230, y, alpha)
-    mask = deform.mask_node(obj)
-    if mask:
-        alpha = g.op("MULTIPLY", alpha, map_group(t, mask, uv, None, 410, y - 210))
-    return color, alpha
+        amount = g.op("MULTIPLY", amount, v)
+    return color, g.op("MULTIPLY", alpha, amount)
 
 
 def compile_tree(scene, row):
@@ -240,7 +429,8 @@ def compile_tree(scene, row):
     output = materials.node(t, "NodeGroupOutput", 1850 + len(items) * 245, 0)
     t.links.new(base, output.inputs[0])
     t.links.new(alpha, output.inputs[1])
-    compositions.native_time_curve(t, [(scene, row)])
+    for group in owned(t):
+        compositions.native_time_curve(group, [(scene, row)])
     return t
 
 
@@ -258,16 +448,8 @@ def rebuild(scene, row):
         n.node_tree = source
         if old_tree.nodes.get("BA.UV"):
             materials.rewire(row.obj, materials.effects(row.obj))
-        if previous and previous.users == 0:
-            extras = [
-                g.node_tree
-                for g in previous.nodes
-                if getattr(g, "node_tree", None) and g.node_tree.get("bae_internal")
-            ]
-            bpy.data.node_groups.remove(previous)
-            for nt in extras:
-                if not nt.users:
-                    bpy.data.node_groups.remove(nt)
+        if previous:
+            release(previous)
         return
     n = materials.node(old_tree, "ShaderNodeGroup", -690, 90, "Flat")
     n.node_tree = source
@@ -290,12 +472,13 @@ def retime(scene, row):
     if not n:
         rebuild(scene, row)
         return
-    ad = n.node_tree.animation_data
-    if ad and ad.nla_tracks:
-        compositions.write_time(ad.nla_tracks[0].strips[0], [(scene, row)])
-        from . import temporal
+    for owner in owned(n.node_tree):
+        ad = owner.animation_data
+        if ad and ad.nla_tracks:
+            compositions.write_time(ad.nla_tracks[0].strips[0], [(scene, row)])
+    from . import temporal
 
-        temporal.refresh(row.obj, scene, flat_only=True)
+    temporal.refresh(row.obj, scene, flat_only=True)
 
 
 def toggle(scene, row):

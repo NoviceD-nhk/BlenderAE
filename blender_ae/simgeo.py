@@ -139,6 +139,10 @@ def sources(m):
         optional = t.get("bae_sim_optional_" + str(i))
         choices = ("本图层", *(r.title for r in rows))
         targets = (references.LOCAL, *(r.name for r in rows))
+        if label == "文字图层":
+            letters = [r for r in scene.bae.layers if r.obj and r.obj.type == "FONT"]
+            choices = tuple(r.title for r in letters)
+            targets = tuple(r.name for r in letters)
         if optional:
             choices = ("无", *choices)
             targets = (references.NONE, *targets)
@@ -414,6 +418,11 @@ def decorate(t, s, ch):
         ch.unit = unit
         ch.step = {"°": 0.5, "px": 0.5, "%": 0.5, "m": 0.01, "s": 0.01}.get(unit, ch.step)
     ch.section = t.get("bae_section_" + s.identifier, ch.section)
+    if t.get("bae_layerfx") == "PLAYGROUND" and s.name == "边界":
+        from . import deform, paths
+
+        n = deform.mask_node(ch.owner)
+        ch.choices = ("无", *(paths.title(i) for i in paths.indices(n) if paths.is_closed(n, i)))
     if t.get("bae_fixed_" + s.identifier):
         ch.keyable = False
 
@@ -441,6 +450,8 @@ def add(obj, kind):
             from .hair import build
         elif kind in PARTICLES:
             from .particles import build
+        elif kind == "PLAYGROUND":
+            from .playground import build
         elif kind == "FOAM":
             from .foam import build
         else:

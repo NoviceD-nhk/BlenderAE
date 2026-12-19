@@ -176,6 +176,7 @@ SIMULATION = {
     "E16.08": "PARTICLE_WORLD",
     "E16.09": "PIXEL_POLLY",
     "E16.14": "FOAM",
+    "E16.15": "PLAYGROUND",
     "E16.16": "SHATTER",
 }
 FX.update(SIMULATION)

@@ -165,6 +165,8 @@ def update(scene, row, mod):
         sim = impl.System(ctl, [image for _, image in maps])
     else:
         sim = current[1]
+    if hasattr(sim, "bind"):
+        sim.bind(ctl)
     values = Values(ctl)
     target = nearest(ctl.time * sim.hz)
     data = sim.seek(max(-1, target), values)

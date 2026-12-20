@@ -93,22 +93,22 @@ class Selection(animation.Channel):
 def controls(obj, fx):
     scene = scene_of(obj)
     rows = candidates(scene, obj)
-    if fx.get("kind") == "MATCH_GRAIN":
-        rows = [r for r in rows if materials.tree_for(r.obj).nodes.get("BA.Image")]
     if fx.get("kind") == "WAVE_WORLD":
         rows = [r for r in rows if r.kind != "FLAT"]
-    base = ("本图层", *(r.title for r in rows))
-    targets = (LOCAL, *(r.name for r in rows))
     for slot, label in enumerate(slots(fx)):
         if label == "-":
             continue
+        noise_source = fx.get("kind") == "MATCH_GRAIN" and slot == 0
+        options = (
+            [r for r in rows if materials.tree_for(r.obj).nodes.get("BA.Image")] if noise_source else rows
+        )
+        base = ("本图层", *(r.title for r in options))
+        targets = (LOCAL, *(r.name for r in options))
         optional = fallback(fx, slot) == NONE
         names = ("无", *base) if optional else base
         for switch in (False, True):
             if switch and (
-                uid(fx, slot) in {LOCAL, NONE}
-                or fx.get("kind") == "MATCH_GRAIN"
-                or fx.node_tree.get(f"bae_pixels_{slot}")
+                uid(fx, slot) in {LOCAL, NONE} or noise_source or fx.node_tree.get(f"bae_pixels_{slot}")
             ):
                 continue
             prop = "bae_mode_" if switch else "bae_source_"
@@ -122,7 +122,7 @@ def controls(obj, fx):
                 choices=MODES if switch else names,
                 keyable=False,
             )
-            ch.rows, ch.obj, ch.scene = rows, obj, scene
+            ch.rows, ch.obj, ch.scene = options, obj, scene
             ch.targets = (NONE, *targets) if optional else targets
             ch.slot, ch.switch = slot, switch
             yield f"fx:{fx['bae_fx']}:{key}", ch

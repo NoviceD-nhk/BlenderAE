@@ -262,11 +262,15 @@
 
 油漆桶在图片、PSD 分层、视频或纯色层的原始像素上，以填充点为起点按上下左右查找相连区域。可以用“查看阈值”检查匹配范围，再调整描边、扩展或羽化。视频取样遵循图层伸缩和时间重映射，不包含上游特效。参数对照 [Adobe 生成效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/generate-effects.html)。
 
-## 放大与颗粒匹配
+## 保留细节放大、添加颗粒与匹配颗粒
 
 “保留细节放大”在当前图层的像素网格上重建细节，可用“适合宽度”“适合高度”设置缩放并保留对象的三维变换。放大时可以减噪，选择双线性或双三次 Alpha 插值。重建方式为预乘颜色的双三次插值和高频增强。
 
-“匹配颗粒”选择时间轴中的杂色源图层，在目标入点读取双方原始图片或视频帧，估计 36 个区域的噪声强度和通道相关性。补偿已有颗粒后只增加缺少的部分，不做降噪。样本采用固定网格，源图层在目标入点尚未开始、已经结束或采样区域透明时跳过采样。可查看杂色样本、补偿样本和局部预览。算法为独立实现，参数对照 [Adobe 扭曲效果](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)和[杂色与颗粒](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/noise-grain-effects.html)。
+「添加颗粒」的预设菜单包含 13 种胶片。按本机 AE 23.6 随附预设的通道强度、邻近像素相关性与颜色相关性拟合，在 Blender 里生成独立的随机颗粒。近似参数和三乘三取样无法精确重现原版的完整空间分布。不依赖原版文件，未打包 .grain 数据或原厂程序。
+
+「匹配颗粒」选择时间轴中的杂色源图层，读取源和目标的原始图片或指定视频帧，测量噪点强度和相关性。默认补偿目标已有颗粒，仅增加缺少的部分。源层在该帧未出现或已结束时不添加颗粒。切到「杂色样本」或「补偿范例」可以检查两组取样框。选「手动」可以重新定位源样本。合成中其他效果产生的颗粒需另行调节。
+
+两项默认只在预览框内生效。确认后将「查看模式」切到「最终输出」。动画速度为 0 时颗粒静止，低于 1 时可打开「动画流畅」在帧间插值。混合模式可选胶片、相乘、相加、滤色和叠加。色调、单色、每个通道的强度和大小、阴影与高光均可调节。操作参考 [Adobe 杂色和颗粒效果](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/noise-grain-effects.html)和[扭曲效果](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)。
 
 视频像素分析通过 [FFmpeg libavfilter](https://ffmpeg.org/doxygen/8.0/group__lavfi.html) 读取 Blender 5.3 安装目录自带的动态库，使用本地文件解码，保留两个解码器，回拖时从片头重新定位。实测平台为 Windows 上的 Blender 5.3.1。没有单独提供这些动态库的发行版无法使用视频像素分析，图片处理不依赖它。
 

@@ -70,7 +70,6 @@ GENERATE = {
     "GRID",
     "FLARE",
     "WAVES",
-    "GRAIN",
     "RANDOM",
     "TURBULENCE",
     "VIGNETTE",
@@ -682,7 +681,7 @@ def generate(g):
         return g.mix(
             p("混合", 1), src, blend(g.clip(g.mul(node.outputs["Distance"], p("对比度", 1.27, 0, 10))))
         )
-    if k in {"GRAIN", "RANDOM", "RANDOM_ALPHA", "DIGITAL"}:
+    if k in {"RANDOM", "RANDOM_ALPHA", "DIGITAL"}:
         sx = p("密度", 760 if k != "DIGITAL" else 32, 1, 12000)
         sy = g.mul(sx, p("纵向比例", 0.5625, 0.001, 10))
         pos = g.vec("FLOOR", g.vec("MULTIPLY", g.uv, g.combine(sx, sy, 0)))
@@ -695,8 +694,6 @@ def generate(g):
             return g.mix(p("混合", 1), src, blend(g.feather(white, p("阈值", 0.5), p("柔和度", 0.5))))
         n = g.mix(p("彩色杂色", 0), white, g.white(pos, seed, True))
         grain = g.vec("SUBTRACT", n, (0.5, 0.5, 0.5))
-        if k == "GRAIN":
-            grain = g.scale(grain, g.add(0.24, g.mul(g.gray, g.mul(4, g.inv(g.gray)))))
         return g.vec("ADD", src, g.scale(grain, p("数量", 0.16, 0, 5)))
     if k in {"TURBULENCE", "SILK", "CONTOUR"}:
         scale = p("缩放", 5, 0.01, 2000)

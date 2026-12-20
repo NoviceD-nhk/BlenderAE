@@ -24,6 +24,8 @@ def shown(n, name):
             n.inputs["样本选择"].default_value == 2
             and int(name.split()[-1]) <= n.inputs["样本数量"].default_value
         )
+    if name in {"红色强度", "绿色强度", "蓝色强度", "饱和度"} and n.inputs.get("单色"):
+        return not n.inputs["单色"].default_value
     if name == "色度抑制":
         return n.inputs["模式"].default_value == 1
     if name in {"时间滤波数量", "运动敏感度"}:

@@ -89,7 +89,7 @@ def activate(scene, tool, modifier=""):
         groups.reveal(r, "m:" + modifier if tool == "CORNER" else groups.item_id(modifier))
     scene.bae.scroll = scene.bae.layers.find(r.name) * 22
     canvas.status["text"] = {
-        "PIN": "单击添加，拖动变形，Esc 退出",
+        "PIN": "单击添加，拖动变形，Shift 多选，Delete 删除",
         "PEN": "单击画直线，拖出曲线，回车闭合",
         "CORNER": "拖动四角，回车完成",
         "POINT": "单击或拖动定位，回车完成",
@@ -336,14 +336,65 @@ def begin_surface_edit(op, m, tag, pos, shift):
             ix = edges.index(key)
             if ix % 3 == 0:
                 tags = tags + [edges[ix - 1], edges[ix + 1]]
+    begin_drag(op, model.active(bpy.context.scene), tags, pos)
+
+
+def begin_drag(op, r, tags, pos):
     op.grid_edit = {}
     op.grid_start = Vector(pos)
     op.changed = False
-    r = model.active(bpy.context.scene)
     for key in tags:
         ch = animation.resolve(r, key)
         if ch and not ch.drivers():
             op.grid_edit[key] = Vector(ch.values())
+
+
+def pin_selection(r):
+    keys = canvas.key_selection
+    if keys:
+        return {tag for uid, tag, _ in keys if uid == r.name and tag.startswith("pin:")}
+    return set(state.get("selected", []))
+
+
+def select_pin(r, tag, shift):
+    chosen = pin_selection(r)
+    if shift:
+        chosen.symmetric_difference_update({tag})
+    elif tag not in chosen:
+        chosen = {tag}
+    canvas.key_selection.clear()
+    state["selected"] = chosen
+    return chosen
+
+
+def delete_pins(ctx, event):
+    # A pin tool keystroke must never fall through to deleting the whole layer.
+    r = current(ctx)
+    if not r or ctx.scene.bae.tool != "PIN" or event.is_repeat:
+        return {"CANCELLED"}
+    channels = dict(deform.pin_channels(r.obj))
+    chosen = pin_selection(r).intersection(channels)
+    if not chosen:
+        return {"CANCELLED"}
+    time = ctx.scene.frame_current_final
+    keys = canvas.key_selection
+    only_key = len(keys) == 1 and len(chosen) == 1
+    tag = next(iter(chosen))
+    if only_key and abs(next(iter(keys))[2] - time) < animation.EPSILON and len(channels[tag].times()) > 1:
+        channels[tag].delete(time)
+        state["selected"] = chosen
+        ctx.scene.frame_set(ctx.scene.frame_current, subframe=ctx.scene.frame_subframe)
+    else:
+        try:
+            deform.remove_pins(r, chosen)
+        except ValueError as exc:
+            canvas.status["text"] = str(exc)
+            workspace.redraw(ctx)
+            return {"CANCELLED"}
+        state["selected"] = set()
+    keys.clear()
+    finish(ctx, sync=False)
+    return {"FINISHED"}
 
 
 def move_surface(op, ctx, r, event):
@@ -367,6 +418,8 @@ def move_surface(op, ctx, r, event):
                         ch.insert(ctx.scene.frame_current, curve.array_index)
         workspace.redraw(ctx)
     if release or cancel:
+        if release and not op.changed and getattr(op, "single_pin", None):
+            state["selected"] = {op.single_pin}
         finish(ctx, sync=False)
         return {"FINISHED"} if release and op.changed else {"CANCELLED"}
     return {"RUNNING_MODAL"}
@@ -639,6 +692,8 @@ def draw():
     corner = ctx.scene.bae.tool == "CORNER"
     m = surface_modifier(ctx, r)
     brush = brush_modifier(r)
+    pin = ctx.scene.bae.tool == "PIN"
+    active_pins = pin_selection(r) if pin else set()
     if brush:
         from . import liquify
 
@@ -648,7 +703,8 @@ def draw():
         draw_grid(c, ctx, r, m)
         points = []
     else:
-        points = [c.coords(*xy) for _, xy in projected(ctx, r)]
+        locations = list(projected(ctx, r))
+        points = [c.coords(*xy) for _, xy in locations]
     guide = None
     if ctx.scene.bae.tool == "POINT":
         guide = smear_guide(r, animation.resolve(r, state.get("modifier", "")))
@@ -675,9 +731,10 @@ def draw():
             c.rect(x - 4, y - 4, 8, 8, "122334")
             c.rect(x - 3, y - 3, 6, 6, "ffcb68" if i == 0 else "8fd5ff")
         else:
+            selected = locations[i][0] in active_pins
             c.dot(x, y, 6.2, "332518")
             c.dot(x, y, 5.1, "ffbd45")
-            c.dot(x, y, 2, "6d4421")
+            c.dot(x, y, 2 if selected else 3.6, "fff6dc" if selected else "51361b")
     if pen:
         message = (
             f"{paths.title(paths.selected(editing_mask(r)))}  ·  点线加点  ·  点顶点删除  ·  Alt 转换  ·  Shift 另画"
@@ -698,8 +755,8 @@ def draw():
     elif corner:
         message = "拖动四角  ·  回车完成  ·  Esc 退出"
     else:
-        message = "单击放置图钉  ·  拖动自动打帧  ·  Esc 退出"
-    width = 350 if pen else 254
+        message = "单击放置  ·  拖动打帧  ·  Shift 多选  ·  Delete 删除  ·  Esc 退出"
+    width = min(350 if pen or pin else 254, ctx.region.width / c.scale - 24)
     c.rect(12, 48, width, 22, "151515d8")
     c.label(22, 59, message, canvas.TEXT, 10.8, width - 18)
     c.finish()
@@ -741,6 +798,8 @@ class BAE_OT_points(bpy.types.Operator):
             stop(ctx.scene)
             return {"CANCELLED"}
         if event.type == "BACK_SPACE":
+            if ctx.scene.bae.tool == "PIN":
+                return delete_pins(ctx, event)
             if state["points"]:
                 state["points"].pop()
                 state["tangents"].pop()
@@ -843,8 +902,13 @@ class BAE_OT_points(bpy.types.Operator):
             self.tag = state.get("modifier", "")
         if self.tag:
             surface = surface_modifier(ctx, r)
-            if surface:
-                begin_surface_edit(self, surface, self.tag, pos, event.shift)
+            if surface or ctx.scene.bae.tool == "PIN":
+                if surface:
+                    begin_surface_edit(self, surface, self.tag, pos, event.shift)
+                else:
+                    self.single_pin = None if event.shift else self.tag
+                    chosen = select_pin(r, self.tag, event.shift)
+                    begin_drag(self, r, chosen if self.tag in chosen else (), pos)
                 workspace.redraw(ctx)
                 if not self.grid_edit:
                     return {"CANCELLED"}
@@ -901,7 +965,8 @@ class BAE_OT_points(bpy.types.Operator):
                 w, h = deform.bounds(r.obj)
                 if abs(pos[0]) > w * 0.5 or abs(pos[1]) > h * 0.5:
                     raise ValueError("请在图层边界内添加图钉")
-                deform.add_pin(r, pos, ctx.scene.frame_current)
+                key = deform.add_pin(r, pos, ctx.scene.frame_current)
+                select_pin(r, key, event.shift)
         except ValueError as ex:
             self.report({"WARNING"}, str(ex))
             return {"CANCELLED"}

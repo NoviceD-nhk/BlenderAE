@@ -29,7 +29,11 @@ def wait_hit(cmd, role="TIME"):
     # Creating a large native modifier can delay Blender's next redraw until
     # after the mouse-release timer has fired.
     for _ in range(36):
-        if any(record[-1] == cmd for record in panel(role)[1].hits):
+        # Undo replaces the screen data and clears stale hits. Allow the
+        # first redraw to repopulate this area's canvas before accessing it.
+        area = next((a for a in C.screen.areas if workspace.role(a) == role), None)
+        view = canvas.views.get(area.as_pointer()) if area else None
+        if view and any(record[-1] == cmd for record in view.hits):
             return hit(cmd, role)
         if paint.errors:
             break
@@ -121,7 +125,8 @@ def exercise(uid):
     assert not paint.errors, paint.errors
 
     fx = materials.effects(row().obj)[0]
-    yield from gesture(hit(("nodes", fx["bae_fx"]), "LEFT"))
+    nodes_pos = yield from wait_hit(("nodes", fx["bae_fx"]), "LEFT")
+    yield from gesture(nodes_pos)
     yield 0.4
     area = workspace.node_area(C)
     assert area and area.spaces.active.edit_tree == fx.node_tree, (
@@ -178,6 +183,44 @@ def exercise(uid):
     assert ch.times() == [0, 20], ch.times()
     assert abs(ch.values()[1] - 1) < 0.02, ch.values()
     print("OK click and drag pins", flush=True)
+
+    def pins():
+        return dict(deform.pin_channels(panel_row.obj))
+
+    first, second = pins()
+    q = view_pt(0, -1)
+    yield from gesture(q)
+    third = list(pins())[-1]
+    assert len(pins()) == 3 and point_tools.pin_selection(panel_row) == {third}
+    yield from press("LEFTMOUSE", b, shift=True)
+    assert point_tools.pin_selection(panel_row) == {second, third}
+    s.frame_set(30)
+    yield 0.2
+    yield from gesture(b, view_pt(1, 0.5), True)
+    assert pins()[second].times() == [0] and pins()[third].times() == [20]
+    assert abs(pins()[third].values()[1] + 1) < 0.03
+    yield from gesture(b, view_pt(1, 0.5))
+    assert pins()[second].times() == [0, 30] and pins()[third].times() == [20, 30]
+    assert abs(pins()[third].values()[1] + 0.5) < 0.03 and abs(pins()[second].values()[1] - 0.5) < 0.03
+    canvas.key_selection.clear()
+    canvas.key_selection.add((panel_row.name, second, 30))
+    yield from press("DEL", b)
+    assert len(pins()) == 3 and pins()[second].times() == [0]
+    yield from press("DEL", b)
+    assert (
+        set(pins()) == {first, third}
+        and pins()[first].times() == [0, 20]
+        and pins()[third].times() == [20, 30]
+    )
+    yield from press("DEL", b)
+    assert len(pins()) == 2 and panel_row.obj and s.bae.tool == "PIN"
+    yield from gesture(view_pt(0, -0.5))
+    assert point_tools.pin_selection(panel_row) == {third}
+    yield from press("BACK_SPACE", b)
+    assert list(pins()) == [first]
+    s.frame_set(20)
+    print("OK group, cancel and delete pins", flush=True)
+    yield from gesture(b)
     yield from press("ESC", a)
     assert s.bae.tool == ""
     yield from gesture(hit(("viewer", "PEN"), "TOOLS"))

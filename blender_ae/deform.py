@@ -109,8 +109,20 @@ def add_pin(row, position, frame):
     pin.subtype = "TRANSLATION"
     pin.default_value = position
     keys.append(pin.identifier)
-    t["bae_pin_ids"] = "|".join(keys)
     rest += list(position)
+    _rebuild_pins(obj, t, keys, rest)
+    added = dict(pin_channels(obj))["pin:" + keys[-1]]
+    added.holder.value = position
+    added.insert(frame)
+    from . import layerfx
+
+    layerfx.adjust_mesh(obj)
+    row.expanded = "I"
+    return "pin:" + keys[-1]
+
+
+def _rebuild_pins(obj, t, keys, rest):
+    t["bae_pin_ids"] = "|".join(keys)
     t["bae_rest"] = rest
     # Keep interface identifiers stable when adding another pin so existing
     # animation paths and all keyed coordinates remain valid.
@@ -144,14 +156,50 @@ def add_pin(row, position, frame):
     link(mesh.outputs[0], n.inputs[0])
     link(offset, n.inputs["Offset"])
     link(n.outputs[0], out.inputs[0])
-    added = dict(pin_channels(obj))["pin:" + keys[-1]]
-    added.holder.value = position
-    added.insert(frame)
+
+
+def remove_pins(row, tags):
+    """Remove selected sockets without rebuilding the surviving animation paths."""
+    obj = row.obj
+    mod = pin_modifier(obj)
+    if not mod:
+        return False
+    t = mod.node_group
+    channels = dict(pin_channels(obj))
+    targets = set(tags).intersection(channels)
+    if not targets:
+        return False
+    keys = t["bae_pin_ids"].split("|")
+    rest = list(t["bae_rest"])
+    sockets = {
+        s.identifier: s for s in t.interface.items_tree if s.item_type == "SOCKET" and s.in_out == "INPUT"
+    }
+    if len(rest) != len(keys) * 3 or not all(key in sockets for key in keys):
+        raise ValueError("图钉节点的输入已修改，无法安全删除")
+    for tag in targets:
+        ch = channels[tag]
+        for fc in ch.drivers():
+            obj.driver_remove(ch.path, fc.array_index)
+        ch.disable()
+    remaining = [(i, k) for i, k in enumerate(keys) if "pin:" + k not in targets]
+    if remaining:
+        for tag in targets:
+            t.interface.remove(sockets[tag[4:]])
+        for number, (i, key) in enumerate(remaining, 1):
+            sockets[key].name = f"图钉 {number}"
+        _rebuild_pins(
+            obj, t, [k for _, k in remaining], [v for i, _ in remaining for v in rest[3 * i : 3 * i + 3]]
+        )
+    else:
+        obj.modifiers.remove(mod)
+        if t.users == 0:
+            bpy.data.node_groups.remove(t)
+        row.expanded = row.expanded.replace("I", "")
     from . import layerfx
 
     layerfx.adjust_mesh(obj)
-    row.expanded = "I"
-    return "pin:" + keys[-1]
+    obj.update_tag()
+    return True
 
 
 def mask_node(obj):
@@ -344,13 +392,4 @@ def remove(row, tool):
 
         remove_mask(row, tool == "ALL_MASKS")
         return
-    obj = row.obj
-    for _, ch in pin_channels(obj):
-        ch.disable()
-    m = pin_modifier(obj)
-    if m:
-        obj.modifiers.remove(m)
-        from . import layerfx
-
-        layerfx.adjust_mesh(obj)
-    row.expanded = row.expanded.replace("I", "")
+    remove_pins(row, dict(pin_channels(row.obj)))

@@ -1137,6 +1137,10 @@ class BAE_OT_view_key(bpy.types.Operator):
 
             outcome = track_points.event(self, ctx, event)
             return outcome if outcome else viewer.begin(self, ctx, event)
+        if event.type == "DEL" and ctx.scene.bae.tool == "PIN":
+            from . import point_tools
+
+            return point_tools.delete_pins(ctx, event)
         if event.type in {"RIGHTMOUSE", "DEL", "ESC"}:
             from . import track_points
 

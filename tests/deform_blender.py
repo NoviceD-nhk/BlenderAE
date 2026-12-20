@@ -57,6 +57,24 @@ v = [v.co.copy() for v in mesh.vertices]
 assert max(co.y for co in v) > 3.01
 clone = engine.duplicate(s, r)
 assert deform.pin_modifier(clone.obj).node_group != deform.pin_modifier(s.bae.layers[rid].obj).node_group
+# Removing two non-adjacent sockets keeps the original pin data paths and keys.
+extra = [deform.add_pin(clone, (x, 1), 0) for x in (-0.7, 0, 0.7)]
+tip = dict(deform.pin_channels(clone.obj))[extra[-1]]
+tip.set(1, 1.5)
+tip.insert(30)
+tip_path = tip.path
+assert deform.remove_pins(clone, [p2, extra[1]])
+pins = dict(deform.pin_channels(clone.obj))
+assert list(pins) == [p1, extra[0], extra[-1]]
+assert [c.label for c in pins.values()] == ["图钉 1", "图钉 2", "图钉 3"]
+assert pins[extra[-1]].path == tip_path and pins[extra[-1]].times() == [0, 30]
+assert pins[p1].times() == [0, 30]
+assert list(dict(deform.pin_channels(s.bae.layers[rid].obj))) == [p1, p2]
+s.frame_set(15)
+assert abs(pins[extra[-1]].values()[1] - 1.25) < 0.001
+assert abs(pins[p1].values()[1] - 0.5) < 0.001
+assert not deform.remove_pins(clone, [p2])
+assert deform.add_pin(clone, (1, 0), 15) not in {*extra, p1, p2}
 deform.remove(clone, "PEN")
 deform.remove(clone, "PIN")
 assert not deform.pin_modifier(clone.obj)

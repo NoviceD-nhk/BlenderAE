@@ -42,6 +42,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 最常用的操作
 
+![平移图层并拖动右侧边缘裁剪出点](docs/demos/trim-bar.gif)
+
 | 想做什么 | 操作 |
 | --- | --- |
 | 预览与观察 | 空格播放或暂停。预览中按住中键环绕，按小键盘 0 或点「摄像机视图」回到相机。按 ~ 最大化或还原鼠标所在区域 |
@@ -64,12 +66,18 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 一起整理多个图层
 
+![按住 Shift 连选多层，一起平移时间条](docs/demos/multi.gif)
+
 - 多选后拖任意选中层的名称，蓝线指示整组插入位置。Ctrl + ↑ / ↓ 选择前一层或后一层，加 Shift 扩展选择。Ctrl + Alt + ↑ / ↓ 将所选层上移或下移一层，再加 Shift 置顶或置底。按 X 将所选顶层滚动到视野内。
 - 点击层号左边的色块更改标签颜色，选「选择标签组」选中同色层。右键图层可反选或选择子图层。点选中层的眼睛、声音、独奏或锁定图标可以成组开关。按住 Alt 点击独奏只保留这一层独奏。
 - Ctrl + L 锁定选择，Ctrl + Shift + L 全部解锁。F4 切换模式和链接列，Shift + F4 切换父级列。Shift + = / - 切换混合模式。Alt + Home / End 分别让入点、末帧对齐合成首尾。
 - Ctrl + Alt + Y 新建调整层，Ctrl + Alt + Shift + Y 新建空对象，Ctrl + Shift + Y 打开图层设置，Ctrl + Shift + T 打开效果控件，Ctrl + Alt + T 切换时间重映射。时间轴里按 Ctrl + F 查找图层。
 
 ## 整层复制、剪切与分割
+
+![在播放头处分割图层，单独移动后一段](docs/demos/layer-split.gif)
+
+![复制图层后粘贴到当前时间](docs/demos/layer-copy.gif)
 
 - 在时间轴里按 Ctrl + C 复制、Ctrl + X 剪切。Ctrl + V 保留各层原时间，Ctrl + Alt + V 将各层入点放到播放头。多层按点选先后自上而下排列，插在所选图层上方。按 F2 清空选择再粘贴，图层会排在最上方。
 - 选中关键帧时，复制操作只取关键帧。Shift + F2 清除关键帧与效果选择并保留图层选择。鼠标在效果控件面板且选中了效果时，复制选中的效果。
@@ -112,6 +120,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 直接在画面上操作
 
+![移动镜头光晕的中心，观察山景亮部变化](docs/demos/light.gif)
+
 顶部工具栏的按键参照 [AE 工具快捷键](https://helpx.adobe.com/after-effects/desktop/get-started/keyboard-shortcuts/keyboard-shortcuts-reference.html)。快捷键在 Blender AE 工作区生效，原生节点和建模窗口保留 Blender 操作。
 
 - 按 V 点选或框选图层。拖画面移动，拖边框控制点缩放，Shift 等比缩放或限制移动方向。勾选「吸附」后移动时可对齐画面和其他图层的边缘、中心。按住 Ctrl 临时切换吸附。Ctrl + Shift + H 隐藏或显示图层控件。
@@ -125,6 +135,10 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 - 点选图片和 PSD 时可穿过原图的透明区和钢笔蒙版裁掉的部分。判断依据是素材透明度和路径，视频、扭曲滤镜或额外生成的阴影等区域可能与最终画面有差异，可直接在时间轴选层。
 
 ## 三点绑定与自动摇摆
+
+![在机械臂上依次点选肩、肘、腕，再拖动手腕](docs/demos/arm.gif)
+
+![选定飘带根部和末端，预览自动摇摆](docs/demos/ribbon.gif)
 
 打开「动画控制 → 绑定」。窄屏点顶栏「动画控制」。选择图片、PSD 图层或独立画面预合成。
 
@@ -145,6 +159,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 试一遍手部动画
 
+![固定手腕，移动指尖图钉做出招手动作](docs/demos/hand.gif)
+
 1. 导入含手掌、手指或袖口的分层 RGB 或灰度 PSD。选中要一起动的图层，按 Ctrl + Shift + C。对话框提示「独立画面，可直接打图钉」时，可以按下列步骤操作。
 2. 选中预合成，按 Ctrl + P 或点顶部「图钉」，在预览里依次点击手腕和指尖。把播放头向后移，拖动指尖的图钉，手腕保留在原位。按 Esc 退出工具，空格播放。
 3. 用 Shift 单击增减选中的图钉，拖动其中一个可以一起打帧。拖到一半按 Esc 取消移动。在图钉工具中按住 Ctrl 单击图钉，或在时间轴点击对应图钉旁的垃圾桶，即可直接删除。选中后也可以点顶部「删除图钉」或按 Delete、退格键，其他图钉保留原来的关键帧。参照 [Adobe 的图钉操作](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animate-with-puppet-tools/animating-puppet-tools.html)，如果该图钉有多个关键帧且只选中了当前帧的关键帧，第一次删除只移除这一帧，再按一次删除图钉。
@@ -154,6 +170,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 7. 钢笔模式下按住 Shift 单击另起一条路径。Shift + 回车完成开放路径，只保留轮廓，不裁切图像。连按 MM 后在「当前蒙版」切换，右键图层可移除当前或全部蒙版。「模式」支持无、相加、相减、交集、变亮、变暗和差值。
 
 ## 直接对图层加效果
+
+![拖动投影距离，观察透明轮廓下方的阴影](docs/demos/shadow.gif)
 
 打开右侧「效果和预设」，搜索中文名或英文名。双击会应用到所有选中的兼容图层。拖放只应用到落点层。按 Ctrl 依次选择效果，Shift 可以连选，双击所选项一起添加。左侧「效果控件」中点秒表可打帧。调节数量时可以左右拖动数值，点选框切换开关，带三角的参数点开选择。
 
@@ -192,6 +210,10 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 通道和颜色校正
 
+| 逐渐增强 RGB 曲线对比度 | 调整主色相，让红色晚霞变成绿色 |
+| --- | --- |
+| ![逐渐增强 RGB 曲线对比度](docs/demos/curves.gif) | ![调整主色相，让红色晚霞变成绿色](docs/demos/hue.gif) |
+
 这些效果都可以直接拖到素材上。需要同时调整下方多层时再使用调整图层。
 
 - 「反相」可选 RGB、HLS、YIQ 各分量及 Alpha。将「与原始图像混合」拖至 100% 恢复原图。Alpha 选项只反转素材透明度，图层自身的 T 不透明度仍在效果后生效。见 [Adobe 通道效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/channel-effects.html)。
@@ -205,6 +227,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 移除颗粒
 
+![对照原图和移除颗粒后的局部细节](docs/demos/denoise.gif)
+
 1. 选择图片或视频，添加「移除颗粒」。默认只在画面中心 200 × 200 像素的方框里比较处理结果，可修改中心、宽高或关掉方框。确认后将「查看模式」切到「最终输出」处理完整图层。
 2. 切到「杂色样本」检查取样框。插件从第一帧或指定源帧选择平坦、曝光适中的区域。可以改为「手动」，在「杂色样本点」里定位 1 到 10 个方框。中心沿用图层局部坐标，取样大小以源像素计。再调「杂色深度减低」「遍数」和各个颜色通道。纹理为 1 时保留原图细节。
 3. 视频和独立预合成可开启「时间滤波」。边缘出现拖影时减小「运动敏感度」。锐化过强可以提高「钝化蒙版」的阈值。选择「混合遮罩」可查看受保护的区域。「与原始图像混合」为 100% 时，白色保留原图，黑色仍然降噪。
@@ -215,6 +239,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 效果控件和时间轴里的颜色块旁都有吸管。单击切换取色，移动到合成画面会显示颜色和十六进制值。单击采样，Ctrl 单击取周围 5 × 5 个像素的均值，Esc 或右键取消。颜色来自显示变换之前的合成，排除棋盘格和控制点，保留原有不透明度。已开启秒表的颜色会在当前帧打帧。大幅画面和混合模式下按预览分辨率取样。操作参考 [Adobe 吸管说明](https://helpx.adobe.com/archive/en/after-effects/cc/2015/after_effects_reference.pdf#page=298)。
 
 ## Keylight 抠像
+
+![增加屏幕增益，观察绿幕变为透明区域](docs/demos/keylight.gif)
 
 1. 在图片、视频或独立画面预合成上加「Keylight 抠像」。点「屏幕颜色」右侧的吸管，在合成预览里单击绿幕或蓝幕。「视图」切到「屏幕遮罩」看灰度，选「状态」能突出显示半透明边缘。状态中的绿色表示遮罩处理改动，蓝色表示内部蒙版补回，深红表示外部蒙版移除。
 2. 展开「屏幕遮罩」，小幅调整「剪切黑色、剪切白色」。若发丝边缘硬了，可用「剪切回滚」恢复部分细节。屏幕平衡为 0%、50%、100% 时，分别将主通道同另外两通道中的较大值、均值、较小值比较。
@@ -233,6 +259,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 颜色配置文件转换器
 
+![对比 sRGB 和线性 RGB 的颜色转换](docs/demos/profiles.gif)
+
 在所选层上选择「实用工具 → 颜色配置文件转换器」，展开输入或输出配置文件，选择内置空间，或在菜单最后点「载入 ICC 配置文件」。本地配置文件和转换表会一起保存在工程里。支持分别线性化、选择意图和使用黑场补偿。输入和输出指效果所在位置的像素值，项目工作空间按默认线性 sRGB 处理。已由 Blender 转换的图片请留意重复转换。默认线性 sRGB 转 sRGB，使用现有线性光工作流时可将输出改为项目工作空间。
 
 参照 [Adobe 说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/utility-effects.html)和 [ICC.1 规范](https://www.color.org/specifications/ICC.1-2022-05.pdf)。读取 16 MB 以内的 v2/v4 RGB 或灰度文件，包括矩阵、色调曲线、8/16 位表和 AToB、BToA 表。自定义转换将 0 到 1 之间的输入映射到 64³ 采样，普通图层和调整图层共用同一套运算。查找表按意图选取，缺失时回退到默认表或可用矩阵。黑场补偿使用 XYZ 端点近似，绝对色度分析按白点换算。灰度输入取加权亮度，输出使用灰度响应曲线。效果控件不读 CMYK 设备配置文件、设备链接、浮点多处理元素，也不单独线性化只有查找表的配置文件。
@@ -241,17 +269,25 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 颜色查找表与滤镜
 
+| 调整颜色查找表的应用强度 | 将亮部、中间调和阴影映射到三种颜色 |
+| --- | --- |
+| ![调整颜色查找表的应用强度](docs/demos/lut.gif) | ![将亮部、中间调和阴影映射到三种颜色](docs/demos/fx-compare.gif) |
+
 双击「应用颜色 LUT」会打开文件选择器。支持 .cube、.3dl、.look 和 .csp。重新选择时点效果控件里的「选择 LUT」。使用 Blender 5.3 自带的 OpenColorIO 读取文件，在 0 到 1 的区间生成 64³ 个浮点采样并打包进 .blend。可以选 sRGB 或线性取样，超范围输入和突变曲线可能与原始查找表有差别。「PS 任意映射」读取 1 至 5 张 8 位 .amp 映射表，3 张时按 RGB 读取，其余按总曲线、红、绿、蓝、Alpha 的顺序读取，支持相位。Cineon 采用 [10 位对数转换](https://colour.readthedocs.io/en/latest/generated/colour.models.log_encoding_Cineon.html)，默认黑场 95，白场 685。
 
 参照 [Adobe 实用工具](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/utility-effects.html)、[颜色校正](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)和[风格化效果](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/stylize-effects.html)。「范围扩散」放在模糊前面，给矩形素材的滤镜增加透明边界。「中间值」和旧版按九个采样点近似，半径大时与完整邻域计算有差别。「吸管填充」以图层中心为原点取样。「杂色 HLS 自动」和「闪光灯」跟随图层时间。
 
 ## 引用另一图层
 
+![使用另一层的 Alpha 裁出图像轮廓](docs/demos/matte-source.gif)
+
 例如把「设置遮罩」加在前景上，在「从图层获取遮罩」选择另一张图片，再选 Alpha、明亮度或其他通道。引用普通图层不会移动、隐藏或重新排序它。图层不在画面内也能提供遮罩。按 [Adobe 的输入说明](https://helpx.adobe.com/after-effects/desktop/work-with-compositions/precomposing-and-nesting/precomposing-nesting-pre-rendering.html)，可以选择「源」「蒙版」或「效果和蒙版」。源指变换前的画面，控制层自身的位置、缩放和不透明度不参与取样。
 
 参考 [通道效果](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/channel-effects.html)、[差值遮罩](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/work-with-keying-effects/keying-effects.html)、[纹理化](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/stylize-effects.html)和 [CC Composite](https://cycorefx.com/downloads/cfx_hd_std/CycoreFX%201.6%20Manual.pdf#page=9) 独立实现。「设置通道」允许四个来源独立选择。置换图、复合模糊等支持图片、视频、分层素材、纯色和独立画面预合成作为来源。几何变形、三维灯光及最终合成结果未包含在跨层取样中。部分模式和色彩运算为近似。
 
 ## 变形和切点
+
+![调整涂抹百分比，改变水面和船帆的形状](docs/demos/warp.gif)
 
 搜索「贝塞尔曲线变形」或「网格变形」。在合成窗口拖动蓝色顶点和黄色切点，按住 Shift 可以多选顶点。按回车结束，点效果控件里的「调整曲线」或「调整网格」继续。左侧可单独给顶点或切线打关键帧。
 
@@ -272,6 +308,10 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 [形状路径、填充和描边](https://helpx.adobe.com/uk/after-effects/desktop/drawing-painting-and-paths/vector-graphics-and-raster-images/overview-shape-layers-paths-vector.html)用 Blender 几何节点重新绘制。动画图案用「进度」控制，时钟用「时间（秒）」控制。图表可逐项改数值，齿轮可改齿数和内孔。文字框可改尺寸，目前需手动与文字对齐。
 
 ## 文字动画
+
+| 文字从小到大逐字出现 | 字形沿路径排列和运动 |
+| --- | --- |
+| ![文字从小到大逐字出现](docs/demos/zoom-text.gif) | ![字形沿路径排列和运动](docs/demos/letters.gif) |
 
 - 「基本文本」「路径文本」「数字」「时间码」可以直接加在普通画面图层上。点「编辑文字」修改内容与字体。路径支持贝塞尔曲线、直线和圆形。点「调整路径」后可直接拖动顶点与切点。选择「在原始图像上合成」可以保留下方图像。
 - 在文字层搜索「计数器」或「时间码」等预设。图层时间跟随移动和伸缩，合成时间始终跟随合成。参照 [Adobe 文字效果说明](https://helpx.adobe.com/after-effects/desktop/add-text/text-effects/text-effects.html)和[旧版效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/obsolete-effects.html)实现。日期按天数计算，不读取系统实时时钟和视频内嵌时间码。路径排版、文字材质和不同语言的日期样式存在差异。
@@ -298,6 +338,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 音频效果
 
+![从变化的音调生成音频频谱](docs/demos/spectrum.gif)
+
 [展开试听区](docs/音频试听.png)后，10 个音频效果和 8 个声音预设均可点「试听」播放三秒示例。前九个音频处理效果可以用「原声」对比。图标显示音频包络，大图分开显示左右声道。再次点击、按 Esc 或关闭预览即可停止。只用鼠标经过时保持静音。这些声音由插件处理自制音阶和合成音生成，试听不会修改图层或播放头。
 
 导入音频或带声音的视频，搜索「倒放」「延迟」「参数均衡」「混响」等，在「效果控件」里切换、排序和调参。按 E 展开效果列表，点名称旁的小三角查看参数，按 U 查看动画。「音调」可以直接加到无声图层。选择「动画预设」中的「忙音」或「拨号音」，即可生成可调的声音。合成双音只播放音频。
@@ -307,6 +349,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 在画面图层上添加「音频频谱」或「音频波形」后，选择「音频图层」。按 [Adobe 生成效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/generate-effects.html)，引用普通音频、视频时分析原声。要显示处理后的声音，先把声音预合成，再选择该预合成。当前支持直线起终点、数字、模拟线条和模拟点，未支持沿任意蒙版路径绘制。每帧最多显示 1024 个频带或样本，超过 8192 帧的图层按间隔取样。
 
 ## 斜面、透视和表面光照
+
+![调整 Y 轴旋转，让画面绕球面转动](docs/demos/sphere.gif)
 
 在带透明轮廓的素材上，「斜面 Alpha」沿轮廓打光，「边缘斜面」只处理素材的矩形边界。「3D 眼镜」分别选择左、右视图，支持并排、上下、交错和分色。参照 [Adobe 透视效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/perspective-effects.html)。
 
@@ -324,6 +368,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 残影、时间和运动
 
+![通过错开的多帧图像产生残影](docs/demos/echo.gif)
+
 「残影」直接读取视频的前后帧，可调正负时间、数量、起始强度、衰减和七种运算。若动画来自图层的位置，请先把动画放进独立画面的预合成，再给外层加残影。普通静帧自身没有帧间运动。这样可以分别控制物体运动和它的残影。详见 [Adobe 时间效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/time-effects.html)。
 
 - 视频使用多个独立的图像时间偏移，独立画面预合成使用各自的动画时间曲线。图层上的时钟参数可以直接拖动、输入和打帧。预合成内部的位置和颜色可以跨帧取样，外层先前效果的动画按当前时刻计算。时间效果不会改变音轨。
@@ -337,6 +383,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ### 时间扭曲与像素运动
 
+![以一半速度重建运动中的中间帧](docs/demos/timewarp.gif)
+
 - 选中视频，添加「时间扭曲」。速度默认 50%，可改用「源帧」打关键帧。全帧保持上一帧，帧混合按时间加权，像素运动先匹配两个源帧的位置，再在中间时刻合成。速度为 50% 时，帧混合和像素运动在相邻帧的 1/4 与 3/4 处取样。速度也能打帧，目前按该时刻的速度乘局部时间计算。
 - 视频可指定一张图、一段视频或纯色层作「遮罩图层」，分别计算前景和背景的位移。可显示遮罩、前景或背景，亮度和 Alpha 均可反转。「变形图层」可从另一视频或独立的平面预合成读取运动。此类预合成也可以用作「遮罩图层」。在「源裁剪」中调整每边像素数，边界之外延用边缘像素。同层普通蒙版不裁剪时间扭曲的结果，需要时先预合成。
 - 「像素运动模糊」和时间扭曲的「启用运动模糊」使用 2 至 9 个快门采样。手动控制角度，或跟随合成的快门时间和 EEVEE 运动模糊步数。摄像机抖动消除使用对齐前后帧的近似方法。
@@ -344,6 +392,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 - 视频分析使用原始素材，按矢量详细信息限制分析尺寸，最长边最多 608 像素。渲染以实际素材分辨率取样。运动估计在内存里完成，无须导出逐帧文件。[时间扭曲与像素运动](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/time-effects.html)也支持独立的平面预合成。仅有图层变换的插画直接按位置、旋转、缩放和锚点计算位移。含视频或动画蒙版时，按相邻帧的画面估计，保留轨道遮罩、混合和部分调色。运动分析不重算完整效果栈。三维投影预合成和无法读取的素材回退到局部梯度估计。高速旋转、遮挡、重复纹理或镜头切换仍可能出现重影。
 
 ## 取色与颜色校正
+
+![在 Lumetri 颜色中从冷到暖调整色温](docs/demos/grade.gif)
 
 选中图片、PSD、视频、纯色层或独立平面预合成，搜索「样本图像表达式」。给中心点和半径打帧，再把其他颜色参数关联到它。半径 0.5 对应一个像素宽的方框。按[表达式参考中的 sampleImage](https://helpx.adobe.com/after-effects/using/expression-language-reference.html)处理取样面积和透明度。读取图层自己的坐标与源时间，视频和预合成跟随伸缩和时间重映射。
 
@@ -364,11 +414,15 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 沉浸式视频
 
+![沿水平方向旋转球面画面](docs/demos/vr.gif)
+
 12 种 VR 效果参照 [Adobe 沉浸式视频说明](https://helpx.adobe.com/after-effects/desktop/immersive-video-and-vr/immersive-video-effects/vr-effects.html)实现。先选单眼、上下或并排布局，再调整水平、垂直视场。模糊、降噪、发光、锐化在球面方向上邻域取样。球面旋转可反转，平面投影区分源旋转和投影旋转。
 
 为避免左右眼在经度接缝处混色，VR 素材图像取样使用最近邻，放大时可能出现锯齿。转换器支持等距柱状、全天幕鱼眼、球形贴图、水平与垂直十字立方体、透视平面。输出仍占当前图层范围，需自己指定目标合成的宽高比。
 
 ## 闪电、纹理和分形
+
+![改变传导率，让闪电分支发生变化](docs/demos/bolt.gif)
 
 - 选普通图层添加「高级闪电」，调整「源点」和「方向」，给「传导率状态」打帧。默认只输出闪电，可勾选「在原始图像上合成」。旧版「闪电」会随图层时间自动跳动。放电分支和 Alpha 障碍使用局部近似，分叉数量有限。
 - 「分形」用可编辑的复数迭代节点生成曼德布罗特和朱莉娅图形，支持二次、三次和反向映射，最多 48 次。「CC 光线缩放 2.5」与「CC 光束」用 18 个位置取样，「CC 线状穿梭」按经纬交叠模拟。
@@ -380,9 +434,13 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 过渡和背面图层
 
+![通过卡片擦除逐步显示下方透明区域](docs/demos/card-wipe.gif)
+
 「卡片擦除」「CC 玻璃擦除」「CC 扭曲」和「CC 溶解」可选「无」来露出时间轴下层，也可选本图层或另一图层。删除被引用的图层后回到「无」。卡片擦除在图层内投影每个小格，格子之间不作三维碰撞或投影，也不调用全局灯光。三种卡片预设可调行列、翻转顺序和抖动。CC 图像擦除用指定通道及手动柔和度，不估计自适应运动模糊。
 
 ## 在蒙版路径上绘制和变形
+
+![调整结束位置，沿蒙版画出描边](docs/demos/stroke.gif)
 
 - 「描边」按路径弧长处理开始、结束及笔刷间距。选择单条路径、全部蒙版或依次绘制。钢笔路径可在添加效果前后绘制。选择「在透明背景上」只保留笔迹，「显示原始图像」让图层沿笔迹出现。涂写根据路径和角度生成手绘排线。勾画用路径弧长制作跑灯，选图像轮廓时用局部阈值和极角估算，凹形物体、孔洞及多轮廓的灯距可能不均匀。
 - [涂抹和改变形状](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)用闭合路径控制变形。先画边界、再画源、最后画目标，连按 MM 逐条把蒙版模式设为「无」。「涂抹」也能使用有三个以上顶点的开放路径，只在效果内部闭合。点「蒙版位移」旁的定位按钮，红线标出源蒙版，黄线是目标轮廓，蓝线限定范围。[拖动黄色中心](docs/涂抹.png)可以定位，再用「百分比」控制进度。「改变形状」也可只画源和目标。两条路径从对应位置起笔并按相同方向画，效果更稳定。按 12 个轮廓点拟合，未提供逐点手动对应。
@@ -391,11 +449,21 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 绘画与填充
 
+| 用画笔位置关键帧写出折线 | 让喷胶枪沿同一路径留下痕迹 |
+| --- | --- |
+| ![用画笔位置关键帧写出折线](docs/demos/brush.gif) | ![让喷胶枪沿同一路径留下痕迹](docs/demos/gel.gif) |
+
+![油漆桶以帆面为填充区域，对照原图和红色船帆](docs/demos/paintfill.gif)
+
 在图层的效果控件里给“画笔位置”打关键帧，写入和 CC 喷胶枪会按图层时间留下笔迹。可以倒放、跳帧或只保留最近几秒，复制后单独修改。写入可选择保留落笔时的颜色和大小。笔迹采用最多 28 段的曲线采样，转折特别密集时会简化。
 
 油漆桶在图片、PSD 分层、视频或纯色层的原始像素上，以填充点为起点按上下左右查找相连区域。可以用“查看阈值”检查匹配范围，再调整描边、扩展或羽化。视频取样遵循图层伸缩和时间重映射，不包含上游特效。参数对照 [Adobe 生成效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/generate-effects.html)。
 
 ## 保留细节放大、添加颗粒与匹配颗粒
+
+| 放大画面，查看帆船的轮廓细节 | 将参考图的颗粒匹配到目标图层 |
+| --- | --- |
+| ![放大画面，查看帆船的轮廓细节](docs/demos/upscale.gif) | ![将参考图的颗粒匹配到目标图层](docs/demos/grain.gif) |
 
 “保留细节放大”在当前图层的像素网格上重建细节，可用“适合宽度”“适合高度”设置缩放并保留对象的三维变换。放大时可以减噪，选择双线性或双三次 Alpha 插值。重建方式为预乘颜色的双三次插值和高频增强。
 
@@ -409,6 +477,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## EXR 素材与 3D 通道
 
+![读取 EXR 深度通道，让雾覆盖远景](docs/demos/fog.gif)
+
 导入多通道或多部分 EXR 会读取合成图。导入文件时勾选“EXR 序列”并选首帧，从该帧连续读取到编号中断为止。多选首尾两张可指定区间。序列按合成帧率导入，支持独立的图层伸缩和时间重映射，需保留原目录及文件名。
 
 在素材图层上添加 3D 通道提取、提取器、深度遮罩、景深、雾 3D、ID 遮罩、标识符或加密遮罩（Cryptomatte）。按文件内容列出通道，缺少相应渲染通道时会提示。ID 可按数值指定或在画面上拾取。加密遮罩可通过内嵌清单中的名字选择、追加和排除，保留交界像素的覆盖率。预览中“拾取位置”旁的十字按钮用于点选。操作对照 [Adobe 3D 通道说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/3d-channel-effects.html)。
@@ -417,11 +487,17 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 图层标记与合成标记
 
+![在图层上添加多个标记并跳到上一个标记](docs/demos/markers.gif)
+
+![在标记处触发缩放回弹](docs/demos/bounce.gif)
+
 选择一层或多层，按小键盘 `*` 添加图层标记。没有选择时在标尺添加合成标记。也可以用图层右键菜单。按 `Alt + *`、双击标记或右击标记可填注释、位置、持续时间和标签颜色。单击定位，横拖移动，Esc 撤回当前拖动，Ctrl 单击删除。图层标记跟随移动和时间伸缩，复制图层后各自编辑。快捷键对照 [Adobe 键盘快捷键](https://helpx.adobe.com/after-effects/desktop/get-started/keyboard-shortcuts/keyboard-shortcuts-reference.html)。
 
 不透明闪烁、缩放回弹、漏光的图层标记版按最近的标记触发，效果旁可直接添加标记。下层淡入从本图层入点到紧邻下层出点，下层淡出从紧邻下层入点到本层出点。修改层顺序和裁剪位置会重新计算。摆动斜切在普通图层效果内改变局部坐标，不改物体本身的三维旋转。
 
 ## 形状修剪与行为控件
+
+![沿着星形轮廓逐步画出线条](docs/demos/trim.gif)
 
 水平与垂直自动滚动会让素材循环穿过图层。淡入淡出可按帧数或毫秒控制，起点和终点随图层裁切调整。随时间旋转、漂移、摆动与回弹等在独立的几何节点中计算，保留图层已有的变换关键帧，关闭效果即可还原。粘贴到另一层时按目标层的入点和素材尺寸重新计算。
 
@@ -430,6 +506,10 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 “强制锚点”按图层边界的九个位置驱动锚点 X 和 Y。形状和图片使用原始长宽，文字和形状预设可改变取样时间来重新取样。移除控件恢复原有关键帧。随机颜色按指定基色调整色相、饱和度和明度，波形值生成器可选正弦、三角、上升锯齿、下降锯齿和方波。参考 [Adobe 团队的行为预设介绍](https://community.adobe.com/questions-534/33-new-presets-for-numbers-shapes-more-314389)。
 
 ## 文字填充与描边
+
+| 逐字改变填充颜色 | 按字形改变文字描边宽度 |
+| --- | --- |
+| ![逐字改变填充颜色](docs/demos/color-text.gif) | ![按字形改变文字描边宽度](docs/demos/stroke-text.gif) |
 
 给文字图层叠加填充颜色擦除、脉冲描边、按行或按字摆动描边宽度、闪烁、阴影等预设。每个字保留独立的轮廓、颜色和透明度，取字母或汉字的实际外轮廓和内孔生成描边。可在同一层继续编辑原文或叠加其他文字动画。颜色、灯光与描边预设均为独立的近似重建。
 
@@ -441,9 +521,15 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 雨雪、气泡和水面涟漪
 
+| 在原图上叠加雨滴 | 预览不同大小的雪花 | 气泡向上漂移并折射图像 |
+| --- | --- | --- |
+| ![在原图上叠加雨滴](docs/demos/rain.gif) | ![预览不同大小的雪花](docs/demos/snow.gif) | ![气泡向上漂移并折射图像](docs/demos/bubbles.gif) |
+
 「CC 下雨」「CC 下雪」默认叠在所选图层上。关闭「与原始图像合成」只输出带透明度的雨雪。可调节景深、风力、摆动、地面高度和嵌入深度。「CC 气泡」按源图反射，支持向内或向外淡化。用「CC 细雨」在图片上生成扩散水纹。「CC 星爆」从图层网格取色，速度为负时后退。按 [CycoreFX HD 手册](https://www.cycorefx.com/downloads/cfx_hd_std/CycoreFX%20HD%201.8.9%20Manual.pdf)中的行为独立实现。数量和体积由多个深度上的程序纹理近似，较大的颗粒可能互相遮盖。
 
 ## 波形环境与焦散
+
+![观察波形环境的线框随时间起伏](docs/demos/waves.gif)
 
 1. 给纯色层添加「波形环境」。切换「高度图」与「线框预览」。可以启用两个波源，分别调节位置、形状、相位和频率。在「地面图层」选择黑白图，明亮的部分形成浅滩或阻挡水流的岸线。视频地面读取首帧原始像素。
 2. 给池底图片加「焦散」。将「水面」指定为波形环境所在层，把「水面 · 输入」切到「效果和蒙版」。可以关掉波形层的眼睛。「底部」默认取当前层的源图。「天空」可另选图层。折射率为 1 时池底没有折射变形。
@@ -451,11 +537,17 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 卡片、滚珠和像素碎片
 
+| 改变卡片的 X 旋转幅度 | 把像素转为彩色滚珠后增加散射 | 将画面分解成运动的像素多边形 |
+| --- | --- | --- |
+| ![改变卡片的 X 旋转幅度](docs/demos/cards.gif) | ![把像素转为彩色滚珠后增加散射](docs/demos/ball.gif) | ![将画面分解成运动的像素多边形](docs/demos/pixel.gif) |
+
 - 给图片、视频或纯色层加「卡片动画」，选择背面图层。可把一张灰度图设为「渐变图层 1」，将 X 旋转来源设为「强度 1」，给旋转倍增打帧。每张卡按中心像素取值，白色正转、灰色不转、黑色反转。可选两张控制图、各轴来源、倍增、偏移和变换顺序。
 - 「CC 滚珠操作」只从完全不透明的区域取色生成球体。支持散射运动、扭曲、按颜色置换和球面化。球面化时置换值 100 表示完全包成球面。为控制几何开销，网格约有 2.4 万个球的上限。「CC 像素多边形」可在方块、三角碎片以及纹理和单色间切换，网格间距是初始参数。
 - 三项均用几何节点，在合成相机下旋转和投影。使用原始图层颜色或图像像素，暂未纳入取色源的效果和蒙版。参考 [Adobe 卡片动画](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/simulation-effects.html)和 [Cycore FX HD 手册](https://www.cycorefx.com/downloads/cfx_hd_std/CycoreFX%20HD%201.8.9%20Manual.pdf)。
 
 ### 碎片
+
+![从画面中心向外炸开立体碎片](docs/demos/shatter.gif)
 
 - 在未拆分的图片上添加「碎片」。选「正视线框和力场」可以看到蓝色爆破范围，切回「已渲染」查看正面、侧面和背面。渲染选项可单独保留未破碎部分或飞出的碎片。两组力各有位置、深度、半径、强度，将半径从 0 打帧变大就可以推迟爆破。强度为 0 仍会受重力影响。
 - 导入黑白图，选「自定义」并在「自定义碎片图」选择该图层。勾选「固定白色拼贴」可保留白底及字母中间的孔。另一个「渐变图层」控制爆破次序，碎片阈值从 0% 变到 100% 时由白到黑逐步生效。
@@ -463,9 +555,15 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ### CC 毛发
 
+![调整毛发长度，保留原图色彩](docs/demos/hair.gif)
+
 用钢笔圈出毛发要生长的区域，也可用素材自身的透明度控制。选择「贴图图层」后，可按颜色通道、Alpha、亮度、色相或饱和度的坡度改变毛流。「颜色继承」从每根毛发的根部取色。「恒定质量」开启后增长时保留弯曲角度。每根毛发使用独立三维曲线，调节分段或密度会改变预览开销。单层最多生成 2.8 万根毛发。
 
 ### 粒子与水银滴落
+
+| 发射带有速度和重力的粒子 | 观察相邻水滴融合为连续曲面 |
+| --- | --- |
+| ![发射带有速度和重力的粒子](docs/demos/particles.gif) | ![观察相邻水滴融合为连续曲面](docs/demos/mercury.gif) |
 
 「CC 粒子系统 Ⅱ」「CC 粒子世界」从图层起始时间发射，先往后移几帧再看。给位置、速度、重力、大小和颜色打帧，每个粒子保留出生时的取值。可让粒子继承源 Alpha 和颜色，或让它们贴上另一层的图像。粒子世界增加 Z 位置、三轴发射半径、圆锥和地板。地板可选滑行、黏住或反弹，阻力为 0 时计算反弹。
 
@@ -473,9 +571,13 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ### 泡沫
 
+![连续生成气泡并随流动漂移](docs/demos/foam.gif)
+
 每 1/30 秒按「生成率」放出气泡，按初始速度、风、湍流、黏性和相互作用推进。「流动图」用亮度表示地势，气泡向暗处移动，视频只用首帧。切换「草稿和流动图」可查看坡度与轨迹。可单独选择环境贴图，或选择「用户定义」让任意图片、视频或纯色层充当气泡纹理。单层最多保留 4096 颗气泡，内存保留近期检查点，跳到远处或修改前面的关键帧会重新模拟。
 
 ### 粒子运动场
+
+![从炮口向不同方向发射粒子](docs/demos/playground.gif)
 
 - 默认从加农炮连续发射。将「每秒粒子数」设为 0 关闭它，再设置网格横、纵数量，每帧在交点发射。选择「文字图层」直接读取已有文字层的内容和字体，可按字序、倒序或随机发射。选择「粒子贴图图层」可改用图像。隐藏这些参考层仍可取样。
 - 用钢笔画闭合蒙版，在「边界」选择该蒙版。只希望粒子反弹时，蒙版模式可以设为「无」。还有重力、排斥、图层爆炸、粒子再次爆炸与两种 RGB 属性映射。持久映射会保留更改，临时映射只修改当帧结果。把新粒子半径设为 0 可关闭爆炸。
@@ -501,6 +603,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 按 [Adobe 的跟踪器参数说明](https://helpx.adobe.com/after-effects/desktop/work-with-3d-composition/3d-camera-tracker-effect/tracking-3d-camera-movement.html)独立实现。已知镜头时可填水平视角，默认 53.13°。选「固定视角」时会根据透视变化估计视角，依据不足时用填写的值。「变焦」使用首帧视角并估算相对放大率，可能把推拉镜头误作变焦。更改设置后可点「重新解算」复用原跟踪点。平均误差指保留的跟踪点投回源视频后的像素距离，低误差不保证绝对空间尺度。请用正对画面、等比缩放的单段视频。强烈镜头畸变和长时间遮挡可能导致失败。跟踪点为预览辅助，不进入渲染。暂不含自动接影层、手动删除跟踪点和镜头畸变标定。
 
 ## CINEWARE 场景
+
+![将本地 C4D 示例导入时间轴并预览模型运动](docs/demos/cineware.gif)
 
 直接导入本地 `.c4d` 文件。场景作为预合成进入时间轴。左侧「效果控件」可以在内部机位和当前合成摄像机之间切换，按实例隐藏物体，提取独立的相机、灯光、跟随物体的空对象。点「通道」在完整画面、基础颜色、法线和轮廓中切换。双击进入场景，再对单个模型、灯光和相机做修改。重新读取会为当前实例载入一份新的场景。勾选「同步实例」的同源图层共享相机和通道选择，显隐各自独立。也可直接从效果库给已有的三维预合成加上这些控件。
 

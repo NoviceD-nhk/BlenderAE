@@ -562,7 +562,9 @@ def _run(ctx, cmd):
             count, skipped = psd.reload(s, r)
         except OSError:
             raise ValueError("无法读取原始 PSD 文件，请检查路径")
-        canvas.status["text"] = f"已更新 {count} 层，跳过 {skipped} 层（名称或边界已变化）"
+        canvas.status["text"] = f"已更新 {count} 个同源图层" + (
+            f"，跳过 {skipped} 层（来源或边界已变化）" if skipped else ""
+        )
         finish(ctx)
         return OK
     elif op in {"solid", "adjust"}:

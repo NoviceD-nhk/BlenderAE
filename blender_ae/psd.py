@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Offline RGB PSD layer reader for Blender. No external Python dependencies.
+"""Offline RGB and grayscale PSD/PSB layer reader for Blender. No external Python dependencies.
 
 Reads the stored layer rasters, not the merged preview. See Adobe Photoshop
 File Formats Specification, Layer and Mask Information section.
@@ -16,6 +16,11 @@ import numpy as np
 class Reader:
     def __init__(self, f):
         self.f = f
+        self.large = False
+        self.gray = False
+        self.profile = None
+        self.gray_curve = None
+        self.profile_warning = False
         self.end = os.fstat(f.fileno()).st_size
 
     def read(self, n):
@@ -29,8 +34,8 @@ class Reader:
     def unpack(self, fmt):
         return struct.unpack(">" + fmt, self.read(struct.calcsize(">" + fmt)))
 
-    def length(self):
-        return self.unpack("I")[0]
+    def length(self, large=False):
+        return self.unpack("Q" if large and self.large else "I")[0]
 
     def skip(self, n):
         self.goto(self.f.tell() + n)
@@ -41,7 +46,7 @@ class Reader:
         self.f.seek(pos)
 
 
-def channel(raw, w, h, depth):
+def channel(raw, w, h, depth, large=False):
     size = w * h * (depth // 8)
     if size <= 0 or size > 268435456 or len(raw) < 2:
         raise ValueError("PSD 图层尺寸或通道长度异常")
@@ -55,11 +60,12 @@ def channel(raw, w, h, depth):
         if len(pixels) != size or not dec.eof:
             raise ValueError("PSD 压缩数据无效")
     elif mode == 1:
-        if len(raw) < h * 2:
+        width = 4 if large else 2
+        if len(raw) < h * width:
             raise ValueError("PSD 压缩行缺失")
-        counts = np.frombuffer(raw, dtype=">u2", count=h)
+        counts = np.frombuffer(raw, dtype=">u4" if large else ">u2", count=h)
         buf = bytearray()
-        i = h * 2
+        i = h * width
         for y, n in enumerate(counts):
             stop = i + int(n)
             line = (y + 1) * w * (depth // 8)
@@ -83,6 +89,17 @@ def channel(raw, w, h, depth):
         raise ValueError("当前不支持这个 PSD 压缩方式")
     if len(pixels) < size:
         raise ValueError("PSD 通道数据不足")
+    if depth == 32:
+        if mode == 3:
+            # Float prediction is byte-wise across a scan line of four
+            # planes: all first bytes, followed by all second bytes, etc.
+            rows = np.frombuffer(pixels, np.uint8, count=size).reshape(h, w * 4)
+            diff = np.cumsum(rows, axis=1, dtype=np.uint8)
+            pixels = np.ascontiguousarray(diff.reshape(h, 4, w).transpose(0, 2, 1))
+        result = np.frombuffer(pixels, dtype=">f4", count=w * h).reshape(h, w).astype(np.float32)
+        if not np.isfinite(result).all():
+            raise ValueError("PSD 浮点通道含有非有限值")
+        return result
     arr = np.frombuffer(pixels, dtype=">u2" if depth == 16 else "u1", count=w * h).reshape(h, w)
     if mode == 3:
         arr = np.cumsum(arr, axis=1, dtype=np.uint16 if depth == 16 else np.uint8)
@@ -116,12 +133,14 @@ def record(reader, index):
     count = reader.unpack("H")[0]
     if count > 64:
         raise ValueError("PSD 图层通道过多")
-    entries = [reader.unpack("hI") for _ in range(count)]
+    entries = [reader.unpack("hQ" if reader.large else "hI") for _ in range(count)]
     signature, mode, opacity, clip, flags, _ = reader.unpack("4s4sBBBB")
     if signature != b"8BIM":
         raise ValueError("PSD 图层记录无效")
     length = reader.length()
     end = f.tell() + length
+    if end > reader.end:
+        raise ValueError("PSD 图层记录被截断")
     m = reader.length()
     mask = None
     if m >= 18:
@@ -137,8 +156,9 @@ def record(reader, index):
     group = 0
     extra = False
     while f.tell() + 12 <= end:
-        signature, key, size = reader.unpack("4s4sI")
-        if signature != b"8BIM" or size > end - f.tell():
+        signature, key = reader.unpack("4s4s")
+        size = reader.length(key in LARGE_TAGS)
+        if signature not in (b"8BIM", b"8B64") or size > end - f.tell():
             break
         next_pos = f.tell() + size
         if key == b"luni" and size >= 4:
@@ -164,35 +184,97 @@ def record(reader, index):
     )
 
 
-def records(reader):
-    sig, ver, _, channels, h, w, depth, mode = reader.unpack("4sH6sHIIHH")
-    if sig != b"8BPS" or ver != 1 or mode != 3 or depth not in (8, 16):
-        raise ValueError("请使用 8 或 16 位 RGB 分层 PSD")
-    if not (0 < w <= 30000 and 0 < h <= 30000):
-        raise ValueError("PSD 画布尺寸异常")
-    for _ in range(2):
-        reader.skip(reader.length())
+# Large-document lengths are 64-bit only in these tagged blocks. Other
+# tagged lengths and image resource sizes stay 32-bit, including in PSB.
+LARGE_TAGS = set(b"LMsk Lr16 Lr32 Layr Mt16 Mt32 Mtrn Alph FMsk lnk2 FEid FXid PxSD".split())
+LAYER_KEYS = {8: b"Layr", 16: b"Lr16", 32: b"Lr32"}
+
+
+def resources(reader, depth):
+    from . import icc
+
     length = reader.length()
     end = reader.f.tell() + length
-    if length < 4 or end > reader.end:
+    if end > reader.end:
+        raise ValueError("PSD 图像资源区不完整")
+    while reader.f.tell() + 12 <= end:
+        signature, key = reader.unpack("4sH")
+        if signature not in (b"8BIM", b"MeSa"):
+            break
+        n = reader.unpack("B")[0]
+        reader.skip(n + (n + 1) % 2)
+        size = reader.length()
+        next_pos = reader.f.tell() + size + size % 2
+        if next_pos > end:
+            raise ValueError("PSD 图像资源长度无效")
+        if key == 1039:
+            try:
+                if size > icc.MAX_FILE:
+                    raise ValueError("颜色配置文件超过 16 MB")
+                data = reader.read(size)
+                if reader.gray:
+                    reader.gray_curve = icc.gray_curve(data)
+                else:
+                    profile = icc.read(data)
+                    # Check availability of the required conversion once.
+                    profile.apply(np.zeros((1, 3)), True, "relative", depth == 32)
+                    reader.profile = profile
+            except (ValueError, OverflowError, FloatingPointError, np.linalg.LinAlgError):
+                reader.profile_warning = True
+        reader.goto(next_pos)
+    reader.goto(end)
+
+
+def layer_block(reader, depth):
+    length = reader.length(True)
+    end = reader.f.tell() + length
+    if length < (8 if reader.large else 4) or end > reader.end:
         raise ValueError("没有可读取的 PSD 图层")
-    main = reader.length()
-    # 16-bit layer records generally live in a separate Lr16 block.
-    if not main and depth == 16:
+    size = reader.length(True)
+    offset = reader.f.tell()
+    if offset + size > end:
+        raise ValueError("PSD 图层区长度异常")
+    if depth != 8 or size < 2:
+        # Some files contain an empty compatibility section followed by the
+        # real layers in an additional Layr, Lr16 or Lr32 block.
+        reader.goto(offset + size)
         if reader.f.tell() + 4 <= end:
             reader.skip(reader.length())
         while reader.f.tell() + 12 <= end:
-            sig, k, size = reader.unpack("4s4sI")
-            if k == b"Lr16":
-                main = size
+            sig, k = reader.unpack("4s4s")
+            if sig not in (b"8BIM", b"8B64"):
                 break
-            reader.skip((size + 3) // 4 * 4)
-    if main < 2:
+            n = reader.length(k in LARGE_TAGS)
+            if reader.f.tell() + n > end:
+                raise ValueError("PSD 附加区长度异常")
+            if k == LAYER_KEYS[depth]:
+                offset, size = reader.f.tell(), n
+                break
+            reader.skip((n + 3) // 4 * 4)
+    if size < 2:
         raise ValueError("PSD 没有独立图层，请另存为分层文件")
+    reader.goto(offset)
+    return offset + size
+
+
+def records(reader):
+    sig, ver, _, channels, h, w, depth, mode = reader.unpack("4sH6sHIIHH")
+    if sig != b"8BPS" or ver not in (1, 2) or mode not in (1, 3) or depth not in LAYER_KEYS:
+        raise ValueError("请使用 8、16 或 32 位 RGB 或灰度分层 PSD")
+    reader.large = ver == 2
+    reader.gray = mode == 1
+    limit = 300000 if reader.large else 30000
+    if not (0 < w <= limit and 0 < h <= limit and 0 < channels <= 56):
+        raise ValueError("PSD 画布尺寸或通道数量异常")
+    reader.skip(reader.length())
+    resources(reader, depth)
+    end = layer_block(reader, depth)
     n = abs(reader.unpack("h")[0])
     if not n or n > 10000:
         raise ValueError("PSD 图层数量异常")
     items = [record(reader, i) for i in range(n)]
+    if reader.f.tell() > end:
+        raise ValueError("PSD 图层记录超出边界")
     for item in items:
         item.pos = reader.f.tell()
         reader.skip(sum(size for _, size in item.entries))
@@ -245,7 +327,7 @@ def pixels(reader, item, depth):
             if item.mask:
                 t, l, b, r, bg, flags = item.mask
                 if not flags & 2 and r > l and b > t:
-                    src = channel(raw, r - l, b - t, depth)
+                    src = channel(raw, r - l, b - t, depth, reader.large)
                     if not flags & 1:
                         t -= item.rect[0]
                         l -= item.rect[1]
@@ -257,10 +339,35 @@ def pixels(reader, item, depth):
                     if flags & 4:
                         mask = 1 - mask
             continue
-        pix[:, :, 3 if k == -1 else k] = channel(raw, w, h, depth)
+        pix[:, :, 3 if k == -1 else k] = channel(raw, w, h, depth, reader.large)
+    if reader.gray:
+        pix[:, :, 1:3] = pix[:, :, :1]
     if mask is not None:
         pix[:, :, 3] *= mask
+    np.clip(pix[:, :, 3], 0, 1, out=pix[:, :, 3])
     return np.ascontiguousarray(pix[::-1]).ravel()
+
+
+def linearize(reader, data, depth):
+    from . import icc
+
+    values = data.reshape(-1, 4)
+    destination = icc.builtin("linear")
+    for offset in range(0, len(values), 131072):
+        chunk = values[offset : offset + 131072]
+        rgb = chunk[:, :3]
+        if reader.profile:
+            rgb[:] = icc.convert(
+                rgb, reader.profile, destination, lin_src=depth == 32, lin_dst=True, clip=False
+            )
+        elif depth != 32:
+            if reader.gray_curve is not None:
+                rgb[:] = icc.transfer(rgb[:, :1], reader.gray_curve)
+            else:
+                rgb[:] = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+        # Blender's packed float images round-trip through EXR. Mark the
+        # buffer premultiplied so reopening never applies alpha twice.
+        rgb *= chunk[:, 3:4]
 
 
 def image_from_record(reader, item, depth):
@@ -268,13 +375,23 @@ def image_from_record(reader, item, depth):
 
     data = pixels(reader, item, depth)
     w, h = item.shape
-    img = bpy.data.images.new(item.name, width=w, height=h, alpha=True)
-    img.colorspace_settings.name = "sRGB"
-    img.alpha_mode = "STRAIGHT"
-    img.pixels.foreach_set(data)
-    img.update()
-    img.pack()
-    img["bae_psd"] = True
+    floating = depth > 8 or reader.profile is not None or reader.gray_curve is not None
+    if floating:
+        linearize(reader, data, depth)
+    img = bpy.data.images.new(item.name, width=w, height=h, alpha=True, float_buffer=floating)
+    try:
+        img.colorspace_settings.name = "Linear Rec.709" if floating else "sRGB"
+        img.alpha_mode = "PREMUL" if floating else "STRAIGHT"
+        img.pixels.foreach_set(data)
+        img.update()
+        img.pack()
+        img["bae_psd"] = True
+        img["bae_depth"] = depth
+        img["bae_gray"] = reader.gray
+        img["bae_psd_profile"] = reader.profile is not None or reader.gray_curve is not None
+    except Exception:
+        bpy.data.images.remove(img)
+        raise
     return img
 
 
@@ -333,50 +450,76 @@ def import_psd(scene, filepath, first):
         r.selected = r.name in selected
     if unsupported:
         canvas.status["text"] = "已读取像素层，部分样式、智能对象或混合设置需复核"
+    if reader.profile_warning:
+        canvas.status["text"] = "嵌入的颜色配置文件无法读取，按默认色彩空间导入"
     engine.refresh(scene)
     return model.active(scene)
 
 
 def reload(scene, row):
-    """Match by layer ID, or unique name when no IDs exist. Never guess duplicates."""
+    """Refresh shared PSD media once, including sources inside nested compositions."""
     import bpy
 
-    from . import materials
+    from . import materials, project, tone_scope
 
     path = bpy.path.abspath(row.path)
-    done = 0
-    skipped = 0
+    canonical = project.normal(path)
+    done = skipped = 0
+    swaps = {}
+    decoded = {}
     with open(path, "rb") as stream:
         reader = Reader(stream)
-        w, h, depth, items = records(reader)
-        lookup = {i.uid: i for i in items}
-        swaps = []
-        for r in scene.bae.layers:
-            if r.kind != "PSD" or r.path != row.path or not r.obj:
-                continue
-            item = lookup.get(r.original_layer_id)
-            tree = materials.tree_for(r.obj)
-            n = tree.nodes.get("BA.Image") if tree else None
+        _, _, depth, items = records(reader)
+        lookup = {}
+        for item in items:
+            lookup[item.uid] = None if item.uid in lookup else item
+
+        def target(key, rect, old):
+            item = lookup.get(key)
             if (
                 not item
-                or item.uid.startswith("ambiguous/")
-                or not n
-                or list(item.rect) != list(r.obj.get("bae_psd_rect", []))
+                or key.startswith("ambiguous/")
+                or not old
+                or old.library
+                or not old.get("bae_psd")
+                or tuple(rect) != item.rect
             ):
-                skipped += 1
-                continue
-            swaps.append((r, n, image_from_record(reader, item, depth)))
-        for r, n, image in swaps:
-            from . import project, sampling
+                return False
+            if old in swaps and swaps[old] != key:
+                raise ValueError("相同 PSD 图像对应多个来源，请检查同源图层")
+            swaps[old] = key
+            return True
 
-            asset = project.find(r.asset_id)
-            if asset:
-                asset.image = image
+        for owner in project.scenes():
+            for r in owner.bae.layers:
+                if r.kind != "PSD" or project.normal(r.path) != canonical:
+                    continue
+                tree = materials.tree_for(r.obj) if r.obj else None
+                n = tree.nodes.get("BA.Image") if tree else None
+                if n and target(r.original_layer_id, r.obj.get("bae_psd_rect", ()), n.image):
+                    done += 1
+                else:
+                    skipped += 1
+        # A source may be kept in Project after its last timeline use is removed.
+        for asset in project.assets():
+            if asset.kind == "PSD" and project.normal(asset.path) == canonical:
+                target(asset.psd_id, asset.rect, asset.image)
 
-            old = n.image
-            n.image = image
-            sampling.refresh_image(n)
-            if old and old.users == 0 and old.get("bae_psd"):
-                bpy.data.images.remove(old)
-            done += 1
+        # Finish decoding *all* channels before replacing a single live image.
+        try:
+            for key in dict.fromkeys(swaps.values()):
+                decoded[key] = image_from_record(reader, lookup[key], depth)
+        except Exception:
+            for image in decoded.values():
+                bpy.data.images.remove(image)
+            raise
+
+    # Project items, copied filter inputs, cached precomps and external layer
+    # references share these generated image IDs. Keep every layer transform,
+    # mesh, curve, pin and material graph intact.
+    for old, key in swaps.items():
+        old.user_remap(decoded[key])
+        if not old.users:
+            bpy.data.images.remove(old)
+    tone_scope.clear()
     return done, skipped

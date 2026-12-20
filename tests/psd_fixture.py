@@ -44,3 +44,106 @@ def make_psd(path, val, alpha=255):
         )
     info = pack("h", 2) + records + blocks
     path.write_bytes(header + chunk(b"") * 2 + chunk(chunk(info) + chunk(b"")) + bytes(2 + 96 * 64 * 3))
+
+
+def encode_plane(plane, depth, mode, large):
+    """Independent encoder for test ramps. The RLE fixture uses literal runs."""
+    import numpy as np
+
+    if depth == 32:
+        raw = plane.astype(">f4")
+    else:
+        raw = np.rint(plane * (2**depth - 1)).astype(">u2" if depth == 16 else np.uint8)
+    if mode == 3:
+        from itertools import chain
+
+        lines = bytearray()
+        for line in raw:
+            if depth == 32:
+                data = line.tobytes()
+                values = list(chain(*(data[k::4] for k in range(4))))
+                precision = 8
+            else:
+                values = line.tolist()
+                precision = depth
+            prev = 0
+            for x in values:
+                lines.extend(((x - prev) % (1 << precision)).to_bytes(precision // 8, "big"))
+                prev = x
+        payload = zlib.compress(bytes(lines))
+    elif mode == 1:
+        counts = bytearray()
+        payload = bytearray()
+        for line in raw:
+            buffer = line.tobytes()
+            start = len(payload)
+            for i in range(0, len(buffer), 128):
+                part = buffer[i : i + 128]
+                payload.append(len(part) - 1)
+                payload.extend(part)
+            counts.extend(pack("I" if large else "H", len(payload) - start))
+        payload = counts + payload
+    else:
+        payload = raw.tobytes()
+        if mode == 2:
+            payload = zlib.compress(payload)
+    return pack("H", mode) + payload
+
+
+def deep_psd(path, planes, depth, *, mask=None, profile=None, gray=False, large=False, main=False, uid=5):
+    h, w = planes.shape[:2]
+    number = "Q" if large else "I"
+    header = pack("4sH6sHIIHH", b"8BPS", 1 + large, b"", 1 if gray else 3, h, w, depth, 1 if gray else 3)
+    table = bytearray()
+    payload = bytearray()
+    keys = [0] if gray else [0, 1, 2]
+    keys.append(-1)
+    if mask is not None:
+        keys.append(-2)
+    for key in keys:
+        plane = mask if key == -2 else planes[..., key]
+        compression = {0: 3, 1: 1, 2: 2, -1: 0, -2: 3}[key]
+        raw = encode_plane(plane, depth, compression, large)
+        table += pack("h" + number, key, len(raw))
+        payload += raw
+    mat = pack("iiiiBBH", 0, 0, h, w, 255, 0, 0) if mask is not None else b""
+    extra = (
+        chunk(mat) + chunk(b"") + bytes(4) + b"8BIMluni" + chunk(pack("I", 2) + "亮部".encode("utf-16-be"))
+    )
+    extra += b"8BIMlyid" + chunk(pack("I", uid))
+    info = (
+        pack("hiiiiH", -1, 0, 0, h, w, len(keys))
+        + table
+        + b"8BIMnorm"
+        + bytes((255, 0, 0, 0))
+        + chunk(extra)
+        + payload
+    )
+    info += bytes(-len(info) % 2)
+    if main:
+        layer = pack(number, len(info)) + info + chunk(b"")
+    else:
+        tag = {8: b"Layr", 16: b"Lr16", 32: b"Lr32"}[depth]
+        layer = (
+            pack(number, 0)
+            + chunk(b"")
+            + b"8BIMtest"
+            + chunk(b"abc")
+            + b"\x00"
+            + b"8BIM"
+            + tag
+            + pack(number, len(info))
+            + info
+        )
+        layer += bytes(-len(layer) % 4)
+    resources = (
+        b"8BIM" + pack("H", 1039) + bytes(2) + chunk(profile) + bytes(len(profile) % 2) if profile else b""
+    )
+    path.write_bytes(
+        header
+        + chunk(b"")
+        + chunk(resources)
+        + pack(number, len(layer))
+        + layer
+        + bytes(2 + w * h * (depth // 8) * (1 if gray else 3))
+    )

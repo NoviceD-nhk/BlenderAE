@@ -249,14 +249,14 @@ class Profile:
             return np.zeros(3)
 
 
-def read(blob):
+def read_tags(blob, model=b"RGB "):
     if not 132 <= len(blob) <= MAX_FILE:
         raise ValueError("ICC 文件过大或缺少文件头")
     size = ints(blob, 0, 1)[0]
     if blob[36:40] != b"acsp" or blob[8] not in (2, 4) or size > len(blob) or size < 132:
         raise ValueError("请选择有效的 ICC v2 或 v4 文件")
     if (
-        blob[16:20] != b"RGB "
+        blob[16:20] != model
         or blob[20:24] not in (b"XYZ ", b"Lab ")
         or blob[12:16] not in (b"mntr", b"scnr", b"prtr", b"spac")
     ):
@@ -271,6 +271,18 @@ def read(blob):
         if pos < 132 + n * 12 or pos + length > size:
             raise ValueError("ICC 标签位置无效")
         tags[key] = view[pos : pos + length]
+    return tags
+
+
+def gray_curve(blob):
+    tags = read_tags(blob, b"GRAY")
+    if b"kTRC" not in tags:
+        raise ValueError("灰度配置文件缺少响应曲线")
+    return decode_curve(tags[b"kTRC"])[0]
+
+
+def read(blob):
+    tags = read_tags(blob)
     white = xyz(tags[b"wtpt"]) if b"wtpt" in tags else D50
     if b"chad" in tags and tags[b"chad"][:4] == b"sf32":
         try:
@@ -319,7 +331,14 @@ def builtin(key):
 
 
 def convert(
-    samples, source, destination, intent="relative", lin_src=False, lin_dst=False, compensate=False
+    samples,
+    source,
+    destination,
+    intent="relative",
+    lin_src=False,
+    lin_dst=False,
+    compensate=False,
+    clip=True,
 ):
     if intent not in INTENTS:
         raise ValueError("请选择渲染意图")
@@ -338,7 +357,8 @@ def convert(
             result = destination.apply(result, False, intent, lin_dst)
             if not np.isfinite(result).all():
                 raise ValueError("无效的转换结果")
-            return result.reshape(pixels.shape).clip(0.0, 1.0)
+            result = result.reshape(pixels.shape)
+            return result.clip(0.0, 1.0) if clip else result
         except (FloatingPointError, np.linalg.LinAlgError, OverflowError) as exc:
             raise ValueError("配置文件中的数值超出范围") from exc
 

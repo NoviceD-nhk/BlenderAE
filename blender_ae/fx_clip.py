@@ -134,6 +134,10 @@ def parameters(n):
 
 def reset(n):
     """Reset exposed properties. Keep the user's edited graph and linked inputs."""
+    if n.node_tree.get("bae_icc"):
+        from . import icc_fx
+
+        icc_fx.reset(n)
     for socket, port, ch in parameters(n):
         if ch.drivers():
             continue

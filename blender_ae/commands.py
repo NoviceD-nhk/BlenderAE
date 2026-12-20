@@ -204,6 +204,13 @@ def _run(ctx, cmd):
     if op == "lettering":
         bpy.ops.bae.lettering("INVOKE_DEFAULT", uid=args[0], modifier=args[1])
         return UI
+    if op == "icc":
+        from . import icc_fx
+
+        if icc_fx.action(ctx, r, *args):
+            finish(ctx)
+            return OK
+        return UI
     if op == "table":
         bpy.ops.bae.color_table("INVOKE_DEFAULT", uid=args[0], fx=args[1])
         return UI

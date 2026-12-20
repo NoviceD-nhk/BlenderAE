@@ -50,11 +50,7 @@ def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
     tint = ("cf9af8" if driven else BLUE) if not row.locked else QUIET
     if channel.boolean:
         x = x + w - 15
-        c.rect(x, y - 6, 12, 12, BLUE if value else FIELD)
-        c.stroke(x, y - 6, 12, 12, BLUE if value else DIM)
-        if value:
-            c.line(x + 2, y, x + 5, y + 3, "151515", 1.5)
-            c.line(x + 5, y + 3, x + 10, y - 3, "151515", 1.5)
+        c.checkbox(x, y, value)
         if driven:
             c.stroke(x, y - 6, 12, 12, tint)
         c.hit(x - 5, y - 9, 22, 18, *(command if driven else ("check_value", row.name, tag)))

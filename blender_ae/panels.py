@@ -579,6 +579,10 @@ def inspector(c, ctx, r):
                 y = tracking.panel(c, y, w, r, tracking_mod)
             else:
                 y += 22
+        if uid in stack_entries and stack_entries[uid].node_tree.get("bae_icc"):
+            from . import icc_fx
+
+            y = icc_fx.panel(c, y, stack_entries[uid])
         subsection = None
         extra_heading = False
         for tag, ch in controls:

@@ -243,6 +243,16 @@ def group(kind):
     from . import basic_color
 
     t, src, out = make((PRESETS.get(kind) or LEGACY.get(kind))[1] if kind != "CUSTOM" else "自制合成效果")
+    if kind == "SPACE":
+        from . import icc_fx
+
+        try:
+            g = basic_color.Adjust(t, kind, src, out)
+            g.finish(icc_fx.build(g))
+            return t
+        except Exception:
+            bpy.data.node_groups.remove(t)
+            raise
     if kind in basic_color.ALIAS:
         try:
             return basic_color.build(t, kind, src, out)

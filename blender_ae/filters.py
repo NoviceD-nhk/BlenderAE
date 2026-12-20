@@ -285,37 +285,12 @@ def channel_blur(g):
     return g.combine(*channels[:3])
 
 
-def convert(g):
-    # IEC sRGB and display-gamma transfer functions. Curve conversion alone
-    # never substitutes arbitrary ICC profiles or changes scene colour settings.
-    labels = ("线性 sRGB", "sRGB", "伽马 2.2", "伽马 2.4")
-    src = g.option("输入配置文件", 1, labels)
-    dest = g.option("输出配置文件", 2, labels)
-
-    def transfer(value, profile, inverse):
-        v = g.maximum(0, value)
-        if inverse:
-            encoded = g.choose(
-                g.op("GREATER_THAN", v, 0.04045), g.div(v, 12.92), g.pow(g.div(g.add(v, 0.055), 1.055), 2.4)
-            )
-        else:
-            encoded = g.choose(
-                g.op("GREATER_THAN", v, 0.0031308),
-                g.mul(v, 12.92),
-                g.minus(g.mul(1.055, g.pow(v, 1 / 2.4)), 0.055),
-            )
-        v1 = g.choose(g.test(profile, 2), value, encoded)
-        for i, gamma in ((3, 2.2), (4, 2.4)):
-            v1 = g.choose(g.test(profile, i), v1, g.pow(v, gamma if inverse else 1 / gamma))
-        return v1
-
-    return g.combine(*(transfer(transfer(x, src, True), dest, False) for x in g.parts(g.color)))
-
-
 def pointwise(g):
     p = g.parameter
     if g.kind == "SPACE":
-        return convert(g)
+        from . import icc_fx
+
+        return icc_fx.build(g)
     if g.kind == "UNPREMULT":
         bg = p("背景颜色", (0, 0, 0))
         crop = g.checkbox("剪切", True)

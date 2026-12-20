@@ -12,7 +12,7 @@ from bpy.props import (
     StringProperty,
 )
 
-from . import animation, blending, engine, materials, model, workspace
+from . import animation, blending, engine, icc_fx, materials, model, workspace
 from .timing import Span, rate
 
 
@@ -896,6 +896,7 @@ class BAE_OT_mesh_options(bpy.types.Operator):
 CLASSES = [
     BAE_OT_lettering,
     BAE_OT_color_table,
+    icc_fx.BAE_OT_profile,
     BAE_OT_mesh_options,
     BAE_OT_controller,
     BAE_OT_color,

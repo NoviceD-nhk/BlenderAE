@@ -255,6 +255,14 @@ class Canvas:
             ("sample_" + name, a, b, a + round(22 * self.scale), b - round(14 * self.scale), rgba("ffffff"))
         )
 
+    def checkbox(self, x, y, value, enabled=True):
+        mark = BLUE if enabled else QUIET
+        self.rect(x, y - 6, 12, 12, mark if value else FIELD)
+        self.stroke(x, y - 6, 12, 12, mark if value else DIM if enabled else QUIET)
+        if value:
+            self.line(x + 2, y, x + 5, y + 3, "151515", 1.5)
+            self.line(x + 5, y + 3, x + 10, y - 3, "151515", 1.5)
+
     def arrow(self, x, y, down, col=TEXT):
         if down:
             self.polygon(((x - 3.9, y - 2), (x + 3.9, y - 2), (x, y + 2.9)), col)

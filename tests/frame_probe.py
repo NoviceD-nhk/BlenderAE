@@ -52,7 +52,10 @@ class FrameProbe:
         data[..., 2] = self.checks if blue is None else blue
         data[..., 3] = alpha
         pic = bpy.data.images.new("图像", width=self.w, height=self.h, alpha=True, float_buffer=True)
-        pic.colorspace_settings.name = "Non-Color"
+        # RGB inputs are premultiplied, including after the packed EXR
+        # is reopened. Non-Color would treat a reloaded EXR as raw channels.
+        pic.colorspace_settings.name = "Linear Rec.709"
+        pic.alpha_mode = "PREMUL"
         pic.pixels.foreach_set(data.ravel())
         pic.update()
         pic.pack()

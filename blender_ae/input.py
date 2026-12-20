@@ -537,6 +537,11 @@ def release(op, ctx, event):
     kind, *args = op.cmd
     s = ctx.scene
     p = s.bae
+    if kind == "menu":
+        # Opening on press lets Blender consume the same release as a click
+        # on the first entry. A normal click must leave the menu open.
+        x, y = op.c.coords(event.mouse_x - op.origin_x, event.mouse_y - op.origin_y)
+        return commands.run(ctx, args[0], op.report) if op.c.find(x, y) == args[0] else UI
     if kind == "fx_header":
         from . import fx_stack
 
@@ -792,6 +797,25 @@ class BAE_OT_input(bpy.types.Operator):
         self.double = previous.get("hit") == (c.id, cmd) and now - previous.get("time", 0) < 0.4
         previous.update(hit=(c.id, cmd), time=0 if self.double else now)
         kind = cmd[0]
+        if (
+            kind
+            in {
+                "pick_value",
+                "pick_parent",
+                "pick_matte",
+                "pick_blend",
+                "fx_color",
+                "catalog_filter",
+                "create_menu",
+                "context",
+            }
+            or kind == "icc"
+            and cmd[2] in {"src", "dst", "intent"}
+            or kind == "mask_ref"
+            and (len(cmd) < 3 or not cmd[2])
+            or cmd == ("viewer", "FORMS")
+        ):
+            return start_drag(self, ctx, event, c, ("menu", cmd), x, y)
         if kind == "property":
             return commands.run(ctx, ("property_click", *cmd[1:], event.shift), self.report)
         if kind == "source":

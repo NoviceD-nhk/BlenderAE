@@ -215,11 +215,6 @@ def result(g, k):
     elif k in {"COLOR_EMBOSS", "EMBOSS"}:
         source = src if k == "COLOR_EMBOSS" else stage("RGBToBW", src).outputs[0]
         return g.filter(source, "Shadow")
-    elif k == "SPACE":
-        n = stage("ConvertColorSpace", src)
-        n.from_color_space = "Linear Rec.709"
-        n.to_color_space = "sRGB"
-        return g.mix(src, n.outputs[0], "MIX", 1, "混合")
     else:
         raise ValueError("此合成效果未实现")
     return n.outputs[0]

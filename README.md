@@ -1,6 +1,6 @@
 # Blender AE 中文试用版
 
-**0.1.1 · 仅适配 Blender 5.3.x**　用同一条图层时间轴编辑分层插画、图片、视频、音频和三维物体。预览使用 Blender 的真实三维视图，新合成默认采用 EEVEE、标准视图变换、透明背景和 0.75 像素滤镜宽度。位置沿用 Blender 的米制单位和 XYZ 坐标。
+**0.1.2 · 仅适配 Blender 5.3.x**　用同一条图层时间轴编辑分层插画、图片、视频、音频和三维物体。预览使用 Blender 的真实三维视图，新合成默认采用 EEVEE、标准视图变换、透明背景和 0.75 像素滤镜宽度。位置沿用 Blender 的米制单位和 XYZ 坐标。
 
 ![Blender 5.3.1 中文界面，调整选中图层的四个角](docs/边角定位.png)
 
@@ -8,7 +8,7 @@
 
 ## 安装与启动
 
-**安装扩展**　从本仓库的 **Releases → v0.1.1 → Assets** 下载 `blender_ae-0.1.1.zip`。GitHub 自动生成的 `Source code` 压缩包用于查看和修改源码，不能直接作为 Blender 扩展安装。
+**安装扩展**　从本仓库的 **Releases → v0.1.2 → Assets** 下载 [blender_ae-0.1.2.zip](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.2/blender_ae-0.1.2.zip)。GitHub 自动生成的 `Source code` 压缩包用于查看和修改源码，不能直接作为 Blender 扩展安装。
 
 在 Blender 5.3 的「编辑 → 偏好设置」中选择「从磁盘安装」，选中 ZIP 并启用。回到布局工作区，点顶栏「Blender AE」，或按 F3 搜索「打开 Blender AE」。扩展自绘面板使用中文，Blender 自带的窗口、对话框按钮和节点编辑器沿用你的原生界面语言。要让这些区域也显示中文，可用上面的启动器，或在界面偏好中选择「简体中文」。
 
@@ -34,7 +34,7 @@
 | 拖动父级 | 从子层「父级和链接」列的螺旋图标或下拉框直接拖到父层名称或时间条。可以多选后一起拖。Alt 单击解除，Esc 取消拖动 |
 | [新建灯光](docs/新建灯光.png) | 在「新建图层 → 灯光」选择点光、日光、聚光或面光。面光可选正方形、矩形、圆盘、椭圆。双击图层名可再调颜色、功率或强度、阴影和各灯光的专用参数 |
 | 展开属性 | P 位置、S 缩放、R 旋转、A 锚点、T 不透明度。Shift 加属性键可同时展开。U 查看已打帧属性，E 查看效果，M 查看蒙版路径 |
-| [等比或分轴缩放](https://helpx.adobe.com/after-effects/desktop/work-with-layers/layer-properties/layer-properties.html)（源码版） | 按 S 展开「缩放」。蓝色链条默认连接，拖动或单击输入任一轴的百分比，三轴按当前比例一起变化。点链条断开后可单独改 X、Y、Z，再点一次按新的比例联动。每层单独记住开关状态 |
+| [等比或分轴缩放](https://helpx.adobe.com/after-effects/desktop/work-with-layers/layer-properties/layer-properties.html) | 按 S 展开「缩放」。蓝色链条默认连接，拖动或单击输入任一轴的百分比，三轴按当前比例一起变化。点链条断开后可单独改 X、Y、Z，再点一次按新的比例联动。每层单独记住开关状态 |
 | 调节参数 | 左右拖动，Shift 微调，Ctrl 加大步长。单击直接输入，回车确认，Esc 取消。控件过多时在面板内滚动 |
 | 动画开关 | 点秒表开启整组动画，点 X、Y、Z 可单独开关。已有动画时改值会自动打帧。关闭秒表会清除对应动画，误操作可 Ctrl + Z 撤销 |
 | 编辑关键帧 | 单击菱形在当前帧添加或移除关键帧。Shift 单击多选，拖动改时间，F9 缓动，右键可切换线性或保持 |

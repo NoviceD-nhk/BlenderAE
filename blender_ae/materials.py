@@ -238,7 +238,13 @@ def rewire(obj, stack):
     dest = t.nodes.get("BA.Surface")
     if not src or not dest:
         raise ValueError("材质主链已更改，保留原有接线")
-    color = src.outputs[0] if src.name == "BA.Flat" else src.outputs["Color"]
+    visible = src
+    if src.name in {"BA.Image", "BA.FrameMix"} and (edge := t.nodes.get("BA.Edges")):
+        for key in ("Color", "Alpha"):
+            t.links.new(src.outputs[key], edge.inputs[key])
+        t.links.new(edge.outputs["Alpha"], t.nodes["BA.Multiply"].inputs[1])
+        visible = edge
+    color = src.outputs[0] if src.name == "BA.Flat" else visible.outputs["Color"]
     if t.nodes.get("BA.ArtSource"):
         color = t.nodes["BA.ArtSource"].outputs[0]
     alpha = None
@@ -269,7 +275,7 @@ def rewire(obj, stack):
             if src.name == "BA.Flat":
                 alpha = src.outputs[1]
             elif src.name in {"BA.Image", "BA.FrameMix"}:
-                alpha = src.outputs["Alpha"]
+                alpha = visible.outputs["Alpha"]
             else:
                 if not neutral:
                     neutral = node(t, "ShaderNodeValue", -930, -450, "SourceAlpha")
@@ -923,6 +929,10 @@ def change(obj, uid, action):
                 from . import layerfx
 
                 layerfx.adjust_mesh(obj)
+                if layerfx.kind_of(n) == "STABILIZE" and not n.show_viewport:
+                    from . import stabilize_edges
+
+                    stabilize_edges.sync(obj, False)
         else:
             n.mute = not n.mute
             if (
@@ -952,6 +962,10 @@ def change(obj, uid, action):
             text = layerfx.kind_of(n) == "TEXT_MOTION"
             art = layerfx.kind_of(n) == "VECTOR_ART"
             obj.modifiers.remove(n)
+            if group and group.get("bae_layerfx") == "STABILIZE":
+                from . import stabilize_edges
+
+                stabilize_edges.sync(obj, False)
             if group and group.get("bae_geometry_simulation"):
                 from . import references, simgeo
 

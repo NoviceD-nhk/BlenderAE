@@ -30,8 +30,48 @@ def field(step, size):
     return weight @ d / (1.0 + weight.sum(axis=1, keepdims=True))
 
 
-def sample_field(mesh, xy, size):
+ROWS = 21
+
+
+def row_motion(step, size):
+    """Robust residual motion along scan lines, separate from the global model."""
+    if len(step.a) < 10:
+        return np.zeros((ROWS, 2))
+    residual = step.b - ft.project(step.h, step.a)
+    delta = (np.linspace(0, 1, ROWS)[:, None] - step.a[:, 1] / size[1]) * (ROWS - 1)
+    spatial = np.exp(-0.5 * (delta / 0.9) ** 2)
+    # Suppress moving foreground tracks and support poorly textured borders
+    # with their nearest valid rows. A local linear fit reduces border bias.
+    prior = 1 / (1 + np.sum(residual**2, axis=1) / 32)
+    weights = spatial * prior
+    for _ in range(2):
+        mass = weights.sum(axis=1) + 0.025
+        mean = weights @ residual / mass[:, None]
+        slope = (weights * delta).sum(axis=1) / mass
+        centered = delta - slope[:, None]
+        gradient = (weights * centered) @ residual / ((weights * centered**2).sum(axis=1)[:, None] + 0.08)
+        estimate = mean - gradient * slope[:, None]
+        deviation = residual[None] - estimate[:, None] - gradient[:, None] * delta[..., None]
+        weights = spatial * prior / (1 + np.sum(deviation**2, axis=-1) * 0.25)
+    return estimate
+
+
+def field_size(mesh):
+    return GRID[0], len(mesh) // GRID[0]
+
+
+def dense_local(local, rows):
+    """Interpolate the small spatial mesh to the scan-line fit."""
     nx, ny = GRID
+    at = np.linspace(0, ny - 1, rows)
+    base = np.minimum(np.floor(at).astype(int), ny - 2)
+    f = (at - base)[None, :, None, None].astype(np.float32)
+    field = local.reshape(-1, ny, nx, 2)
+    return field[:, base] * (1 - f) + field[:, base + 1] * f
+
+
+def sample_field(mesh, xy, size):
+    nx, ny = field_size(mesh)
     loc = ((xy / size) * np.array((nx - 1, ny - 1))).clip((0.0, 0.0), (nx - 1.000001, ny - 1.000001))
     cell = np.floor(loc).astype(int)
     tx, ty = (loc - cell).T
@@ -54,6 +94,7 @@ class Analysis:
         self.model = model
         self.path = np.tile(np.eye(3), (n, 4, 1, 1))
         self.local = np.zeros((n, GRID[0] * GRID[1], 2), np.float32)
+        self.rows = np.zeros((n, ROWS, 2), np.float32)
         self.samples = [None] * n
         self.region = np.array(polygon) if polygon is not None else None
         self.handles = np.array(tangents) if tangents is not None else None
@@ -82,6 +123,7 @@ class Analysis:
                 raise ValueError("跟踪中途退化，请缩短分析区间")
             self.path[index, model] = transform / transform[2, 2]
         self.local[index] = self.local[i] + field(step, self.size)
+        self.rows[index] = self.rows[i] + row_motion(step, self.size)
         self.samples[index] = np.c_[step.ids, step.b]
         self.metrics[index] = (step.keep.sum(), step.model, step.error)
         self.prev = index
@@ -93,6 +135,7 @@ class Analysis:
             "meta": np.array((self.first, self.n, *self.size, self.ref), np.int32),
             "path": self.path,
             "local": self.local,
+            "rows": self.rows,
             "quality": self.metrics,
             "points": np.concatenate(self.samples).astype(np.float32),
             "offsets": np.cumsum([0, *(len(s) for s in self.samples)]),
@@ -156,7 +199,7 @@ def smooth(points, sigma):
 class View:
     """The desired camera path times the inverse of the measured path."""
 
-    def __init__(self, shot, fps, locked, method, amount, preserve, local_weight):
+    def __init__(self, shot, fps, locked, method, amount, preserve, local_weight, smoothing=100, ripple=1):
         self.size = shot.size
         self.model = (ft.SHIFT, ft.SIMILARITY, ft.PERSPECTIVE, ft.PERSPECTIVE)[method - 1]
         raw = shot.path[:, self.model]
@@ -178,24 +221,55 @@ class View:
         self.transform = desired @ np.linalg.inv(raw)
         self.inverse = np.linalg.inv(self.transform)
         self.offset = None
-        if method == 4:
-            measured = shot.data["local"]
-            self.offset = ((0.0 if locked else smooth(measured, sigma)) - measured) * local_weight * 0.01
+        self.raw_local = None
+        if method >= 3:
+            local = shot.data["local"]
+            rows = shot.data.get("rows")
+            if rows is None:
+                rows = np.median(local.reshape(shot.n, GRID[1], GRID[0], 2), axis=2)
+            strength = 1.0 if ripple == 2 else 0.55
+            if method == 4:
+                field = dense_local(local, rows.shape[1])
+                # The mesh already contains most of the line-wise deviation.
+                # Split off its row median before adding the scan-line fit.
+                residual = field - np.median(field, axis=2, keepdims=True)
+                measured = residual * (0.01 * local_weight) + rows[:, :, None] * strength
+            else:
+                measured = np.repeat(rows[:, :, None], GRID[0], axis=2) * strength
+            measured = measured.astype(np.float32).reshape(shot.n, -1, 2)
+            self.raw_local = measured
+            self.offset = (0.0 if locked else smooth(measured, sigma)) - measured
+            # Check all border samples. A bowed vertical edge can expose
+            # transparent pixels even with four valid corner positions.
+            rect = grid(field_size(measured[0]), self.size)
+            border = ((rect == 0) | (rect == np.asarray(self.size))).any(axis=1)
+            rect = rect[border]
+        if smoothing < 100 and not locked:
+            # Let more camera movement through to limit the amount of crop.
+            strength = 0.15 + 0.85 * max(0, smoothing) * 0.01
+            identity = np.eye(3)
+            self.transform = identity + strength * (self.transform - identity)
+            self.inverse = np.linalg.inv(self.transform)
+            if self.offset is not None:
+                self.offset *= strength
         # Test inverse-projected borders rather than merely comparing bounding boxes.
         low, high = 1.0, 6.0
         for _ in range(15):
             zoom = (low + high) * 0.5
             xy = center + (rect - center) / zoom
-            q = ft.project(self.inverse, xy)
             if self.offset is not None:
-                q -= self.offset[:, (GRID[0] * (GRID[1] - 1), GRID[0] * GRID[1] - 1, 0, GRID[0] - 1)]
+                xy = xy - self.offset[:, border]
+            q = ft.project(self.inverse, xy)
             if (q >= -0.0001).all() and (q <= np.array(self.size) + 0.0001).all():
                 high = zoom
             else:
                 low = zoom
         self.zoom = 1.0 if low == 1.0 else high
 
-    def plane(self, coordinates, i, frame_mode, maximum, extra):
+    def scale(self, maximum, margin):
+        return min(maximum, max(1.0, self.zoom * (1 - 2 * margin)))
+
+    def plane(self, coordinates, i, frame_mode, maximum, extra, margin=0):
         delta = self.offset[i] if self.offset is not None else None
         center = np.array(self.size) * 0.5
         if frame_mode == 1:
@@ -204,8 +278,8 @@ class View:
             if delta is not None:
                 xy += sample_field(delta, coordinates, self.size)
             return (xy - center) * extra + center, coordinates
-        zoom = (min(maximum, self.zoom) if frame_mode == 3 else 1.0) * extra
-        crop = min(1.0, zoom / self.zoom)
+        zoom = (self.scale(maximum, margin) if frame_mode == 3 else 1.0) * extra
+        crop = 1.0 if frame_mode == 4 else min(1.0, zoom / self.zoom)
         xy = center + (coordinates - center) * crop
         stable = center + (xy - center) / zoom
         uv = ft.project(self.inverse[i], stable)

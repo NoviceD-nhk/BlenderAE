@@ -617,9 +617,12 @@ def copy_object(src):
                     pic.image["bae_exr_path"] = ""
                 for n in t.nodes:
                     if (
-                        n.get("bae_fx") or n.name in {"BA.Mask", "BA.Flat", "BA.Matte", "BA.FrameMix"}
+                        n.get("bae_fx")
+                        or n.name in {"BA.Mask", "BA.Flat", "BA.Matte", "BA.FrameMix", "BA.Edges"}
                     ) and n.node_tree:
-                        if n.name == "BA.FrameMix":
+                        if n.name == "BA.Edges":
+                            n.node_tree = n.node_tree.copy()
+                        elif n.name == "BA.FrameMix":
                             from . import frame_mix
 
                             n.node_tree = frame_mix.copy(n.node_tree)

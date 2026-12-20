@@ -226,6 +226,7 @@ def route(t, src, stack):
     uv = t.nodes.get("BA.UV")
     if (
         src.name != "BA.FrameMix"
+        and not t.nodes.get("BA.Edges")
         and not uv
         and not maps
         and not any(n.node_tree.get("bae_filter") for n in stack)
@@ -249,6 +250,8 @@ def route(t, src, stack):
                 t.links.new(current, socket)
     if src.name in {"BA.Image", "BA.FrameMix"}:
         t.links.new(current, src.inputs["Vector"])
+        if edge := t.nodes.get("BA.Edges"):
+            t.links.new(current, edge.inputs["Vector"])
     elif src.name == "BA.Flat":
         socket = expose(src)
         if socket is not None:

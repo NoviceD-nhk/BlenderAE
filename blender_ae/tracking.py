@@ -21,6 +21,7 @@ from . import (
     paintdata,
     paths,
     shot,
+    stabilize_edges,
     warp,
     workspace,
 )
@@ -59,7 +60,43 @@ def decorate(t, s, ch):
     if s.name in {"平滑度", "最大缩放", "附加缩放", "局部变形", "羽化", "跟踪点大小", "水平视角"}:
         ch.unit = {"水平视角": "°", "羽化": "px", "跟踪点大小": "px"}.get(s.name, "%")
         ch.step = 0.25
+    if s.name in {"动作安全边距", "更少的裁剪 ↔ 平滑更多"}:
+        ch.unit = "%"
+        ch.step = 0.25
+    if s.name in stabilize_edges.CROP:
+        ch.section = "合成边缘裁剪"
+        ch.unit = "px"
+        ch.step = 1
+    if s.name == "合成输入范围":
+        ch.unit = "秒"
+        ch.step = 0.02
+    if s.name == "合成边缘羽化":
+        ch.unit = "px"
+        ch.step = 1
     ch.keyable = s.name in {"附加缩放", "羽化", "跟踪点大小"}
+
+
+def visible(controls):
+    """Keep conditional options out of the panel, preserving their values and keys."""
+    opts = {ch.label: ch.values()[0] for _, ch in controls}
+    if "取景" not in opts:
+        return controls
+    disabled = set()
+    if opts["取景"] != 4:
+        disabled.update((*stabilize_edges.CROP, "合成输入范围", "合成边缘羽化"))
+    if opts["取景"] != 3:
+        disabled.update(("最大缩放", "动作安全边距"))
+    if opts["取景"] not in {2, 3} or opts["结果"] == 2:
+        disabled.add("更少的裁剪 ↔ 平滑更多")
+    if opts["方法"] < 3:
+        disabled.add("果冻效应波纹")
+    if opts["方法"] != 4:
+        disabled.add("局部变形")
+    if opts["结果"] == 2:
+        disabled.add("平滑度")
+    if opts["方法"] == 1:
+        disabled.add("保留缩放")
+    return [(k, ch) for k, ch in controls if ch.label not in disabled]
 
 
 def helper(g, obj):
@@ -103,10 +140,17 @@ def add(obj, kind):
             g.parameter("平滑度", 50, 0, 1000)
             g.option("方法", 4, ("位置", "位置、缩放和旋转", "透视", "子空间变形"))
             g.boolean("保留缩放")
-            g.option("取景", 3, ("仅稳定", "稳定并裁剪", "稳定、裁剪和自动缩放"))
+            g.option("取景", 3, ("仅稳定", "稳定并裁剪", "稳定、裁剪和自动缩放", "稳定、人工合成边缘"))
             g.parameter("最大缩放", 150, 100, 600)
+            g.parameter("动作安全边距", 0, 0, 45)
             g.parameter("附加缩放", 100, 10, 600)
+            g.option("果冻效应波纹", 1, ("自动减小", "增强减小"))
+            g.parameter("更少的裁剪 ↔ 平滑更多", 100, 0, 100)
             g.parameter("局部变形", 70, 0, 150)
+            g.parameter("合成输入范围", 0.5, 0, 10)
+            g.parameter("合成边缘羽化", 10, 0, 1024)
+            for side in ("左侧", "顶部", "右侧", "底部"):
+                g.parameter(side, 0, 0, 65536)
             data = helper(g, obj)
         elif kind in {PLANAR, SHAPE}:
             ids = masks(obj)
@@ -146,6 +190,7 @@ def refresh(scene, row):
     """Only update the embedded UV grid. Decoding belongs to the analysis command."""
     obj = row.obj
     found = False
+    synthesis = False
     for m in obj.modifiers:
         if m.type != "NODES" or not m.node_group or not m.node_group.get("bae_tracking"):
             continue
@@ -171,11 +216,27 @@ def refresh(scene, row):
             opts["平滑度"],
             bool(opts["保留缩放"]),
             opts["局部变形"],
+            opts.get("更少的裁剪 ↔ 平滑更多", 100) if opts["取景"] in {2, 3} else 100,
+            opts.get("果冻效应波纹", 1),
         )
         view = result.view(*settings)
-        output = (int(opts["取景"]), opts["最大缩放"] * 0.01, opts["附加缩放"] * 0.01)
-        stamp = repr((t.get("bae_shot_id"), i, settings, output))
-        if pts.get("bae_track_stamp") == stamp:
+        output = (
+            int(opts["取景"]),
+            opts["最大缩放"] * 0.01,
+            opts["附加缩放"] * 0.01,
+            opts.get("动作安全边距", 0) * 0.01,
+        )
+        synthesis = output[0] == 4
+        config = (
+            tuple(opts.get(k, 0) for k in ("合成输入范围", "合成边缘羽化", *stabilize_edges.CROP))
+            if synthesis
+            else ()
+        )
+        tex = materials.tree_for(obj).nodes.get("BA.Image")
+        media = tex.image.session_uid if synthesis and tex and tex.image else 0
+        stamp = repr((t.get("bae_shot_id"), i, settings, output, config, media))
+        installed = materials.tree_for(obj).nodes.get(stabilize_edges.NAME)
+        if pts.get("bae_track_stamp") == stamp and bool(installed) == synthesis:
             continue
         coords = shot.grid(GRID, result.size)
         xy, uv = view.plane(coords, i, *output)
@@ -185,13 +246,19 @@ def refresh(scene, row):
         idx = np.empty(len(pts.loops), np.int32)
         pts.loops.foreach_get("vertex_index", idx)
         pts.uv_layers[0].uv.foreach_set("vector", (uv / result.size)[idx].astype(np.float32).ravel())
+        if synthesis:
+            t["bae_donors"] = stabilize_edges.update(row, pts, uv, result, view, i, config) or 0
+        elif "bae_donors" in t:
+            del t["bae_donors"]
         pts["bae_track_stamp"] = stamp
         pts.update()
         pts.update_tag()
         aux.update_tag()
-        zoom = min(output[1], view.zoom) if output[0] == 3 else 1.0
+        zoom = view.scale(output[1], output[3]) if output[0] == 3 else 1.0
         if t.get("bae_auto_scale") != zoom:
             t["bae_auto_scale"] = zoom
+    if not synthesis:
+        stabilize_edges.sync(obj, False)
     if not found and "bae_tracker" in obj:
         del obj["bae_tracker"]
 
@@ -275,8 +342,7 @@ def prepare(scene, row, m):
     if min(frame_size) < 15:
         raise ValueError("视频尺寸太小，缺少可跟踪区域")
     source_index = lambda frame: film.frame_at(scene, row, frame)
-    first = source_index(row.first)
-    last = source_index(row.end - 1)
+    first, last = sorted((source_index(row.first), source_index(row.end - 1)))
     if row.remap:
         samples = [source_index(f) for f in range(row.first, row.end)]
         first, last = min(samples), max(samples)
@@ -496,7 +562,10 @@ def panel(c, y, w, row, m):
         error = t.get("bae_error", 0.0)
         message = f"{count} 帧   ·   平均误差 {error:.2f} px"
         if kind == STABILIZE:
-            message += f"   ·   自动缩放 {t.get('bae_auto_scale', 1.0) * 100:.1f}%"
+            if "bae_donors" in t:
+                message += f"   ·   取样 {t['bae_donors']} 帧"
+            else:
+                message += f"   ·   自动缩放 {t.get('bae_auto_scale', 1.0) * 100:.1f}%"
         if kind == CAMERA:
             message = t.get("bae_solve_method", "") + "   " + message
     elif kind in {PLANAR, SHAPE}:

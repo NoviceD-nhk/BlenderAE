@@ -226,6 +226,13 @@ class Source(Shader):
             update_movie(pic, tex)
             color = tex.outputs["Color"]
             alpha = tex.outputs["Alpha"]
+        if mix_frames and (edge := self.mat.nodes.get("BA.Edges")):
+            fill = self.make("Group")
+            fill.node_tree = edge.node_tree
+            self.wire(uv, fill.inputs["Vector"])
+            self.wire(color, fill.inputs["Color"])
+            self.wire(alpha, fill.inputs["Alpha"])
+            color, alpha = fill.outputs["Color"], fill.outputs["Alpha"]
         if clip or self.mat.nodes.get("BA.Bounds"):
             from . import bounds
 

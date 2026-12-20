@@ -149,6 +149,10 @@ def reset(n):
         from . import icc_fx
 
         icc_fx.reset(n)
+    if n.node_tree.get("bae_local_data") == "GRAIN_STATS":
+        n.node_tree["bae_data_key"] = ""
+        if "bae_grain_ready" in n:
+            del n["bae_grain_ready"]
     for socket, port, ch in parameters(n):
         if ch.drivers():
             continue
@@ -251,6 +255,9 @@ class Record:
         for socket, port, ch in parameters(n):
             if param := params.get(socket.identifier):
                 param.apply(socket, ch, scale, offset)
+        if tree.get("bae_local_data"):
+            row.obj["bae_local_data"] = True
+            tree["bae_data_key"] = ""
         if tree.get("bae_clock"):
             effect_time.initialize(row.obj, n)
         if tree.get("bae_inputs"):

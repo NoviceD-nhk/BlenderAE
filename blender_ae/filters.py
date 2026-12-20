@@ -151,16 +151,11 @@ def blur(g):
         x = g.mul(radius, p("长宽比", 1, 0.1, 10))
         y = radius
         repeat = g.checkbox("重复边缘像素")
-    elif k in {"BILATERAL", "SMART_BLUR", "DENOISE", "DESPECKLE"}:
-        if k == "DENOISE":
-            strength = p("杂色深度减低", 1, 0, 10)
-            x = y = g.mul(3, strength)
-            edge = g.mul(0.18, strength)
-        else:
-            rad = {"BILATERAL": 25, "SMART_BLUR": 3, "DESPECKLE": 1}[k]
-            x = y = g.mul(p("半径", rad, 0, 1000), 3 if k == "DESPECKLE" else 1)
-            thresh = p("阈值", {"BILATERAL": 3, "SMART_BLUR": 25, "DESPECKLE": 0}[k], 0, 255)
-            edge = None if k == "DESPECKLE" else g.maximum(0.0001, g.mul(thresh, 0.01))
+    elif k in {"BILATERAL", "SMART_BLUR", "DESPECKLE"}:
+        rad = {"BILATERAL": 25, "SMART_BLUR": 3, "DESPECKLE": 1}[k]
+        x = y = g.mul(p("半径", rad, 0, 1000), 3 if k == "DESPECKLE" else 1)
+        thresh = p("阈值", {"BILATERAL": 3, "SMART_BLUR": 25, "DESPECKLE": 0}[k], 0, 255)
+        edge = None if k == "DESPECKLE" else g.maximum(0.0001, g.mul(thresh, 0.01))
     else:
         raise ValueError("尚未实现此模糊方式")
     rgb, a = g.gaussian(x, y, repeat, edge, k == "BOX_BLUR")
@@ -171,7 +166,7 @@ def blur(g):
     if k == "DESPECKLE":
         mask = g.op("GREATER_THAN", g.vec("LENGTH", diff), g.div(thresh, 255))
         return g.mix(mask, g.color, rgb)
-    if k in {"BILATERAL", "SMART_BLUR", "DENOISE"}:
+    if k in {"BILATERAL", "SMART_BLUR"}:
         return rgb
     if k == "GLOW":
         luma = g.make("RGBToBW", rgb).outputs[0]
@@ -526,6 +521,10 @@ def build(obj, kind):
 
             module = import_module("." + catalog.FILTER_MODULE[kind], __package__)
             color = module.build(g)
+        elif kind == "DENOISE":
+            from . import denoise
+
+            color = denoise.build(g)
         elif kind in photofx.KINDS:
             color = photofx.build(g)
         elif kind in channels.KINDS:

@@ -106,6 +106,10 @@ def refresh(scene, row):
             from . import exrfx
 
             exrfx.update(scene, row, fx)
+        elif kind == "GRAIN_STATS":
+            from . import grain_samples
+
+            grain_samples.update(scene, row, fx)
         elif kind == "GRAIN":
             from . import grain
 

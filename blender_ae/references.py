@@ -158,6 +158,14 @@ def reference(g, label, uv=None, stretch=1, tile=0, optional=False):
     return node.outputs[0], node.outputs[1]
 
 
+def presence(g, slot):
+    node = g.make("Value")
+    node.name = f"BA.InputPresent.{slot}"
+    node.label = "已指定图层"
+    node.outputs[0].default_value = 0
+    return node.outputs[0]
+
+
 def wire_property(dest, owner, path, raw):
     """Use the material ID for nested sockets. An embedded node tree has no
     independently selectable ID in a driver variable."""
@@ -260,7 +268,10 @@ def choose(scene, obj, fx, slot, source=LOCAL, level=1, force=False):
         fx[f"bae_mode_{slot}"] = 1
         fx.id_data.update_tag()
         return
+    present = fx.node_tree.nodes.get(f"BA.InputPresent.{slot}")
     if source == NONE and fallback(fx, slot) == NONE:
+        if present and present.outputs[0].default_value != 0:
+            present.outputs[0].default_value = 0
         key = f"bae_ref_sig_{slot}"
         if not force and fx.get(key) == NONE:
             return
@@ -293,6 +304,8 @@ def choose(scene, obj, fx, slot, source=LOCAL, level=1, force=False):
             raise ValueError("图层之间的效果引用不能形成循环")
         src = r.obj
     signature = source_signature(obj, src, level)
+    if present and present.outputs[0].default_value != 1:
+        present.outputs[0].default_value = 1
     key = f"bae_ref_sig_{slot}"
     if not force and fx.get(key) == signature and uid(fx, slot) == source:
         return

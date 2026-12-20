@@ -578,6 +578,11 @@ def fx_controls(n, *, shown=False):
                     ch.unit = unit
                     ch.step = {"px": 0.5, "%": 0.5, "°": 0.5, "m": 0.005}.get(unit, ch.step)
                 ch.section = props.get("bae_section_" + socket.identifier, ch.section)
+            if n.node_tree.get("bae_grain_view") and shown:
+                from . import grain_view
+
+                if not grain_view.shown(n, ch.label):
+                    continue
             if n.node_tree.get("bae_temporal"):
                 from . import temporal
 

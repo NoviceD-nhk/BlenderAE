@@ -64,8 +64,16 @@ def init_font(*, reload=False):
     # Load a system UI font without bundling it, or use Blender's CJK fallback.
     import os
 
-    path = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/msyhl.ttc"
-    if path.exists() and not FONT_PATH:
+    paths = (
+        Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/msyhl.ttc",
+        Path("/System/Library/Fonts/PingFang.ttc"),
+        Path("/System/Library/Fonts/STHeiti Light.ttc"),
+    )
+    for path in paths:
+        if FONT_PATH:
+            break
+        if not path.is_file():
+            continue
         try:
             handle = blf.load(str(path))
             if handle > 0:

@@ -463,7 +463,8 @@
 - 参照 [After Effects 的 Photoshop 分层导入说明](https://helpx.adobe.com/after-effects/desktop/import-files/import-still-images/preparing-importing-still-images.html)，PSD 文件夹转为同名预合成。支持嵌套文件夹、组显隐、组透明度和组像素蒙版。隐藏整个文件夹不会关掉里面各层的可见性。无蒙版且完全不透明的「穿透」组默认开 ☀，带蒙版、透明度或独立混合的组默认关 ☀。需要在外层打图钉时可以手动关 ☀。文件夹里的像素层仍可单独更新。
 
 - 可以导入分层 RGB 和灰度 PSD，也能读取相同类型的 PSB。支持 8、16 位整数和 32 位浮点通道，能读未压缩、RLE、ZIP 和带预测的 ZIP。[Adobe 图像资源和图层记录规范](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)说明了不同的图层区和通道结构，32 位预测按[字节分组与行差分规则](https://psd-tools.readthedocs.io/en/stable/_modules/psd_tools/compression.html)还原。
-- 未嵌入配置时，8、16 位以 sRGB 解释，32 位按线性 Rec.709 原色解释。有可读的 RGB ICC 时使用其颜色转换，灰度使用响应曲线。32 位按线性值处理，矩阵转换保留超出 0 至 1 的颜色。高位深和已转换的图片按浮点预乘透明度装入工程，保留原始层的分辨率。钢笔蒙版可以叠加在原始像素蒙版上。
+- 未嵌入配置时，RGB 或灰度的 8、16 位以 sRGB 解释，32 位按线性 Rec.709 原色解释。有可读的 RGB ICC 时使用其颜色转换，灰度使用响应曲线。32 位按线性值处理，矩阵转换保留超出 0 至 1 的颜色。高位深和已转换的图片按浮点预乘透明度装入工程，保留原始层的分辨率。钢笔蒙版可以叠加在原始像素蒙版上。
+- 8、16 位 CMYK 的 PSD 或 PSB 在导入时按图层转为 RGB。黑色油墨、透明度和像素蒙版各自读取。优先按文件内的 CMYK 印刷配置转换，使用四通道查找表。没有可读配置文件时给出提示，按油墨量近似，色彩可能与印刷稿不同。参见 [Adobe 支持的文件格式](https://helpx.adobe.com/after-effects/desktop/get-started/supported-file-formats.html) 和 [Photoshop 文件结构](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)。
 - PSD 矢量蒙版会转换为可编辑的钢笔路径。按 G 拖动顶点或金色手柄，连按 MM 给它们打帧。独立手柄和不等长的联动手柄都会保留。使用「从原 PSD 更新同源图层」时保留已经导入的钢笔路径和图钉动画，只更换像素。像素蒙版羽化、密度和复杂子路径的填充为近似，图层样式和智能对象使用文件中存储的像素。参照 [Photoshop 蒙版及路径定义](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) 和 [AE 蒙版编辑](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animate-shape-paths-and-masks/animating-shape-paths-masks.html)。
 
 在时间轴点「模式」，也可在图层设置里选择。菜单按 [Adobe 的模式分组](https://helpx.adobe.com/after-effects/desktop/work-with-layers/work-with-layer-blending-modes/blending-modes-layer-styles.html) 排列 38 项。「相乘」对应 Photoshop 正片叠底，「屏幕」对应滤色。开启「保留下方透明度」后，颜色只影响已经有图像的部分。两个各有一半不透明度的区域正常叠加时得到 75% 的不透明度，用「Alpha 添加」时得到 100%。
@@ -506,7 +507,7 @@
 
 - 预合成内的图层可以单独打帧。视频的选帧写到时间曲线，较长视频的时间曲线会增加工程大小。跨层引用、嵌套多层的时间效果有一定限制。物理模拟要先转换为关键帧再预合成。
 - 普通图层和三维模型的实时混合模式依赖 EEVEE。
-- 钢笔支持同层多条开放或闭合路径，支持联动和独立手柄，预览描线每段取 48 份，实际裁切在最近的弦上用贝塞尔法线和曲率修正距离。尖角、急弯与自交处仍为近似。图钉基于网格变形。PSD 和 PSB 读取分层 RGB 或灰度栅格内容，单层上限为 6400 万像素，单个通道压缩数据不超过 256 MiB。文字、智能对象、样式、穿透组的复杂混合与高级混合选项还原程度有限。解析依据见 [Adobe PSD 文件格式说明](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)。
+- 钢笔支持同层多条开放或闭合路径，支持联动和独立手柄，预览描线每段取 48 份，实际裁切在最近的弦上用贝塞尔法线和曲率修正距离。尖角、急弯与自交处仍为近似。图钉基于网格变形。PSD 和 PSB 读取分层 RGB、灰度或 8/16 位 CMYK 栅格内容，单层上限为 6400 万像素，单个通道压缩数据不超过 256 MiB。文字、智能对象、样式、穿透组的复杂混合与高级混合选项还原程度有限。解析依据见 [Adobe PSD 文件格式说明](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)。
 - 音频支持时间伸缩与时间重映射。嵌套的伸缩率会相乘，音高跟随播放速度。内外两层各设为 200% 时，外部第 80 帧对应内部第 20 帧。预览直接走 Blender 视口，帧率取决于硬件和场景，最终输出使用 Blender 原生渲染。
 - 本版已在本机 Blender 5.3.1 验证。复杂生产工程建议先在副本中试用。
 

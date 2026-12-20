@@ -90,19 +90,22 @@ def encode_plane(plane, depth, mode, large):
     return pack("H", mode) + payload
 
 
-def deep_psd(path, planes, depth, *, mask=None, profile=None, gray=False, large=False, main=False, uid=5):
+def deep_psd(
+    path, planes, depth, *, mask=None, profile=None, gray=False, cmyk=False, large=False, main=False, uid=5
+):
     h, w = planes.shape[:2]
     number = "Q" if large else "I"
-    header = pack("4sH6sHIIHH", b"8BPS", 1 + large, b"", 1 if gray else 3, h, w, depth, 1 if gray else 3)
+    mode = 4 if cmyk else 1 if gray else 3
+    header = pack("4sH6sHIIHH", b"8BPS", 1 + large, b"", mode, h, w, depth, mode)
     table = bytearray()
     payload = bytearray()
-    keys = [0] if gray else [0, 1, 2]
+    keys = list(range(mode))
     keys.append(-1)
     if mask is not None:
         keys.append(-2)
     for key in keys:
         plane = mask if key == -2 else planes[..., key]
-        compression = {0: 3, 1: 1, 2: 2, -1: 0, -2: 3}[key]
+        compression = {0: 3, 1: 1, 2: 2, 3: 2, -1: 0, -2: 3}[key]
         raw = encode_plane(plane, depth, compression, large)
         table += pack("h" + number, key, len(raw))
         payload += raw
@@ -145,7 +148,7 @@ def deep_psd(path, planes, depth, *, mask=None, profile=None, gray=False, large=
         + chunk(resources)
         + pack(number, len(layer))
         + layer
-        + bytes(2 + w * h * (depth // 8) * (1 if gray else 3))
+        + bytes(2 + w * h * (depth // 8) * mode)
     )
 
 

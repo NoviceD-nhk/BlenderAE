@@ -7,7 +7,6 @@ The native renderer only needs the baked result.
 """
 
 from dataclasses import dataclass
-from itertools import product
 from math import prod
 from struct import unpack_from
 
@@ -119,18 +118,41 @@ def map_curves(v, curves, reverse=False):
 
 
 def clut(v, grid):
-    """Interpolate ICC array in channel order with the last index varying fastest."""
-    shape = np.array(grid.shape[:3])
+    """Tetrahedral interpolation. For CMYK, interpolate between two
+    neighbouring cyan slices of the M/Y/K cube. In an ICC CLUT the
+    last input channel is contiguous and changes fastest.
+    """
+    shape = np.array(grid.shape[:-1])
     if np.any(shape < 2):
         raise ValueError("ICC 颜色表的尺寸无效")
-    p = np.clip(v, 0.0, 1.0) * (shape - 1)
+    p = np.clip(v, 0, 1) * (shape - 1)
     lo = np.minimum(p.astype(np.int32), shape - 2)
     f = p - lo
-    out = np.zeros_like(p)
-    for bits in product((0, 1), repeat=3):
-        weight = np.where(bits, f, 1 - f).prod(axis=1)
-        out += grid[tuple((lo + bits).T)] * weight[:, None]
-    return out
+    flat = grid.reshape(-1, 3)
+    stride = np.cumprod([1, *shape[:0:-1]])[::-1]
+    offset = lo @ stride
+    if len(shape) == 4:
+        near = f[:, :1]
+        f = f[:, 1:]
+        extra = stride[0]
+        stride = stride[1:]
+    order = np.argsort(-f, axis=1)
+    d = stride[order]
+    x, y, z = np.take_along_axis(f, order, 1).T
+    s1, s2, s3 = d.T
+
+    def sample(idx):
+        return (
+            flat[idx] * (1 - x[:, None])
+            + flat[idx + s1] * (x - y)[:, None]
+            + flat[idx + s1 + s2] * (y - z)[:, None]
+            + flat[idx + s1 + s2 + s3] * z[:, None]
+        )
+
+    a = sample(offset)
+    if len(shape) == 4:
+        a += near * (sample(offset + extra) - a)
+    return a
 
 
 def table(data, pos, n, precision):
@@ -142,12 +164,14 @@ def table(data, pos, n, precision):
 
 
 def process(v, tag, to_pcs):
-    if tuple(bounded(tag, 8, 2)) != (3, 3):
-        raise ValueError("ICC 仅支持三通道 RGB")
+    inputs, outputs = bounded(tag, 8, 2)
+    if inputs != v.shape[1] or inputs not in (3, 4) or outputs != 3 or (inputs != 3 and not to_pcs):
+        raise ValueError("ICC 颜色表与输入通道不匹配")
     signature = bytes(tag[:4])
     if signature in (b"mft1", b"mft2"):
         size = tag[10] if len(tag) > 10 else 0
-        v = v @ fixed(tag, 12, 9).reshape((3, 3)).T
+        if inputs == 3:
+            v = v @ fixed(tag, 12, 9).reshape((3, 3)).T
         if signature == b"mft1":
             pos, precision, n, m = 48, 1, 256, 256
         else:
@@ -155,22 +179,22 @@ def process(v, tag, to_pcs):
             pos, precision = 52, 2
         if min(n, m, size) < 2:
             raise ValueError("ICC 输入表或输出表的尺寸无效")
-        v = map_curves(v, table(tag, pos, n * 3, precision).reshape(3, n))
-        pos += n * 3 * precision
-        grid = table(tag, pos, 3 * size**3, precision).reshape(size, size, size, 3)
+        v = map_curves(v, table(tag, pos, n * inputs, precision).reshape(inputs, n))
+        pos += n * inputs * precision
+        grid = table(tag, pos, 3 * size**inputs, precision).reshape((size,) * inputs + (3,))
         v = clut(v, grid)
         return map_curves(v, table(tag, pos + grid.size * precision, m * 3, precision).reshape(3, m))
     if signature != (b"mAB " if to_pcs else b"mBA "):
         raise ValueError("不支持这种 ICC 查找表")
     b, matrix, m, lut, a = ints(tag, 12, 5)
-    if not b or bool(a) != bool(lut) or bool(matrix) != bool(m):
+    if not b or bool(a) != bool(lut) or bool(matrix) != bool(m) or (inputs != 3 and not lut):
         raise ValueError("ICC 颜色转换表缺少配套数据")
 
     def curves(pos, x):
         if not pos:
             return x
         samples = []
-        for _ in range(3):
+        for _ in range(x.shape[1]):
             curve, pos = decode_curve(tag, pos)
             samples.append(curve)
             pos = (pos + 3) & ~3
@@ -180,7 +204,7 @@ def process(v, tag, to_pcs):
         if not lut:
             return x
         header = bounded(tag, lut, 20)
-        shape = (*header[:3], 3)
+        shape = (*header[:inputs], 3)
         grid = table(tag, lut + 20, prod(shape), header[16]).reshape(shape)
         return clut(x, grid)
 
@@ -258,7 +282,8 @@ class Profile:
         if b"bkpt" in self.tags:
             return xyz(self.tags[b"bkpt"])
         try:
-            return self.apply(np.zeros((1, 3)), True, "relative", linear)[0]
+            dark = np.ones((1, 4)) if self.model == b"CMYK" else np.zeros((1, 3))
+            return self.apply(dark, True, "relative", linear)[0]
         except ValueError:
             return np.zeros(3)
 
@@ -286,6 +311,16 @@ def read_tags(blob, model=b"RGB "):
             raise ValueError("ICC 标签位置无效")
         tags[key] = view[pos : pos + length]
     return tags
+
+
+def read_cmyk(blob):
+    # Four-channel press profiles are input transforms for layered image
+    # decoding. The layer inside Blender is always RGB plus independent alpha.
+    tags = read_tags(blob, b"CMYK")
+    if not (b"A2B0" in tags or b"A2B1" in tags):
+        raise ValueError("CMYK 配置文件缺少输入颜色表")
+    white = xyz(tags[b"wtpt"]) if b"wtpt" in tags else D50
+    return Profile(None, (), white, tags, blob[20:24], model=b"CMYK")
 
 
 def gray_curve(blob):
@@ -372,9 +407,12 @@ def convert(
     if intent not in INTENTS:
         raise ValueError("请选择渲染意图")
     pixels = np.asarray(samples, dtype=np.float64)
+    count = 4 if source.model == b"CMYK" else 3
+    if not pixels.ndim or pixels.shape[-1] != count or destination.model == b"CMYK":
+        raise ValueError("颜色配置文件和像素通道不匹配")
     with np.errstate(over="raise", invalid="raise", divide="raise"):
         try:
-            result = source.apply(pixels.reshape(-1, 3), True, intent, lin_src)
+            result = source.apply(pixels.reshape(-1, count), True, intent, lin_src)
             if scene_compensation and source.scene != destination.scene:
                 # Approximate the HDTV image state adjustment on the PCS
                 # luminance. Keep neutral colours neutral and preserve xy.
@@ -391,7 +429,7 @@ def convert(
             result = destination.apply(result, False, intent, lin_dst)
             if not np.isfinite(result).all():
                 raise ValueError("无效的转换结果")
-            result = result.reshape(pixels.shape)
+            result = result.reshape((*pixels.shape[:-1], 3))
             return result.clip(0.0, 1.0) if clip else result
         except (FloatingPointError, np.linalg.LinAlgError, OverflowError) as exc:
             raise ValueError("配置文件中的数值超出范围") from exc

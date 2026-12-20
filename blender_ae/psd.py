@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Offline RGB and grayscale PSD/PSB layer reader for Blender. No external Python dependencies.
+"""Offline RGB, CMYK and grayscale PSD/PSB layer reader for Blender. No external Python dependencies.
 
 Reads the stored layer rasters, not the merged preview. See Adobe Photoshop
 File Formats Specification, Layer and Mask Information section.
@@ -18,6 +18,7 @@ class Reader:
         self.f = f
         self.large = False
         self.gray = False
+        self.cmyk = False
         self.profile = None
         self.gray_curve = None
         self.profile_warning = False
@@ -296,8 +297,14 @@ def resources(reader, depth):
                 data = reader.read(size)
                 if reader.gray:
                     reader.gray_curve = icc.gray_curve(data)
+                elif reader.cmyk:
+                    profile = icc.read_cmyk(data)
+                    profile.apply(np.zeros((1, 4)), True, "relative", False)
+                    reader.profile = profile
                 else:
                     profile = icc.read(data)
+                    if profile.model != b"RGB ":
+                        raise ValueError("配置文件与 RGB 像素不符")
                     # Check availability of the required conversion once.
                     profile.apply(np.zeros((1, 3)), True, "relative", depth == 32)
                     reader.profile = profile
@@ -341,10 +348,17 @@ def layer_block(reader, depth):
 
 def records(reader):
     sig, ver, _, channels, h, w, depth, mode = reader.unpack("4sH6sHIIHH")
-    if sig != b"8BPS" or ver not in (1, 2) or mode not in (1, 3) or depth not in LAYER_KEYS:
-        raise ValueError("请使用 8、16 或 32 位 RGB 或灰度分层 PSD")
+    if (
+        sig != b"8BPS"
+        or ver not in (1, 2)
+        or mode not in (1, 3, 4)
+        or depth not in LAYER_KEYS
+        or (mode == 4 and depth == 32)
+    ):
+        raise ValueError("请使用 RGB、灰度或 8、16 位 CMYK 分层 PSD")
     reader.large = ver == 2
     reader.gray = mode == 1
+    reader.cmyk = mode == 4
     limit = 300000 if reader.large else 30000
     if not (0 < w <= limit and 0 < h <= limit and 0 < channels <= 56):
         raise ValueError("PSD 画布尺寸或通道数量异常")
@@ -390,9 +404,11 @@ def pixels(reader, item, depth, mask_only=False):
         raise ValueError("该 PSD 单层超过 6400 万像素，请先缩小画布")
     pix = np.ones((h, w, 4), np.float32)
     mask = None
+    black = None
     channel_key, info = raster_key(item)
+    wanted = (0, 1, 2, -1, channel_key) + ((3,) if reader.cmyk else ())
     for k, size in item.entries:
-        if size < 2 or k not in (0, 1, 2, -1, channel_key) or (mask_only and k != channel_key):
+        if size < 2 or k not in wanted or (mask_only and k != channel_key):
             reader.skip(size)
             continue
         if size > max(16 * 1024 * 1024, w * h * 5 + 65536) and k != channel_key:
@@ -416,7 +432,12 @@ def pixels(reader, item, depth, mask_only=False):
                     if flags & 4:
                         mask = 1 - mask
             continue
-        pix[:, :, 3 if k == -1 else k] = channel(raw, w, h, depth, reader.large)
+        if k == 3:
+            black = channel(raw, w, h, depth, reader.large)
+        else:
+            pix[:, :, 3 if k == -1 else k] = channel(raw, w, h, depth, reader.large)
+    if reader.cmyk and not mask_only:
+        separate_inks(reader, pix, black)
     if reader.gray:
         pix[:, :, 1:3] = pix[:, :, :1]
     if mask is not None:
@@ -424,6 +445,26 @@ def pixels(reader, item, depth, mask_only=False):
         pix[:, :, 3] *= 1 - (1 - mask) * item.mask_density
     np.clip(pix[:, :, 3], 0, 1, out=pix[:, :, 3])
     return np.ascontiguousarray(pix[::-1]).ravel()
+
+
+def separate_inks(reader, pix, black):
+    """PSD stores the complement of each ink. Negative channel IDs carry
+    alpha and masks and must never be colour converted or inverted."""
+    from . import icc
+
+    if reader.profile is None:
+        if black is not None:
+            pix[:, :, :3] *= black[:, :, None]
+        return
+    target = icc.builtin("linear")
+    rows = pix.reshape(-1, 4)
+    k = black.ravel() if black is not None else None
+    for start in range(0, len(rows), 131072):
+        sl = rows[start : start + 131072, :3]
+        ink = np.empty((len(sl), 4), dtype=np.float64)
+        ink[:, :3] = 1.0 - sl
+        ink[:, 3] = 1.0 - k[start : start + len(sl)] if k is not None else 0
+        sl[:] = icc.convert(ink, reader.profile, target, lin_dst=True)
 
 
 def linearize(reader, data, depth):
@@ -434,7 +475,10 @@ def linearize(reader, data, depth):
     for offset in range(0, len(values), 131072):
         chunk = values[offset : offset + 131072]
         rgb = chunk[:, :3]
-        if reader.profile:
+        if reader.profile and reader.cmyk:
+            # Converted to linear RGB before dropping the separate K plane.
+            pass
+        elif reader.profile:
             rgb[:] = icc.convert(
                 rgb, reader.profile, destination, lin_src=depth == 32, lin_dst=True, clip=False
             )
@@ -453,7 +497,7 @@ def image_from_record(reader, item, depth, mask_only=False):
 
     data = pixels(reader, item, depth, mask_only)
     w, h = item.shape
-    floating = depth > 8 or reader.profile is not None or reader.gray_curve is not None
+    floating = reader.cmyk or depth > 8 or reader.profile is not None or reader.gray_curve is not None
     if floating:
         linearize(reader, data, depth)
     img = bpy.data.images.new(item.name, width=w, height=h, alpha=True, float_buffer=floating)
@@ -466,6 +510,7 @@ def image_from_record(reader, item, depth, mask_only=False):
         img["bae_psd"] = True
         img["bae_depth"] = depth
         img["bae_gray"] = reader.gray
+        img["bae_cmyk"] = reader.cmyk
         img["bae_psd_profile"] = reader.profile is not None or reader.gray_curve is not None
     except Exception:
         bpy.data.images.remove(img)
@@ -485,7 +530,9 @@ def import_psd(scene, filepath, first):
         job.run(first if first is not None else scene.frame_start)
     if job.warning:
         canvas.status["text"] = "已读取像素层，部分样式、智能对象或混合设置需复核"
-    if reader.profile_warning:
+    if reader.cmyk and not reader.profile:
+        canvas.status["text"] = "CMYK 缺少可用的印刷配置文件，已按油墨比例近似转为 RGB"
+    elif reader.profile_warning:
         canvas.status["text"] = "嵌入的颜色配置文件无法读取，按默认色彩空间导入"
     return model.active(scene)
 

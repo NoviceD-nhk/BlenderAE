@@ -173,6 +173,45 @@ def run():
     assert p.tool == "PUPPET" and not point_tools.state.get("modifier")
     yield from press("ESC", xy(0, 0.1))
     assert not p.tool and not paint.errors, paint.errors
+    # A user starting with no pins draws all three joints on the picture.
+    yield from gesture(hit(("viewer", "PIN"), "TOOLS"))
+    yield from gesture(xy(*points[0]))
+    yield from press("LEFTMOUSE", xy(*points[1]), shift=True)
+    yield from press("LEFTMOUSE", xy(*points[2]), shift=True)
+    yield from press("BACK_SPACE", xy(*points[2]))
+    assert not pins() and uid in p.layers, (list(pins()), point_tools.state)
+    yield from press("V", xy(0, 0))
+
+    def vertices():
+        C.view_layer.update()
+        m = p.layers[uid].obj.evaluated_get(C.evaluated_depsgraph_get()).data
+        out = np.empty(3 * len(m.vertices), dtype=np.float32)
+        m.vertices.foreach_get("co", out)
+        return out
+
+    for rig in ("ARM", "LEG", "BODY"):
+        if p.motion_page != "BIND":
+            yield from click(("motion_page", "BIND"))
+        yield from click(("puppet", rig))
+        assert not point_tools.state.get("modifier")
+        for point in points:
+            yield from gesture(xy(*point))
+        mod = p.layers[uid].obj.modifiers[point_tools.state["modifier"]]
+        assert mod.node_group["bae_layerfx"] == rig
+        assert np.allclose(puppet.pose(mod), points, atol=0.025)
+        start = vertices()
+        s.frame_set(12)
+        yield 0.23
+        yield from gesture(xy(*points[2]), xy(-0.55, 0.34))
+        delta = abs(vertices() - start).max()
+        print("手动三点", rig, delta, flush=True)
+        assert delta > 0.25 and puppet.connectors(mod)[puppet.JOINTS[rig][-1]].times() == [0, 12]
+        yield from undo()
+        yield from undo()
+        current()
+        s.frame_set(0)
+        yield 0.25
+    assert not paint.errors, paint.errors
     print("PINRIG PASS", flush=True)
 
 

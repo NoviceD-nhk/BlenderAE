@@ -36,6 +36,12 @@ for tree in ("ShaderNodeTree", "GeometryNodeTree", "CompositorNodeTree"):
     assert not untranslated, untranslated
 s = addon.engine.new_scene()
 assert s.bae.version == 1
+bpy.context.window.scene = s
+assert bpy.ops.bae.create(form="LIGHT", light_type="SPOT", light_power=352, spot_blend=0.23) == {"FINISHED"}
+lamp = addon.model.active(s)
+assert lamp.kind == "LIGHT" and lamp.obj.data.type == "SPOT" and lamp.obj.data.energy == 352
+assert abs(lamp.obj.data.spot_blend - 0.23) < 0.0001
+assert import_module(module + ".gizmo").RADIUS > 0
 result = bpy.ops.preferences.addon_disable(module=module)
 assert "FINISHED" in result and not hasattr(bpy.types.Scene, "bae")
 result = bpy.ops.preferences.addon_enable(module=module)

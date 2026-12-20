@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from math import floor
 
-from . import animation, icons, markers, materials, model, workspace
+from . import animation, icons, levels, markers, materials, model, waveforms, workspace
 from . import canvas as ui
 from .canvas import (
     BG,
@@ -341,9 +341,12 @@ def layer_row(c, p, r, i, y, left, tr, bg):
     c.hit(58, y, flags - 85, ROW, "select", r.name)
     for x, key, glyph, on in (
         (7, "enabled", "UI_VISIBILITY", r.enabled),
+        (20, "audio_switch", "UI_SPEAKER", levels.enabled(r)),
         (33, "solo", "", r.solo),
         (46, "locked", "UI_LOCK", r.locked),
     ):
+        if key == "audio_switch" and (r.kind == "SOUND" or not levels.present(r)):
+            continue
         hot = c.hover == ("flag", r.name, key)
         if key == "enabled" and r.kind == "SOUND":
             x, glyph = 20, "UI_SPEAKER"
@@ -477,6 +480,8 @@ def draw_time(c, ctx):
             continue
         rows.append((i, r, None))
         rows.extend((i, r, ch) for ch in property_rows(r))
+        if "W" in r.expanded and levels.present(r):
+            rows.extend(((i, r, "wave"), (i, r, "skip"), (i, r, "skip")))
     bottom = h - FOOT
     c.rect(0, HEAD, left, bottom - HEAD, TOP)
     maximum = max(0, len(rows) * ROW - (bottom - HEAD))
@@ -484,6 +489,13 @@ def draw_time(c, ctx):
     c.top, c.bottom = HEAD, bottom
     for j, (i, r, prop) in enumerate(rows):
         y = y0 + j * ROW
+        if prop == "skip":
+            continue
+        if prop == "wave":
+            if y + ROW * 3 > HEAD and y < bottom:
+                c.row_hits.append((y, y + ROW * 3, r.name))
+                waveforms.timeline(c, r, tr, y, ROW * 3)
+            continue
         if y + ROW <= HEAD or y >= bottom:
             continue
         center = y + ROW * 0.5

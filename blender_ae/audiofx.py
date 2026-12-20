@@ -345,6 +345,7 @@ def install(scene, row, data, digest):
             engine.update_media(scene, row)
         except Exception:
             if created:
+                strip.driver_remove("volume")
                 scene.sequence_editor.strips.remove(strip)
                 row.sound = ""
             else:
@@ -368,6 +369,7 @@ def sync(scene, row):
                 strip.sound = original
                 engine.update_media(scene, row)
             else:
+                strip.driver_remove("volume")
                 scene.sequence_editor.strips.remove(strip)
                 row.sound = ""
             drop(old)

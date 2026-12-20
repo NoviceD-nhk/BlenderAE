@@ -306,6 +306,9 @@ def attach_audio(scene, obj, filepath, first):
         if silent and not silent.users:
             bpy.data.sounds.remove(silent)
         raise ValueError("素材没有可读取的音轨")
+    from . import levels
+
+    levels.ensure(obj)
     strip.show_waveform = True
     # Match layer time. Pitch correction inserts a moving transient delay.
     strip.pitch_correction = False
@@ -397,11 +400,9 @@ def update_media(scene, row):
                     keys[-1].timeline_frame = offset + duration
             strip.right_handle = min(row.end, offset + strip.content_duration)
             strip.left_handle = min(row.first, strip.right_handle - 1)
-        if row.kind == "SOUND":
-            # A strip is owned by a scene. Drive volume from this layer's object.
-            fc = strip.driver_add("volume")
-            bind(fc.driver, row.obj, "color[3]", "gain")
-            fc.driver.expression = "gain"
+        from . import levels
+
+        levels.bind(strip, row, row.obj)
     if row.kind != "MOVIE" or not row.obj:
         return
     t = materials.tree_for(row.obj)
@@ -506,7 +507,9 @@ def refresh(scene):
                 r.obj.delta_location.z = z
         strip = sound_strip(scene, r)
         if strip:
-            strip.mute = not enabled
+            from . import levels
+
+            strip.mute = not levels.enabled(r) or (solo and not r.solo)
     switch_camera(scene)
     from . import markers
 
@@ -679,6 +682,7 @@ def duplicate(scene, row, cut=None):
         "origin",
         "stretch",
         "enabled",
+        "audio_switch",
         "solo",
         "expanded",
         "vis_channels",

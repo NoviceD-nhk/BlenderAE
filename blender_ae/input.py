@@ -65,6 +65,8 @@ def keyboard(ctx, event):
     k = event.type
     from . import toolbar
 
+    if k != "L":
+        previous.pop("audio", None)
     if event.ctrl and k in {"SLASH", "NUMPAD_SLASH"}:
         return ("source_place",)
     if k == "H" and event.ctrl and event.shift:
@@ -101,6 +103,14 @@ def keyboard(ctx, event):
         if k == "RIGHT_ARROW":
             return ("step", 1)
         return None
+    if k == "L" and not event.alt:
+        now = time.monotonic()
+        last = previous.pop("audio", None)
+        if last and last[0] == ctx.scene.session_uid and now - last[1] < 0.5:
+            return ("props", "W", event.shift, last[2])
+        rows = model.selection(ctx.scene) or ctx.scene.bae.layers
+        previous["audio"] = (ctx.scene.session_uid, now, {r.name: r.expanded for r in rows})
+        return ("props", "D", event.shift)
     if k in {"A", "P", "S", "R", "T", "U", "E", "M"} and not event.alt:
         return ("props", "V" if k == "M" else k, event.shift)
     if k in {"LEFT_BRACKET", "RIGHT_BRACKET"}:
@@ -770,6 +780,7 @@ def register():
             "T",
             "U",
             "E",
+            "L",
             "M",
             "SPACE",
             "PAGE_UP",

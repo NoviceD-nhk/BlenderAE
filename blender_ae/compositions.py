@@ -292,7 +292,7 @@ def remove_proxies(scene, uid):
 
 
 def update_media(scene, path, child, obj):
-    if child.kind == "MOVIE" and obj.active_material:
+    if child.kind == "MOVIE" and not obj.get("bae_audio_only") and obj.active_material:
         t = obj.active_material.node_tree
         n = t.nodes.get("BA.Image") if t else None
         if n:
@@ -318,16 +318,14 @@ def update_media(scene, path, child, obj):
     strip = scene.sequence_editor and scene.sequence_editor.strips.get(obj.get("bae_strip", ""))
     if not strip:
         return
-    if any(not permitted(sc, r) for sc, r in path) or not permitted(child.id_data, child):
-        strip.mute = True
-        return
-    from . import audio_time
+    from . import audio_time, levels
 
-    strip.mute = False
-    if child.kind == "SOUND":
-        driver = strip.driver_add("volume").driver
-        engine.bind(driver, obj, "color[3]", "gain")
-        driver.expression = "gain"
+    levels.bind(strip, child, obj, path)
+    strip.mute = any(not levels.audible(sc, r) for sc, r in path) or not levels.audible(
+        child.id_data, child
+    )
+    if strip.mute:
+        return
     if audio_time.sync(strip, path + [(child.id_data, child)]):
         return
     low, high = -1e8, 1e8
@@ -465,28 +463,33 @@ def audio_layers(scene, path):
     from . import audiofx
 
     source = path[-1][1].source
+    from . import levels
+
     for child in source.bae.layers:
-        if child.source:
-            audio_layers(scene, path + [(source, child)])
-        src = engine.sound_strip(source, child)
-        if not src:
+        if not levels.present(child):
             continue
-        if child.kind == "SOUND":
-            obj = child.obj.copy()
-            native_time_curve(obj, path)
-        else:
-            obj = bpy.data.objects.new("· " + child.title, None)
+        # The outer mix needs one gain property per occurrence, evaluated
+        # in that occurrence's clock, even when its picture is flattened.
+        src = engine.sound_strip(source, child)
+        obj = child.obj.copy()
+        native_time_curve(obj, path)
         engine.container(scene).objects.link(obj)
         obj[TAG] = path[0][1].name
         obj["bae_route"] = "/".join([r.name for _, r in path[1:]] + [child.name])
         obj["bae_audio_only"] = True
         obj.hide_select = obj.hide_render = obj.hide_viewport = True
-        obj["bae_strip"] = audiofx.attach(scene, obj, src.sound, 0).name
-        update_media(scene, path, child, obj)
+        levels.ensure(obj)
+        if src:
+            obj["bae_strip"] = audiofx.attach(scene, obj, src.sound, 0).name
+            update_media(scene, path, child, obj)
+        if child.source:
+            audio_layers(scene, path + [(source, child)])
 
 
 def owners(obj):
     yield obj
+    if obj.get("bae_audio_only"):
+        return
     if obj.get("bae_adjust_tree"):
         from . import adjustment
 
@@ -513,7 +516,7 @@ def clock_proxy(obj, chain, src, child):
         track = ad.nla_tracks.get("合成时间") if ad else None
         if track and track.strips:
             write_time(track.strips[0], chain)
-    if not child.source:
+    if not child.source or obj.get("bae_audio_only"):
         return True
     from . import projected
 
@@ -531,6 +534,10 @@ def clock_proxy(obj, chain, src, child):
 def retime(scene, row, *, timing=True):
     if not row.source or not row.obj:
         return
+    from . import levels
+
+    if levels.present(row):
+        levels.ensure(row.obj)
     surface = row.kind == "FLAT" or row.stage
     if surface and timing:
         from . import flat, projected

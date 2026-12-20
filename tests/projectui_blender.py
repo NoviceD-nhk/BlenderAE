@@ -14,6 +14,8 @@ runpy.run_path(str(root / "tools/launch.py"))
 from ui_events import WORK, gesture, hit, panel, press, wait_hit
 
 from blender_ae import (
+    animation,
+    engine,
     model,
     paint,
     workspace,
@@ -190,6 +192,31 @@ def run():
     yield from gesture(hit(("footage", "back"), "FOOTAGE"))
     assert len(bpy.data.images) == count and not footage.area(C)
     assert s.frame_current == 43 and not paint.errors, paint.errors
+
+    from blender_ae import levels
+
+    assert bpy.ops.bae.load(filepath=str(WORK / "音频电平.wav")) == {"FINISHED"}
+    uid = model.active(s).name
+    yield 0.55
+    xy = hit(("bar", uid))
+    yield from press("L", xy)
+    print("level", p.layers[uid].expanded, flush=True)
+    assert p.layers[uid].expanded == "D"
+    yield from press("L", xy)
+    yield 0.5
+    assert p.layers[uid].expanded == "W", p.layers[uid].expanded
+    assert not paint.errors, paint.errors
+    bpy.ops.screen.screenshot(filepath=str(WORK / "audui.png"))
+    yield from gesture(hit(("flag", uid, "enabled")))
+    assert not levels.enabled(p.layers[uid]) and engine.sound_strip(s, p.layers[uid]).mute
+    yield from press("L", xy)
+    v = yield from wait_hit(("value", uid, "D", 0))
+    yield from gesture(v, (v[0] - 55, v[1]))
+    ch = animation.channels(p.layers[uid])["D"]
+    print("new", ch.values(), flush=True)
+    assert ch.values()[0] < -2.0
+    yield from gesture(hit(("clock", uid, "D")))
+    assert ch.times() == [43] and not paint.errors, paint.errors
 
     print("PROJECTUI PASS", flush=True)
 

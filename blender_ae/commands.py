@@ -35,10 +35,18 @@ def set_work(s, side, t):
         s.frame_preview_end = min(s.frame_end, max(t, s.frame_preview_start))
 
 
-def show_props(s, key, append=False):
+def show_props(s, key, append=False, previous=None):
     rows = model.selection(s)
     if not rows:
         rows = list(s.bae.layers)
+    if key in {"D", "W"}:
+        from . import levels
+
+        rows = [r for r in rows if levels.present(r)]
+    if previous:
+        for r in rows:
+            if r.name in previous:
+                r.expanded = previous[r.name]
     opened = any(key in r.expanded for r in rows)
     for r in rows:
         if append:
@@ -403,7 +411,7 @@ def _run(ctx, cmd):
         return OK
     elif op == "expand":
         row = p.layers[args[0]]
-        row.expanded = "" if row.expanded else "APRSTIVL" + ("M" if row.remap else "")
+        row.expanded = "" if row.expanded else "APRSTIVLD" + ("M" if row.remap else "")
     elif op == "step":
         s.frame_set(t + args[0])
     elif op in {"first", "last"}:
@@ -428,12 +436,17 @@ def _run(ctx, cmd):
         bpy.ops.screen.screen_full_area(use_hide_panels=True)
     elif op == "props":
         show_props(s, *args)
+    elif op == "hide_waveform":
+        row = p.layers[args[0]]
+        row.expanded = row.expanded.replace("W", "")
     elif op == "flag":
         row = p.layers[args[0]]
         attr = args[1]
         if row.locked and attr != "locked":
             return UI
-        setattr(row, attr, not getattr(row, attr))
+        from . import levels
+
+        levels.toggle(row, attr)
         if attr == "locked" and row.locked:
             row.selected = False
             if p.focus == row.name:

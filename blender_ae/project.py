@@ -134,8 +134,16 @@ def remember(row, *, label=""):
 
 def migrate():
     """Older project files only kept a reference on each layer."""
+    from . import compositions, levels
+
     for scene in list(scenes()):
         for row in scene.bae.layers:
+            if row.obj and levels.LEVEL not in row.obj and levels.present(row):
+                levels.ensure(row.obj)
+                if row.source:
+                    compositions.rebuild(scene, row)
+                if strip := engine.sound_strip(scene, row):
+                    levels.bind(strip, row, row.obj)
             if row.managed and row.obj and not row.asset_id and (row.path or row.kind == "SOLID"):
                 remember(row)
 

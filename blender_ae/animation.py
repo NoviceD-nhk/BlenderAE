@@ -292,6 +292,12 @@ def channels(row):
         return {}
 
     def with_time(channels):
+        from . import levels
+
+        if levels.LEVEL in obj and levels.present(row):
+            channels["D"] = Channel(
+                obj, levels.LEVEL, "音频电平", step=0.1, unit=" dB", lower=-96, upper=12, custom=True
+            )
         if row.remap:
             channels["M"] = Channel(
                 obj, "bae_seconds", "时间重映射", step=0.01, unit="s", lower=0, custom=True

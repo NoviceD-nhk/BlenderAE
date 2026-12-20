@@ -506,18 +506,19 @@ def pen_handles(ctx, r):
                 yield i, p, sign, xy
 
 
-def draw_path(c, ctx, r):
+def segments(ctx, r):
     pts, tangents = path_geometry(r)
     n = editing_mask(r)
     entering = in_handles(n, tangents)
     closed = bool(n and paths.is_closed(n, paths.selected(n)))
+    projected_surface = mask_surface(ctx, r.obj)
     for i in range(len(pts) - (0 if closed else 1)):
         j = (i + 1) % len(pts)
         a, b = pts[i], pts[j]
         ha, hb = tangents[i], -entering[j]
         start = project(ctx, r.obj, a)
         curved = ha.length + hb.length > 1e-6
-        steps = deform.CURVE_STEPS if curved or mask_surface(ctx, r.obj) else 1
+        steps = deform.CURVE_STEPS if curved or projected_surface else 1
         for step in range(1, steps + 1):
             p = b
             if step < steps:
@@ -528,17 +529,73 @@ def draw_path(c, ctx, r):
                     p = a.lerp(b, step / steps)
             end = project(ctx, r.obj, p)
             if start is not None and end is not None:
-                segment = (*c.coords(*start), *c.coords(*end))
-                c.line(*segment, "102a45", 3)
-                c.line(*segment, "7bc8ff", 1.25)
+                yield i, start, end, step, steps
             start = end
+
+
+def nearest_segment(lines, xy, radius):
+    best = None
+    for j, a, b, step, steps in lines:
+        d = b - a
+        t = max(0, min(1, (xy - a).dot(d) / max(1e-8, d.length_squared)))
+        q = a + t * d
+        dist = (q - xy).length
+        if dist < radius:
+            radius = dist
+            best = (j, (step - 1 + t) / steps, q)
+    return best
+
+
+def parameter(ctx, r, j, t, pos):
+    # Perspective, mesh pins and corner pin can change distances on screen.
+    # Refine the time on the source curve at the unprojected pointer.
+    pts, arms = path_geometry(r)
+    inside = in_handles(editing_mask(r), arms)
+    k = (j + 1) % len(pts)
+    a, b = pts[j], pts[k]
+    v, w = arms[j], inside[k]
+    delta = b - a
+    if v.length + w.length < 1e-6:
+        return max(0.0001, min(0.9999, (Vector(pos) - a).dot(delta) / max(delta.length_squared, 1e-8)))
+    for _ in range(5):
+        u = 1 - t
+        point = a + delta * (t * t * (1 + 2 * u)) + 3 * t * u * (v * u + w * t)
+        tangent = 6 * t * u * delta + 3 * u * (1 - 3 * t) * v + 3 * t * (2 - 3 * t) * w
+        if tangent.length_squared < 1e-9:
+            break
+        step = (Vector(pos) - point).dot(tangent) / tangent.length_squared
+        t = max(0.0001, min(0.9999, t + max(-0.05, min(0.05, step))))
+    return t
+
+
+def draw_path(c, ctx, r):
+    lines = list(segments(ctx, r))
+    for _, start, end, _, _ in lines:
+        segment = (*c.coords(*start), *c.coords(*end))
+        c.line(*segment, "102a45", 3)
+        c.line(*segment, "7bc8ff", 1.25)
+    near_arm = False
+    hover = state.get("pen_hover")
+    radius = 12 * ctx.preferences.system.ui_scale
     for _, vertex, _, xy in pen_handles(ctx, r):
         p = project(ctx, r.obj, vertex)
         if p is not None:
+            if hover and (xy - hover).length < radius:
+                near_arm = True
             x, y = c.coords(*xy)
             c.line(*c.coords(*p), x, y, "ffcb68", 1)
             c.dot(x, y, 4, "382f1d")
             c.dot(x, y, 2.9, "ffcb68")
+    if not hover or near_arm or not editing_mask(r):
+        return
+    minus = any((xy - hover).length < radius for tag, xy in projected(ctx, r))
+    if minus or nearest_segment(lines, hover, radius * 0.65):
+        x, y = c.coords(*hover)
+        x, y = x + 14, y + 12
+        c.rect(x - 6, y - 6, 12, 12, "0a162c")
+        c.rect(x - 4, y - 1, 8, 2, "e1f2ff")
+        if not minus:
+            c.rect(x - 1, y - 4, 2, 8, "e1f2ff")
 
 
 def brush_modifier(r):
@@ -550,7 +607,14 @@ def brush_modifier(r):
 
 def brush_hover(ctx, event):
     r = current(ctx)
-    if r and brush_modifier(r):
+    if r and ctx.scene.bae.tool == "PEN":
+        state["pen_hover"] = (
+            None
+            if (event.ctrl or event.alt or event.shift)
+            else Vector((event.mouse_region_x, event.mouse_region_y))
+        )
+        ctx.area.tag_redraw()
+    elif r and brush_modifier(r):
         state["cursor"] = unproject(ctx, r.obj, event.mouse_x, event.mouse_y)
         ctx.area.tag_redraw()
 
@@ -610,7 +674,7 @@ def draw():
             c.dot(x, y, 2, "6d4421")
     if pen:
         message = (
-            f"{paths.title(paths.selected(editing_mask(r)))}  ·  Alt 拖动拆分手柄  ·  Shift 单击另画路径"
+            f"{paths.title(paths.selected(editing_mask(r)))}  ·  点线加点  ·  点顶点删除  ·  Alt 转换  ·  Shift 另画"
             if editing_mask(r)
             else "单击定点  ·  拖出曲线  ·  回车闭合  ·  Shift 回车保留开放路径"
         )
@@ -733,6 +797,42 @@ class BAE_OT_points(bpy.types.Operator):
                     if event.alt and paths.split_arm(r, which, i):
                         self.split = (which, i)
                     self.tag, self.handle_sign = paths.arm_key(n, which, i, side)
+                if not arm:
+                    state.pop("pen_hover", None)
+                    self.press_xy = Vector((event.mouse_x, event.mouse_y))
+                    self.pen_mode = ""
+                    self.pen_started = False
+                    j = int(self.tag.rsplit(":", 1)[1]) if self.tag else None
+                    t = 0.5
+                    if j is None:
+                        xy = Vector((event.mouse_region_x, event.mouse_region_y))
+                        hit = nearest_segment(segments(ctx, r), xy, closest * 0.65)
+                        if hit:
+                            j, t, _ = hit
+                            t = parameter(ctx, r, j, t, pos)
+                            self.pen_mode = (
+                                "MOVE" if event.ctrl and event.alt else "BEND" if event.ctrl else "INSERT"
+                            )
+                    elif event.alt:
+                        self.pen_mode = "MOVE" if event.ctrl else "CONVERT"
+                    else:
+                        self.pen_mode = "VERTEX" if event.ctrl else "DELETE"
+                    if self.pen_mode in {"MOVE", "BEND", "CONVERT", "INSERT"}:
+                        from . import path_edit
+
+                        try:
+                            if self.pen_mode == "INSERT":
+                                path_edit.insert(r, j, t)
+                                finish(ctx, sync=False)
+                                return {"FINISHED"}
+                            self.pen_gesture = path_edit.Gesture(
+                                r, ctx.scene.frame_current, self.pen_mode, j, pos, t
+                            )
+                        except ValueError as ex:
+                            self.report({"WARNING"}, str(ex))
+                            return {"CANCELLED"}
+                        ctx.window_manager.modal_handler_add(self)
+                        return {"RUNNING_MODAL"}
         if ctx.scene.bae.tool == "POINT" and not close_path:
             self.tag = state.get("modifier", "")
         if self.tag:
@@ -843,6 +943,53 @@ class BAE_OT_points(bpy.types.Operator):
                 # An unfinished path is editor state. Closing it creates one undo step.
                 return {"CANCELLED"}
             return {"RUNNING_MODAL"}
+        if getattr(self, "pen_mode", ""):
+            from . import path_edit
+
+            if not r:
+                return {"CANCELLED"}
+            gest = getattr(self, "pen_gesture", None)
+            done = event.type == "LEFTMOUSE" and event.value == "RELEASE"
+            if event.type == "MOUSEMOVE":
+                if (
+                    not self.pen_started
+                    and (Vector((event.mouse_x, event.mouse_y)) - self.press_xy).length
+                    < 3 * ctx.preferences.system.ui_scale
+                ):
+                    return {"RUNNING_MODAL"}
+                self.pen_started = True
+            if gest:
+                if event.type in {"ESC", "RIGHTMOUSE", "WINDOW_DEACTIVATE"}:
+                    gest.cancel(r)
+                    finish(ctx, sync=False)
+                    return {"CANCELLED"}
+                try:
+                    if event.type == "MOUSEMOVE":
+                        pos = unproject(ctx, r.obj, event.mouse_x, event.mouse_y)
+                        if pos:
+                            gest.move(r, pos)
+                            from . import layer_stack
+
+                            layer_stack.interactive(ctx, r)
+                            workspace.redraw(ctx)
+                    if done:
+                        if not gest.moved and gest.mode == "CONVERT":
+                            gest.move(r)
+                        finish(ctx, sync=False)
+                        return {"FINISHED"} if gest.moved else {"CANCELLED"}
+                except ValueError as ex:
+                    gest.cancel(r)
+                    self.report({"WARNING"}, str(ex))
+                    return {"CANCELLED"}
+                return {"RUNNING_MODAL"}
+            if done and not self.pen_started and self.pen_mode == "DELETE":
+                try:
+                    path_edit.remove(r, int(self.tag.rsplit(":", 1)[1]))
+                except ValueError as ex:
+                    self.report({"INFO"}, str(ex))
+                    return {"CANCELLED"}
+                finish(ctx, sync=False)
+                return {"FINISHED"}
         ch = animation.resolve(r, self.tag) if r else None
         if not ch:
             return {"CANCELLED"}

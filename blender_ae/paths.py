@@ -62,8 +62,28 @@ def graph_incoming(g, n, i, j):
     return g.scale(arm, -factor) if arm and factor != -1 else arm
 
 
+def spare(n, slot):
+    # Input indices are part of animation and driver data paths. Removing a
+    # socket in the middle silently transfers later curves to the wrong point.
+    # Park a removed vector until another edit needs it, preserving indices.
+    port = n.node_tree.interface.items_tree[slot.name]
+    slot.hide = True
+    port.hide_value = True
+    port.name = ".备用向量 " + port.identifier
+    n["bae_spare"] = int(n.get("bae_spare", 0)) + 1
+
+
 def add_point(n, i, key, p):
-    port = d.new_socket(n.node_tree, name(i, key), "NodeSocketVector")
+    port = None
+    if n.get("bae_spare", 0) > 0:
+        port = next((s for s in n.node_tree.interface.items_tree if s.name.startswith(".备用向量 ")), None)
+    if port:
+        port.name = name(i, key)
+        port.hide_value = False
+        n.inputs[port.name].hide = False
+        n["bae_spare"] -= 1
+    else:
+        port = d.new_socket(n.node_tree, name(i, key), "NodeSocketVector")
     port.default_value = (*p[:2], 0)
     n.inputs[port.name].default_value = port.default_value
 
@@ -74,7 +94,7 @@ def arm_key(n, i, j, side):
     return tag(i, key), 1 / factor
 
 
-def split_arm(row, i, j):
+def split_arm(row, i, j, *, defer=False):
     """Copy a mirrored handle including its animated easing before splitting."""
     from . import keys
 
@@ -103,7 +123,8 @@ def split_arm(row, i, j):
         for pt, entry in zip(fc.keyframe_points, points):
             entry.write(pt, entry.t, 1, factor, entry)
         fc.update()
-    rebuild(row.obj, n)
+    if not defer:
+        rebuild(row.obj, n)
     return True
 
 
@@ -113,8 +134,7 @@ def undo_arm(row, i, j):
     if not ch:
         return
     ch.disable()
-    interface = n.node_tree.interface
-    interface.remove(interface.items_tree[name(i, f"入手柄 {j + 1}")])
+    spare(n, socket(n, i, f"入手柄 {j + 1}"))
     rebuild(row.obj, n)
 
 

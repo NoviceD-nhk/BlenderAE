@@ -1120,7 +1120,7 @@ class BAE_OT_view_key(bpy.types.Operator):
                 ui.active_panel = c.id
             cmd = c.find(*point(ctx, event, c))
             if event.type == "MOUSEMOVE":
-                if ctx.scene.bae.tool == "CORNER":
+                if ctx.scene.bae.tool in {"CORNER", "PEN"}:
                     from . import point_tools
 
                     point_tools.brush_hover(ctx, event)

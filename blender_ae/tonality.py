@@ -12,6 +12,23 @@ CLIP = ("剪切以输出黑色", "剪切以输出白色")
 KINDS = {"LEVELS", "LEVELS_RGB", "CURVES"}
 MAPPING = "BA.ToneRGB"
 ALPHA = "BA.ToneAlpha"
+SELECTIVE = ("色相与饱和度", "色相与色相", "色相与亮度", "亮度与饱和度", "饱和度与饱和度")
+HUE_AXES = range(5, 8)
+SECTION = "色相饱和度曲线"
+
+
+def mapping_name(index):
+    if 5 <= index < 10:
+        return "BA.ToneSelect" + str(index - 5)
+    return ALPHA if index == 4 else MAPPING
+
+
+def rgb_count(t):
+    return 4 if t.get("bae_lumetri") else 5
+
+
+def registered(t):
+    return t.get("bae_curves") or t.get("bae_lumetri")
 
 
 def levels(g):
@@ -79,11 +96,11 @@ def curves(g):
 
 
 def curve(t, index):
-    node = t.nodes.get(ALPHA if index == 4 else MAPPING)
+    node = t.nodes.get(mapping_name(index))
     if not node or not hasattr(node, "mapping"):
         raise ValueError("曲线节点已在节点编辑器中更改")
     mapping = node.mapping
-    return mapping, mapping.curves[(3, 0, 1, 2, 0)[index]]
+    return mapping, mapping.curves[(3, 0, 1, 2)[index] if index < 4 else 0]
 
 
 def set_points(t, index, values, style="AUTO"):
@@ -104,6 +121,10 @@ def set_points(t, index, values, style="AUTO"):
 def reset(t):
     from . import curve_motion
 
-    for index in range(5):
+    for index in range(rgb_count(t)):
         curve_motion.discard(t, index)
         set_points(t, index, [(0, 0), (1, 1)])
+    if t.get("bae_lumetri"):
+        for index in range(5, 10):
+            curve_motion.discard(t, index)
+            set_points(t, index, [(0, 0.5), (1, 0.5)])

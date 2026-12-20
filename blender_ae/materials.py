@@ -220,7 +220,7 @@ def effects(obj):
 
 
 def rewire(obj, stack):
-    if any(n.node_tree.get("bae_curves") for n in stack):
+    if any(n.node_tree.get("bae_curves") or n.node_tree.get("bae_lumetri") for n in stack):
         obj["bae_tone_curves"] = True
     elif "bae_tone_curves" in obj:
         del obj["bae_tone_curves"]
@@ -591,7 +591,15 @@ def fx_controls(n, *, shown=False):
                 from . import temporal
 
                 temporal.control(n, ch)
+            if n.node_tree.get("bae_lumetri") and socket.name == "通道":
+                ch.keyable = False
             yield f"fx:{uid}:{socket.identifier}", ch
+            if n.node_tree.get("bae_lumetri") and socket.name in {"通道", "启用色相饱和度曲线"}:
+                from . import curve_motion
+
+                for tag, point in curve_motion.controls(n, shown):
+                    if (socket.name == "通道") == (point.index < 5):
+                        yield tag, point
     if n.node_tree.get("bae_curves"):
         from . import curve_motion
 

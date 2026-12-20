@@ -94,8 +94,8 @@ def points(t, i):
 
 
 def encode(t):
-    arrays = [points(t, i) for i in range(5)]
-    if arrays[-1] == [(0, 0), (255, 255)]:
+    arrays = [points(t, i) for i in range(tonality.rgb_count(t))]
+    if len(arrays) == 5 and arrays[-1] == [(0, 0), (255, 255)]:
         arrays.pop()
     parts = [pack(">HH", 4, len(arrays))]
     for pairs in arrays:
@@ -107,8 +107,8 @@ def encode(t):
 
 
 def encode_amp(t):
-    arrays = [bytes(map(quant, cm.response(t, i))) for i in range(5)]
-    if arrays[-1] == bytes(RAMP):
+    arrays = [bytes(map(quant, cm.response(t, i))) for i in range(tonality.rgb_count(t))]
+    if len(arrays) == 5 and arrays[-1] == bytes(RAMP):
         arrays.pop()
     return b"".join(arrays)
 
@@ -123,9 +123,9 @@ def load(n, filename, frame):
     data = read(filename)
     t = n.node_tree
     # Validate the complete file and both native nodes before mutating a channel.
-    for i in range(5):
+    for i in range(tonality.rgb_count(t)):
         tonality.curve(t, i)
-    for i, values in enumerate(data):
+    for i, values in enumerate(data[: tonality.rgb_count(t)]):
         cm.replace(t, i, values, "VECTOR" if len(values) == 256 else "AUTO", frame)
         n[cm.ACTIVE + str(i)] = 0
     n["bae_pencil"] = Path(filename).suffix.lower() == ".amp"
@@ -135,7 +135,7 @@ def effect(ctx, uid, fx):
     row = ctx.scene.bae.layers.get(uid)
     if row and not row.locked and row.obj:
         for n in materials.effects(row.obj):
-            if n.get("bae_fx") == fx and n.node_tree.get("bae_curves"):
+            if n.get("bae_fx") == fx and tonality.registered(n.node_tree):
                 return n
     raise ValueError("未找到可编辑的曲线效果")
 

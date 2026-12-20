@@ -687,10 +687,14 @@ def inspector(c, ctx, r):
                 effect = stack_entries[uid]
                 if effect.node_tree.get("bae_levels"):
                     y = tone_chart.chart(c, r, effect, y, w)
-                elif effect.node_tree.get("bae_curves"):
+                elif effect.node_tree.get("bae_curves") or effect.node_tree.get("bae_lumetri"):
                     from . import curve_editor
 
                     y = curve_editor.panel(c, r, effect, y, w)
+            if uid in stack_entries and ch.label == "启用色相饱和度曲线" and not ch.added:
+                from . import lumetri_curves
+
+                y = lumetri_curves.panel(c, r, stack_entries[uid], y, w)
             if uid in hue_effects and not ch.added:
                 from . import tone_widgets
 

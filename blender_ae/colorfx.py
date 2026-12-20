@@ -265,10 +265,9 @@ def lumetri(g):
     c = g.vec("ADD", c, g.scale(g.vec("SUBTRACT", g.color, blur), sharp))
     vibrance = g.mul(p("自然饱和度"), 0.01)
     c = saturate_color(c, g.add(1, g.mul(vibrance, g.inv(g.clip(g.split_color(c, "HSV")[1])))))
-    title = "曲线"
-    curves = g.make("RGBCurve", p("曲线强度", 1, 0, 1), c)
-    curves.label = "RGB 曲线"
-    c = curves.outputs[0]
+    from . import lumetri_curves
+
+    c = lumetri_curves.build(g, c)
     title = "色轮与匹配"
     for zone, weight in zip(("阴影", "中间调", "高光"), (low, mid, high)):
         tint = p(zone + "色彩", (0.5, 0.5, 0.5))

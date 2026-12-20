@@ -41,6 +41,17 @@ def reset():
 def channel(ctx, uid, tag):
     if uid:
         row = ctx.scene.bae.layers.get(uid)
+        if tag.startswith("lm:") and row and row.obj and not row.locked:
+            from . import materials
+
+            return next(
+                (
+                    n
+                    for n in materials.effects(row.obj)
+                    if n.get("bae_fx") == tag.split(":")[1] and n.node_tree.get("bae_lumetri")
+                ),
+                None,
+            )
         ch = animation.resolve(row, tag) if row and row.obj and not row.locked else None
     else:
         from . import toolbar
@@ -204,6 +215,15 @@ class BAE_OT_sample_color(bpy.types.Operator):
                     ui.status["text"] = "这里完全透明，请选择有颜色的像素　Esc 取消"
                     return {"RUNNING_MODAL"}
                 self.cancel(ctx)
+                if self.tag.startswith("lm:"):
+                    from . import lumetri_curves
+                    from .dialogs import finish
+
+                    lumetri_curves.add_sample(
+                        ch, int(self.tag.split(":")[-1]), color, ctx.scene.frame_current_final
+                    )
+                    finish(ctx, sync=False)
+                    return {"FINISHED"}
                 axes = {fc.array_index for fc in ch.fcurves()}
                 for i in ch.indices:
                     if i < 3:

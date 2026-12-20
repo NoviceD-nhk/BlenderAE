@@ -66,7 +66,7 @@ def keyboard(ctx, event):
     from . import toolbar
 
     last = previous.pop("property", None)
-    if event.alt and event.shift and not event.ctrl and k in {"A", "P", "S", "R", "T", "M", "L", "F"}:
+    if k in {"A", "P", "S", "R", "T", "M", "L", "F"} and event.alt and event.shift and not event.ctrl:
         return ("prop_key", {"M": "H", "L": "D"}.get(k, k))
     if k in {"SLASH", "NUMPAD_SLASH"} and event.ctrl:
         return ("source_place",)
@@ -276,6 +276,16 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         op.prior_keys = set(ui.key_selection)
         op.prior_target = ui.key_selection.target
         op.initial_keys = op.prior_keys if event.shift else set()
+    elif k == "select_plot":
+        from . import lumetri_curves
+
+        if p.layers[cmd[1]].locked:
+            return UI
+        if event.ctrl or event.alt:
+            return commands.run(ctx, ("tone_action", cmd[2], "select_remove", cmd[3], cmd[4]), op.report)
+        if op.double and cmd[4] >= 0:
+            return commands.run(ctx, ("tone_action", cmd[2], "select_reset", cmd[3], cmd[4]), op.report)
+        op.tone_edit = lumetri_curves.Edit(ctx, cmd, x, y)
     elif k == "tone_plot":
         from . import curve_editor
 
@@ -500,7 +510,7 @@ def move(op, ctx, event, x, y):
         keys.marquee(s, c, (op.start_x, op.start_y), (x, y), op.initial_keys)
     elif kind in {"graph_key", "graph_handle"}:
         op.curve_edit.move(s, event, dx, dy)
-    elif kind == "tone_plot":
+    elif kind in {"tone_plot", "select_plot"}:
         op.tone_edit.move(ctx, event, x - op.last_x, y - op.last_y)
     elif kind == "key":
         if op.retime.drag(
@@ -523,7 +533,7 @@ def cancel_drag(op, ctx):
         from . import footage
 
         footage.seek(ctx, op.old_source)
-    elif kind == "tone_plot":
+    elif kind in {"tone_plot", "select_plot"}:
         op.tone_edit.cancel()
     elif kind == "value" and op.moved:
         _, uid, tag, i = op.cmd
@@ -646,7 +656,7 @@ def release(op, ctx, event):
             workspace.redraw(ctx)
             return UI
         return commands.run(ctx, ("select_none",), op.report)
-    if kind == "tone_plot":
+    if kind in {"tone_plot", "select_plot"}:
         if op.tone_edit.finish():
             finish(ctx, sync=False)
             return OK
@@ -904,6 +914,10 @@ class BAE_OT_input(bpy.types.Operator):
                 if key in catalog.RECORDS:
                     return commands.run(ctx, ("catalog_info", key), self.report)
                 return UI
+            if cmd and cmd[0] == "select_plot":
+                return commands.run(
+                    ctx, ("tone_action", cmd[2], "select_remove", cmd[3], cmd[4]), self.report
+                )
             if cmd and cmd[0] == "tone_plot":
                 return commands.run(ctx, ("tone_action", cmd[2], "remove", cmd[3], cmd[4]), self.report)
             if cmd and cmd[0] == "mark":
@@ -1032,6 +1046,7 @@ class BAE_OT_input(bpy.types.Operator):
             "range_stop",
             "level_stop",
             "tone_plot",
+            "select_plot",
             "value",
             "scroll",
             "divider",

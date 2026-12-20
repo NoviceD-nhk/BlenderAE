@@ -44,7 +44,7 @@ def panel(c, r, n, y, w):
     i = tone_chart.index(n)
     try:
         m, curve = tonality.curve(t, i)
-        for k in (0, 4):
+        for k in range(tonality.rgb_count(t)):
             tonality.curve(t, k)
     except ValueError:
         return y
@@ -220,6 +220,10 @@ def action(ctx, r, uid, op, *args):
     index = tone_chart.index(n)
     _, c = tonality.curve(t, index)
     frame = ctx.scene.frame_current_final
+    if isinstance(op, str) and op.startswith("select_"):
+        from . import lumetri_curves
+
+        return lumetri_curves.action(n, op, *args, frame)
     if isinstance(op, int):
         n[ZOOM] = op
         return False

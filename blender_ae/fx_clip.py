@@ -152,13 +152,13 @@ def reset(n, obj=None):
     if fx_geometry.geometry(n):
         fx_geometry.reset(n)
         return False
-    if n.node_tree.get("bae_curves"):
+    if n.node_tree.get("bae_curves") or n.node_tree.get("bae_lumetri"):
         from . import tonality
 
         tonality.reset(n.node_tree)
         n["bae_pencil"] = False
         for name in list(n.keys()):
-            if name.startswith("bae_curve_selected"):
+            if name.startswith("bae_curve_selected") or name == "bae_lumetri_selection":
                 del n[name]
     if n.node_tree.get("bae_icc"):
         from . import icc_fx

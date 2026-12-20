@@ -263,6 +263,8 @@
 
 图片、PSD 或纯色层搜索「样本图像表达式」，给中心点和半径打帧，再把其他颜色参数关联到它。按像素覆盖面积和透明度计算平均颜色，读取原始图像，暂不包含视频、蒙版和上游效果。希望用另一层的整体色调时，可改用「颜色链接」。
 
+「Lumetri 颜色」的 RGB 曲线可直接调节总曲线与红、绿、蓝通道，还可以导入、导出 .acv 和 .amp。[色相饱和度曲线](docs/选色曲线.png)提供色相对饱和度、色相、亮度及亮度对饱和度、饱和度对饱和度五个独立图表。点右侧吸管，到预览选颜色。新增的中间点负责调节，两侧的点限制范围。按 Shift 拖动只改变上下位置。Alt 单击或右键删除中间点，双击重置这一条。打开秒表后，重置会保留控制点并在当前帧回到中线。参考 [Adobe 的 Lumetri 说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)。
+
 「自动颜色」「自动对比度」「自动色阶」「色调均化」与「颜色链接」按[颜色校正效果说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)实现。为保持动态预览，使用 16 至 30 个分布采样点估计颜色统计，细小色块可能漏采。视频的瞬时平滑增加前后两个时间样本。「CC 内核」可编辑九个系数和除数。「Lumetri 颜色」覆盖基本校正、创意、曲线、分区色彩、HSL 辅助和晕影。RGB 曲线在节点编辑器内调整，原厂外观库和自动匹配尚未接入。
 
 ## 沉浸式视频

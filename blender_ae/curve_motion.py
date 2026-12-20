@@ -13,7 +13,9 @@ from bpy_extras.anim_utils import action_get_channelbag_for_slot
 
 from . import animation, materials, tonality
 
-REGEX = re.compile(r'nodes\["BA\.Tone(RGB|Alpha)"\]\.mapping\.curves\[(\d+)\]\.points\[(\d+)\]\.location$')
+REGEX = re.compile(
+    r'nodes\["BA\.Tone(RGB|Alpha|Select[0-4])"\]\.mapping\.curves\[(\d+)\]\.points\[(\d+)\]\.location$'
+)
 ACTIVE = "bae_curve_selected"
 EPS = 1 / 32768
 
@@ -26,13 +28,15 @@ def decode(path):
     channel = int(channel)
     if channel > 3:
         return None
+    if node.startswith("Select"):
+        return 5 + int(node[-1]), int(position)
     index = 4 if node == "Alpha" else (1, 2, 3, 0)[channel]
     return index, int(position)
 
 
 def address(index, point):
-    name = tonality.ALPHA if index == 4 else tonality.MAPPING
-    number = (3, 0, 1, 2, 0)[index]
+    name = tonality.mapping_name(index)
+    number = (3, 0, 1, 2)[index] if index < 4 else 0
     return f'nodes["{name}"].mapping.curves[{number}].points[{point}].location'
 
 
@@ -60,6 +64,10 @@ def move(t, index, point, x, y):
     pts = c.points
     left = pts[point - 1].location.x + EPS if point else 0
     right = pts[point + 1].location.x - EPS if point + 1 < len(pts) else 1
+    if index >= 5 and point in (0, len(pts) - 1):
+        x = int(point > 0)
+        if index in tonality.HUE_AXES:
+            pts[-1 if point == 0 else 0].location.y = max(0, min(y, 1))
     pts[point].location = (min(right, max(left, x)), max(0, min(y, 1)))
     m.update()
     version(t)
@@ -72,7 +80,7 @@ class Point(animation.Channel):
         super().__init__(
             t,
             "location",
-            f"{tonality.CHANNELS[index]} 曲线 {point + 1}",
+            f"{(tonality.CHANNELS + tonality.SELECTIVE)[index]} 曲线 {point + 1}",
             (0, 1),
             factor=255,
             step=1,
@@ -81,17 +89,25 @@ class Point(animation.Channel):
             indexed=True,
         )
         self.index, self.point = index, point
+        if t.get("bae_lumetri"):
+            self.section = tonality.SECTION if index >= 5 else "RGB 曲线"
+        if index >= 5:
+            self.factor = self.upper = 100
+            self.step = 0.1
+            self.unit = "%"
 
     @property
     def path(self):
         return address(self.index, self.point)
 
     def values(self):
-        return [255 * v for v in tonality.curve(self.holder, self.index)[1].points[self.point].location]
+        return [
+            self.factor * v for v in tonality.curve(self.holder, self.index)[1].points[self.point].location
+        ]
 
     def set(self, i, value):
-        xy = [v / 255 for v in self.values()]
-        xy[i] = value / 255
+        xy = [v / self.factor for v in self.values()]
+        xy[i] = value / self.factor
         move(self.holder, self.index, self.point, *xy)
 
 
@@ -106,7 +122,7 @@ def tag(n, index, point):
 
 def controls(n, shown=False):
     t = n.node_tree
-    if not t.nodes.get(tonality.MAPPING) or not t.nodes.get(tonality.ALPHA):
+    if not t.nodes.get(tonality.MAPPING) or (not t.get("bae_lumetri") and not t.nodes.get(tonality.ALPHA)):
         return
     if not n.inputs.get("通道"):
         return
@@ -116,12 +132,22 @@ def controls(n, shown=False):
     points = set()
     if not dense(tonality.curve(t, current)[1]):
         points.add((current, active(n, current)))
+    if t.get("bae_lumetri"):
+        for index in range(5, 10):
+            if not t.nodes.get(tonality.mapping_name(index)):
+                continue
+            if not shown or n.get("bae_lumetri_selection") == index:
+                points.add((index, active(n, index)))
     if not shown:
         b = animation.bag(t)
         if b:
             for fc in b.fcurves:
                 where = decode(fc.data_path)
-                if where and len(tonality.curve(t, where[0])[1].points) != 256:
+                if (
+                    where
+                    and t.nodes.get(tonality.mapping_name(where[0]))
+                    and len(tonality.curve(t, where[0])[1].points) != 256
+                ):
                     points.add(where)
     for index, point in sorted(points):
         if point < len(tonality.curve(t, index)[1].points):
@@ -330,7 +356,7 @@ def refresh(scene):
         if not obj.get("bae_tone_curves"):
             continue
         for n in materials.effects(obj):
-            if n.node_tree.get("bae_curves"):
+            if tonality.registered(n.node_tree):
                 try:
                     sample(n.node_tree, scene.frame_current_final)
                 except (ValueError, KeyError, ReferenceError):

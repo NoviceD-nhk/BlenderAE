@@ -127,7 +127,7 @@ def changed(row, tag, ch, nodes):
                 else {}
             )
         if ":curve:" in tag:
-            return abs(values[0] - values[1]) > 1e-4
+            return abs((50 if ch.index >= 5 else values[0]) - values[1]) > 1e-4
         base = nodes[uid].get(tag.rsplit(":", 1)[-1])
         if base is None:
             if tag.startswith("mod:") and not ch.custom and ch.attr in ch.holder.bl_rna.properties:

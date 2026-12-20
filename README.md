@@ -6,17 +6,19 @@
 
 [空白合成](docs/空白合成.png) · [可编辑示例](docs/工作区.png) · [投影控件](docs/投影.png) · [AE 与 Blender 的实渲对照](docs/图层效果实测.html)
 
-## 直接打开
+## 安装与启动
 
-在 Windows 上双击 [启动 Blender AE.cmd](启动%20Blender%20AE.cmd)。需要已安装的 Blender 5.3 和 PowerShell 7。本机已经具备这两项。启动器直接加载项目源码，在单独的 Blender 进程中启用简体中文，使用项目下的独立配置目录，不改平时的启动文件。
+**安装扩展**　从本仓库的 **Releases → v0.1.1 → Assets** 下载 `blender_ae-0.1.1.zip`。GitHub 自动生成的 `Source code` 压缩包用于查看和修改源码，不能直接作为 Blender 扩展安装。
+
+在 Blender 5.3 的「编辑 → 偏好设置」中选择「从磁盘安装」，选中 ZIP 并启用。回到布局工作区，点顶栏「Blender AE」，或按 F3 搜索「打开 Blender AE」。扩展自绘面板使用中文，Blender 自带的窗口、对话框按钮和节点编辑器沿用你的原生界面语言。要让这些区域也显示中文，可用上面的启动器，或在界面偏好中选择「简体中文」。
+
+**从源码运行**　Windows 用户安装 Blender 5.3 和 PowerShell 7 后，克隆仓库或解压完整源码，再双击根目录的 [启动 Blender AE.cmd](启动%20Blender%20AE.cmd)。启动器直接加载项目源码，在单独的 Blender 进程中启用简体中文，使用项目下的独立配置目录，不改平时的启动文件。
 
 - 默认打开空白合成。点「打开示例」可以载入 6 秒的《引力之间》。按空格播放。选中「环形体」，按 P 展开位置，左右拖动蓝色数值，也可以点一下直接输入数字，按回车确认。
 - 从「项目」中新建合成，或按 Ctrl + K 设置当前合成。建议在导入音视频之前设好帧率。直接从资源管理器把素材拖到时间轴或项目面板，或按 Ctrl + I 选择文件。每个素材从播放头所在帧开始，独占一行。
 - 用 Ctrl + Shift + S 另存为 `.blend`，之后可把它拖到启动器上打开。普通图片、音频、视频仍引用原文件，请保留素材路径。示例使用 Windows 系统字体，换电脑时需有对应字体。
 - 已有 Blender 工程也可以拖到启动器。普通工程只会打开，点顶栏「Blender AE → 使用当前场景」才会把已有物体纳入时间轴。移出这类原始图层时保留物体，建议先另存副本。
 - 在已经启用 Blender AE 的同一场景中，切到「布局」添加原生模型、灯光或摄像机，再切回来会自动出现在时间轴。保留原材质、集合和父级。移出时间轴的原生物体不会在切换工作区后重新出现。
-
-也可以直接安装 [扩展压缩包](dist/blender_ae-0.1.1.zip)。在 Blender 5.3 的「编辑 → 偏好设置」中选择「从磁盘安装」，选中 ZIP 并启用。回到布局工作区，点顶栏「Blender AE」，或按 F3 搜索「打开 Blender AE」。扩展自绘面板使用中文，Blender 自带的窗口、对话框按钮和节点编辑器沿用你的原生界面语言。要让这些区域也显示中文，可用上面的启动器，或在界面偏好中选择「简体中文」。
 
 旧版本用户请先保存工程并关闭旧窗口，再通过启动器打开。使用 ZIP 安装的用户请安装新版压缩包后重启 Blender。
 
@@ -564,4 +566,6 @@ pwsh.exe -NoLogo -NoProfile -File .\tools\Test-BlenderAE.ps1
 
 ## 开源信息
 
-项目采用 [GPL-3.0-or-later](blender_ae/LICENSE.txt)。`blender_ae/icons.dat` 收录 Blender Authors 的 Blender 5.3 界面图标，生成程序见 [tools/bake_icons.py](tools/bake_icons.py)。效果缩略图由本项目程序绘制。
+Blender AE 是独立开发的 Blender 扩展，与 Blender Foundation 和 Adobe 没有官方隶属关系。使用插件无需安装 After Effects。
+
+项目采用 [GPL-3.0-or-later](LICENSE)。`blender_ae/icons.dat` 收录 Blender Authors 的 Blender 5.3 界面图标，生成程序见 [tools/bake_icons.py](tools/bake_icons.py)。效果缩略图由本项目程序绘制。

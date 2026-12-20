@@ -504,6 +504,11 @@ def fx_controls(n, *, shown=False):
                     ch.choices or ch.label in {"锁定两种偏差", "边缘颜色阿尔法"}
                 ):
                     ch.keyable = False
+                if n.get("kind") in {"HARD_MATTE", "SOFT_MATTE"}:
+                    from . import refine
+
+                    if ch.label in refine.SWITCHES:
+                        ch.keyable = False
                 if n.get("kind") == "SPILL":
                     from . import spill
 

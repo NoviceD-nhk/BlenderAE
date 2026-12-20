@@ -142,20 +142,14 @@ def result(g, k):
             if i <= 2:
                 v[0] += 0.1 if i == 1 else -0.1
             p(n, i, name, tuple(v))
-    elif k in {"HARD_MATTE", "SOFT_MATTE", "KEY_CLEAN", "MINIMAX", "CHOKE", "CHOKE_SIMPLE"}:
+    elif k in {"MINIMAX", "CHOKE", "CHOKE_SIMPLE"}:
         alpha = stage("SeparateColor", src).outputs[3]
         node = stage("DilateErode", alpha)
-        node.inputs["Type"].default_value = (
-            "Distance" if k in {"HARD_MATTE", "CHOKE_SIMPLE", "MINIMAX"} else "Feather"
-        )
+        node.inputs["Type"].default_value = "Distance" if k in {"CHOKE_SIMPLE", "MINIMAX"} else "Feather"
         p(node, 1, "扩张 / 收缩", 2 if k == "MINIMAX" else -1, -256, 256)
         edge = node.outputs[0]
-        if k in {"SOFT_MATTE", "CHOKE", "KEY_CLEAN"}:
-            edge = stage("RGBToBW", g.blur(edge, "柔化", 1.25 if k != "SOFT_MATTE" else 3)).outputs[0]
-        if k in {"HARD_MATTE", "KEY_CLEAN"}:
-            edge = g.op("ADD", g.op("MULTIPLY", edge, 1.45), -0.225, clamp=True)
-            g.x += 460
         if k == "CHOKE":
+            edge = stage("RGBToBW", g.blur(edge, "柔化", 1.25)).outputs[0]
             second = stage("DilateErode", edge)
             p(second, 1, "二次扩张", 1, -256, 256)
             edge = second.outputs[0]

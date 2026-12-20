@@ -235,6 +235,9 @@ def _run(ctx, cmd):
 
             def draw(menu, context):
                 for i, name in enumerate(channel.choices, 1):
+                    if name == "—":
+                        menu.layout.separator()
+                        continue
                     b = menu.layout.operator(
                         "bae.action", text=name, icon="CHECKMARK" if channel.values()[0] == i else "NONE"
                     )
@@ -248,7 +251,7 @@ def _run(ctx, cmd):
             value = 1 - int(channel.values()[0])
         elif op == "set_value" and channel.choices:
             value = int(args[1].rsplit("|", 1)[1])
-            if not 1 <= value <= len(channel.choices):
+            if not 1 <= value <= len(channel.choices) or channel.choices[value - 1] == "—":
                 return UI
         else:
             return UI

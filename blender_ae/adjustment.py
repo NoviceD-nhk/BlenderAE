@@ -244,13 +244,14 @@ def group(kind):
     from . import basic_color
 
     t, src, out = make((PRESETS.get(kind) or LEGACY.get(kind))[1] if kind != "CUSTOM" else "自制合成效果")
-    if kind in {"SPACE", "KEYLIGHT", "SPILL", "KEY_CLEAN"}:
-        from . import icc_fx, keylight, spill
+    if kind in {"SPACE", "KEYLIGHT", "SPILL", "KEY_CLEAN", "HARD_MATTE", "SOFT_MATTE"}:
+        from . import icc_fx, keylight, refine, spill
 
         try:
-            if kind in {"KEYLIGHT", "KEY_CLEAN"}:
+            if kind in {"KEYLIGHT", "KEY_CLEAN"} | refine.KINDS:
                 g = keylight.Composite(t, kind, src, out)
-                g.finish(keylight.build(g) if kind == "KEYLIGHT" else spill.cleaner(g))
+                build = {"KEYLIGHT": keylight.build, "KEY_CLEAN": spill.cleaner}.get(kind, refine.build)
+                g.finish(build(g))
             elif kind == "SPILL":
                 g = basic_color.Adjust(t, kind, src, out)
                 g.finish(spill.spill(g))

@@ -129,6 +129,10 @@
 
 抠像清除器按八个相邻像素的颜色、透明度恢复细节。视频和独立预合成上的「减少震颤」还会参考前后帧，在运动区域减弱修正。静帧、调整层只做空间取样。标准溢出抑制会参考前面的 Keylight。独立使用时以局部像素估计蓝绿溢色，可能误伤相近的前景色，建议切到「极致」手动取色。
 
+「调整实边遮罩」适合轮廓清晰的素材，「调整柔和遮罩」增加局部前景、背景颜色估算和「查看边缘区域」。移动边缘为正时扩张，为负时收缩。「净化边缘颜色」下的「查看地图」用白色标出将被净化的区域。容易误伤发丝时先减小「增大半径」和「数量」。[Adobe 遮罩效果](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/matte-effects.html)、[边缘与时间参数](https://helpx.adobe.com/after-effects/desktop/roto-brush-and-refine-matte/roto-brush/roto-brush-refine-matte.html)说明了这些选项的用途。
+
+视频和独立预合成会读取前、当前、后三个源帧。在 200% 时间伸缩下仍按源帧取样。运动模糊以这三帧的透明度估算快门内的变化，「每帧样本」控制插值取样，「较高品质」使用二次插值。没有复刻逐像素运动追踪，快速移动或遮挡时可能有拖影。静帧和调整图层仅处理空间边缘。
+
 按照本机随附的 Keylight 1.2v22 使用手册及 [Foundry 指南](https://thefoundry.s3.amazonaws.com/products/keylight/ae/documentation/Keylight_1.2v12_AE.pdf#page=13)中的行为独立重建。普通层有 56 项控件和 11 种视图。调整层采用相同的颜色和边缘运算，内部、外部蒙版引用仅在普通层开放。偏差、中间边缘、去斑、颜色替换与原厂算法有差别，邻近处理共用八点取样，多个大半径叠加时尤其明显。多次串联抠像和邻域滤镜可能使首次着色器编译变慢。
 
 ## 颜色配置文件转换器

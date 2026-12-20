@@ -51,7 +51,11 @@ class Filter(Shader):
                 self.vec("MAXIMUM", uv, (self.texel[0] * 0.5, self.texel[1] * 0.5, 0)),
                 (1 - self.texel[0] * 0.5, 1 - self.texel[1] * 0.5, 0),
             )
-            uv = self.vec("ADD", uv, self.scale(self.vec("SUBTRACT", edge, uv), repeat))
+            uv = (
+                edge
+                if repeat is True
+                else self.vec("ADD", uv, self.scale(self.vec("SUBTRACT", edge, uv), repeat))
+            )
         n = self.make("Group")
         n.node_tree = self.shared
         n["bae_tap"] = True
@@ -400,11 +404,9 @@ def matte(g):
         second = spread(r2, a2, z2)
         g.opacity = g.clip(g.add(alpha, g.minus(second, src)))
     elif g.kind in {"HARD_MATTE", "SOFT_MATTE"}:
-        hard = g.kind == "HARD_MATTE"
-        feather = p("羽化", 2 if hard else 0, 0, 1000)
-        contrast = g.mul(0.01, p("对比度", 80 if hard else 0, 0, 100))
-        offset = g.mul(-0.01, p("移动边缘", 0, -100, 100))
-        g.opacity = spread(g.add(feather, g.mul(g.abs(offset), 6)), offset, g.inv(contrast))
+        from . import refine
+
+        return refine.build(g)
     else:
         from . import spill
 

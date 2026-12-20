@@ -56,7 +56,8 @@ def use_mask(source, mask):
 def group_mask(reader, item, width, height, depth):
     from dataclasses import replace
 
-    if not item.mask or item.mask[5] & 2 or not any(k == -2 and n > 2 for k, n in item.entries):
+    key, mask = psd.raster_key(item)
+    if not mask or mask[5] & 2 or not any(k == key and n > 2 for k, n in item.entries):
         return
     # The group carries mask channels only, in document coordinates.
     source = replace(item, rect=(0, 0, height, width), name=item.name + " · 组蒙版")
@@ -112,7 +113,13 @@ class Import:
         self.place(src, item.children, 0)
         # Pass-through groups share their parent's 3D stack. Effects or
         # opacity on the group need an isolated image before compositing.
-        through = item.blend == b"pass" and item.opacity == 1 and not mask and not item.clipping
+        through = (
+            item.blend == b"pass"
+            and item.opacity == 1
+            and not mask
+            and not item.clipping
+            and not item.vector
+        )
         r = compositions.place(
             scene, src, first, duration=span, kind="COMP" if through else "FLAT", title=item.name
         )
@@ -149,6 +156,10 @@ class Import:
         ids = []
         for item in items:
             r = self.group(scene, item, first) if item.children else self.layer(scene, item, first)
+            if item.vector:
+                from . import psd_paths
+
+                psd_paths.apply(r, item, self.width, self.height, self.unit)
             r.enabled = not item.hidden
             r.blend = mixmath.PSD.get(item.blend, "NORMAL")
             r.clipping = bool(ids and item.clipping)

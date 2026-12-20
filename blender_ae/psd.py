@@ -121,11 +121,72 @@ class Record:
     pos: int = 0
     unsupported: bool = False
     children: list = field(default_factory=list)
+    real_mask: tuple = None
+    mask_density: float = 1.0
+    mask_feather: float = 0.0
+    vector_density: float = 1.0
+    vector_feather: float = 0.0
+    vector: object = None
 
     @property
     def shape(self):
         y, x, b, r = self.rect
         return (r - x, b - y)
+
+
+def mask_record(reader, entries, size):
+    end = reader.f.tell() + size
+    user = real = None
+    settings = [1.0, 0.0, 1.0, 0.0]
+    if size >= 18:
+        user = reader.unpack("iiiiBB")
+        if size >= 36 and any(key == -3 for key, _ in entries):
+            flags, bg, t, l, b, r = reader.unpack("BBiiii")
+            real = (t, l, b, r, bg, flags)
+        if user[5] & 16 and reader.f.tell() < end:
+            options = reader.unpack("B")[0]
+            for i in range(4):
+                if options & (1 << i):
+                    if i % 2:
+                        settings[i] = max(0.0, reader.unpack("d")[0])
+                    else:
+                        settings[i] = reader.unpack("B")[0] / 255.0
+    if reader.f.tell() > end or not np.isfinite(settings).all():
+        raise ValueError("PSD 蒙版参数异常")
+    reader.goto(end)
+    return user, real, settings
+
+
+def raster_key(item):
+    if item.vector:
+        if item.real_mask:
+            return -3, item.real_mask
+        if item.mask and item.mask[5] & 8:
+            # This channel is just Photoshop's rendered copy of the path.
+            return None, None
+    return -2, item.mask
+
+
+def feather_mask(data, pixels):
+    if pixels < 0.35:
+        return data
+    # Use separable box filters, keeping the memory bound proportional to
+    # the source rather than the requested feather width.
+    radius = min(max(data.shape), max(1, round(pixels)))
+    for _ in range(3):
+        for a in (data, data.T):
+            pos = np.arange(a.shape[1])
+            start = np.maximum(pos - radius, 0)
+            stop = np.minimum(pos + radius + 1, a.shape[1])
+            left = np.maximum(radius - pos, 0)
+            right = np.maximum(radius + pos - a.shape[1] + 1, 0)
+            for j in range(0, len(a), 64):
+                rows = a[j : j + 64]
+                running = np.zeros((len(rows), a.shape[1] + 1), np.float64)
+                np.cumsum(rows, axis=1, out=running[:, 1:])
+                total = running[:, stop] - running[:, start]
+                rows[:] = (total + left * rows[:, :1] + right * rows[:, -1:]) / (2 * radius + 1)
+    return data
 
 
 def record(reader, index):
@@ -142,13 +203,8 @@ def record(reader, index):
     end = f.tell() + length
     if end > reader.end:
         raise ValueError("PSD 图层记录被截断")
-    m = reader.length()
-    mask = None
-    if m >= 18:
-        mask = reader.unpack("iiiiBB")
-        reader.skip(m - 18)
-    else:
-        reader.skip(m)
+    mask, real, params = mask_record(reader, entries, reader.length())
+    vector = None
     reader.skip(reader.length())
     n = reader.read(1)[0]
     name = reader.read(n).decode("gb18030", errors="replace")
@@ -175,7 +231,14 @@ def record(reader, index):
             group = reader.length()
             if size >= 12 and reader.read(4) == b"8BIM":
                 mode = reader.read(4)
-        if key in (b"lfx2", b"lrFX", b"vmsk", b"vsms", b"soLD"):
+        if key in (b"vmsk", b"vsms"):
+            from . import psd_paths
+
+            if size <= 16 * 1024 * 1024:
+                vector = psd_paths.decode(reader.read(size))
+            if vector is None:
+                extra = True
+        if key in (b"lfx2", b"lrFX", b"soLD"):
             extra = True
         reader.goto(next_pos)
         if size % 2 and f.tell() < end and reader.read(1) != b"\x00":
@@ -183,7 +246,23 @@ def record(reader, index):
     reader.goto(end)
     name = name or f"图层 {index + 1}"
     return Record(
-        name, uid, rect, entries, opacity / 255, bool(flags & 2), mode, clip, mask, group, unsupported=extra
+        name,
+        uid,
+        rect,
+        entries,
+        opacity / 255,
+        bool(flags & 2),
+        mode,
+        clip,
+        mask,
+        group,
+        unsupported=extra,
+        real_mask=real,
+        mask_density=params[0],
+        mask_feather=params[1],
+        vector_density=params[2],
+        vector_feather=params[3],
+        vector=vector,
     )
 
 
@@ -311,18 +390,19 @@ def pixels(reader, item, depth, mask_only=False):
         raise ValueError("该 PSD 单层超过 6400 万像素，请先缩小画布")
     pix = np.ones((h, w, 4), np.float32)
     mask = None
+    channel_key, info = raster_key(item)
     for k, size in item.entries:
-        if size < 2 or k not in (0, 1, 2, -1, -2) or (mask_only and k != -2):
+        if size < 2 or k not in (0, 1, 2, -1, channel_key) or (mask_only and k != channel_key):
             reader.skip(size)
             continue
-        if size > max(16 * 1024 * 1024, w * h * 5 + 65536) and k != -2:
+        if size > max(16 * 1024 * 1024, w * h * 5 + 65536) and k != channel_key:
             raise ValueError("PSD 单个通道长度异常")
         if size > 268435456:
             raise ValueError("PSD 单个通道过大")
         raw = reader.read(size)
-        if k == -2:
-            if item.mask:
-                t, l, b, r, bg, flags = item.mask
+        if k == channel_key:
+            if info:
+                t, l, b, r, bg, flags = info
                 if not flags & 2 and r > l and b > t:
                     src = channel(raw, r - l, b - t, depth, reader.large)
                     if not flags & 1:
@@ -340,7 +420,8 @@ def pixels(reader, item, depth, mask_only=False):
     if reader.gray:
         pix[:, :, 1:3] = pix[:, :, :1]
     if mask is not None:
-        pix[:, :, 3] *= mask
+        mask = feather_mask(mask, item.mask_feather)
+        pix[:, :, 3] *= 1 - (1 - mask) * item.mask_density
     np.clip(pix[:, :, 3], 0, 1, out=pix[:, :, 3])
     return np.ascontiguousarray(pix[::-1]).ravel()
 

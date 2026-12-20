@@ -109,7 +109,9 @@ def mask_alpha(n, point, t=None):
         tangents = [read(i, f"手柄 {j + 1}", Vector((0.0, 0.0))) for j in range(len(points))]
         polygon = []
         for j, b in enumerate(points):
-            a, ha, hb = points[j - 1], tangents[j - 1], tangents[j]
+            label, factor = paths.incoming(n, i, j)
+            a, ha = points[j - 1], tangents[j - 1]
+            hb = read(i, f"{label} {j + 1}", Vector((0.0, 0.0))) * -factor
             if ha.length_squared or hb.length_squared:
                 for k in range(1, deform.CURVE_STEPS):
                     u, v, w = deform.bezier_weights(k)

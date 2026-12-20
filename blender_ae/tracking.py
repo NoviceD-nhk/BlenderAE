@@ -214,7 +214,12 @@ def region_data(row, config, reference, size):
         return paintdata.values(ch, reference)[:2]
 
     points = np.array([read("蒙版点", j) for j in range(paths.count(n, i))])
-    handles = np.array([read("手柄", j) for j in range(paths.count(n, i))])
+    outgoing = np.array([read("手柄", j) for j in range(len(points))])
+    incoming = []
+    for j in range(len(points)):
+        label, factor = paths.incoming(n, i, j)
+        incoming.append(np.array(read(label, j)) * factor)
+    handles = np.stack((outgoing, incoming))
     if len(points) < 3:
         raise ValueError("需要闭合的跟踪区域")
     return (points / row.obj["bae_size"] + 0.5) * size, handles / row.obj["bae_size"] * size
@@ -370,16 +375,22 @@ def export_mask(scene, row, m):
     handles = result.data.get("handles")
     dim = np.asarray(row.obj["bae_size"])
     xy = (ft.project(path, poly) / result.size - 0.5) * dim
-    if handles is not None:
-        offsets = (ft.project(path, poly + handles) / result.size - 0.5) * dim - xy
-    else:
-        offsets = np.zeros_like(xy)
+    if handles is None:
+        handles = np.zeros_like(poly)
+    # Old solves store a single mirrored tangent per knot.
+    out, enter = (handles, -handles) if handles.ndim == 2 else handles
+    offsets = (ft.project(path, poly + out) / result.size - 0.5) * dim - xy
+    incoming = (ft.project(path, poly + enter) / result.size - 0.5) * dim - xy
+    arms = [
+        v.tolist() if np.max(abs(incoming[:, j] + offsets[:, j])) > 1.0e-6 else None
+        for j, v in enumerate(incoming[0])
+    ]
     config = values(m, scene.frame_current_final)
     # Append a fresh path so the artist's original contour and keys survive.
-    mask = paths.append(row, xy[0].tolist(), offsets[0].tolist(), True)
+    mask = paths.append(row, xy[0].tolist(), offsets[0].tolist(), True, incoming_arms=arms)
     index = paths.selected(mask)
     for j in range(len(poly)):
-        for label, values_array in (("蒙版点", xy), ("手柄", offsets)):
+        for label, values_array in (("蒙版点", xy), ("手柄", offsets), ("入手柄", incoming)):
             port = paths.socket(mask, index, f"{label} {j + 1}")
             if port:
                 ch = materials.make_control(port, "default_value", label, "VECTOR")

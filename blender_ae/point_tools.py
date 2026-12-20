@@ -404,13 +404,28 @@ def mask_geometry(n):
     return pts, tangents
 
 
+def in_handles(n, tangents):
+    if not n:
+        return [-t for t in tangents]
+    i = paths.selected(n)
+    arms = []
+    for j, t in enumerate(tangents):
+        label, factor = paths.incoming(n, i, j)
+        if label == "手柄":
+            arms.append(t * factor)
+        else:
+            arms.append(Vector(paths.socket(n, i, f"入手柄 {j + 1}").default_value[:2]))
+    return arms
+
+
 def pen_handles(ctx, r):
     pts, tangents = path_geometry(r)
+    entering = in_handles(editing_mask(r), tangents)
     for i, (p, tangent) in enumerate(zip(pts, tangents)):
-        if tangent.length < 1e-6:
-            continue
-        for sign in (1, -1):
-            xy = project(ctx, r.obj, p + tangent * sign)
+        for sign, offset in ((1, tangent), (-1, entering[i])):
+            if offset.length < 1e-6:
+                continue
+            xy = project(ctx, r.obj, p + offset)
             if xy is not None:
                 yield i, p, sign, xy
 
@@ -418,11 +433,12 @@ def pen_handles(ctx, r):
 def draw_path(c, ctx, r):
     pts, tangents = path_geometry(r)
     n = editing_mask(r)
+    entering = in_handles(n, tangents)
     closed = bool(n and paths.is_closed(n, paths.selected(n)))
     for i in range(len(pts) - (0 if closed else 1)):
         j = (i + 1) % len(pts)
         a, b = pts[i], pts[j]
-        ha, hb = tangents[i], tangents[j]
+        ha, hb = tangents[i], -entering[j]
         start = project(ctx, r.obj, a)
         curved = ha.length + hb.length > 1e-6
         steps = deform.CURVE_STEPS if curved or mask_surface(ctx, r.obj) else 1
@@ -513,7 +529,7 @@ def draw():
             c.dot(x, y, 2, "6d4421")
     if pen:
         message = (
-            f"{paths.title(paths.selected(editing_mask(r)))}  ·  拖动顶点或手柄  ·  Shift 单击另画路径"
+            f"{paths.title(paths.selected(editing_mask(r)))}  ·  Alt 拖动拆分手柄  ·  Shift 单击另画路径"
             if editing_mask(r)
             else "单击定点  ·  拖出曲线  ·  回车闭合  ·  Shift 回车保留开放路径"
         )
@@ -602,6 +618,8 @@ class BAE_OT_points(bpy.types.Operator):
         self.tag = ""
         self.drawing = False
         self.handle_sign = 0
+        self.split = None
+        arm = None
         closest = 12 * ctx.preferences.system.ui_scale
         close_path = event.type in {"RET", "NUMPAD_ENTER"}
         if pen and event.shift and not close_path and editing_mask(r):
@@ -619,10 +637,15 @@ class BAE_OT_points(bpy.types.Operator):
                 for i, vertex, sign, xy in pen_handles(ctx, r):
                     d = (xy - Vector((event.mouse_region_x, event.mouse_region_y))).length
                     if d < closest:
-                        self.tag = paths.tag(paths.selected(editing_mask(r)), f"handle:{i}")
-                        self.handle_sign = sign
-                        self.center = vertex
+                        arm = (i, vertex, sign)
                         closest = d
+                if arm:
+                    i, self.center, side = arm
+                    n = editing_mask(r)
+                    which = paths.selected(n)
+                    if event.alt and paths.split_arm(r, which, i):
+                        self.split = (which, i)
+                    self.tag, self.handle_sign = paths.arm_key(n, which, i, side)
         if ctx.scene.bae.tool == "POINT" and not close_path:
             self.tag = state.get("modifier", "")
         if self.tag:
@@ -746,6 +769,9 @@ class BAE_OT_points(bpy.types.Operator):
                     ch.delete(self.time)
                 for i, value in enumerate(self.old):
                     ch.set(i, value)
+            if self.split and r:
+                paths.undo_arm(r, *self.split)
+            if self.changed or self.split:
                 finish(ctx, sync=False)
             return {"CANCELLED"}
         if event.type == "MOUSEMOVE":
@@ -760,7 +786,7 @@ class BAE_OT_points(bpy.types.Operator):
                 workspace.redraw(ctx)
         if event.type == "LEFTMOUSE" and event.value == "RELEASE":
             finish(ctx, sync=False)
-            return {"FINISHED"} if self.changed else {"CANCELLED"}
+            return {"FINISHED"} if self.changed or self.split else {"CANCELLED"}
         return {"RUNNING_MODAL"}
 
 

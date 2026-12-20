@@ -65,6 +65,7 @@ mask = paths.append(
     p.row,
     [(-3.0, -2.0), (3.0, -2.0), (3.0, 2.0), (-3.0, 2.0)],
     [(0.1, 0.3), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)],
+    incoming_arms=[(-0.13, -0.06), None, None, None],
 )
 mask.inputs["模式"].default_value = 1
 s.frame_set(13)
@@ -78,9 +79,12 @@ assert i == 1
 mask = materials.tree_for(p.row.obj).nodes["BA.Mask"]
 ch = dict(paths.channels(p.row.obj))["mask:p1:0"]
 assert len(ch.times()) == 30
+left = dict(paths.channels(p.row.obj))["mask:p1:handle:in:0"]
+assert len(left.times()) == 30
 for j in (0, 8, 13, 21, 29):
     s.frame_set(j)
     assert abs(np.array(ch.values()) - (-3.0, -2.0) - delta[j]).max() < 0.001
+    assert np.allclose(left.values(), (-0.13, -0.06), atol=0.003), left.values()
     assert tuple(mask.inputs["蒙版点 1"].default_value[:2]) == (-3.0, -2.0)
 point = tracking.export_null(s, p.row, m)
 s.frame_set(24)

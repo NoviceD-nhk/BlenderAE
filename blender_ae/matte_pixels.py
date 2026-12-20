@@ -14,9 +14,10 @@ def path_points(node, i, read):
             s = paths.socket(node, i, name + " " + str(j + 1))
             return (read(s, 0), read(s, 1)) if s else (0, 0)
 
-        corners.append((point("蒙版点"), point("手柄")))
+        label, factor = paths.incoming(node, i, j)
+        corners.append((point("蒙版点"), point("手柄"), tuple(-v * factor for v in point(label))))
     points = []
-    for (a, ha), (b, hb) in zip(corners, corners[1:] + corners[:1]):
+    for (a, ha, _), (b, _, hb) in zip(corners, corners[1:] + corners[:1]):
         points.append(a)
         if not any(ha + hb):
             continue

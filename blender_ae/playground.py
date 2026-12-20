@@ -177,11 +177,15 @@ def wall(ctl):
     index = valid[chosen]
     result = {}
     for i in range(paths.count(mask, index)):
-        for key in ("蒙版点", "手柄"):
-            socket = paths.socket(mask, index, f"{key} {i + 1}")
+        label, scale = paths.incoming(mask, index, i)
+        for key in ("蒙版点", "手柄", "入手柄"):
+            tag = label if key == "入手柄" else key
+            socket = paths.socket(mask, index, f"{tag} {i + 1}")
             if socket:
                 ch = materials.make_control(socket, "default_value", key, "VECTOR")
                 ch.indices = (0, 1)
+                if key == "入手柄":
+                    ch.factor = -scale
                 result[i, key] = ch
     return result
 
@@ -198,7 +202,7 @@ def boundary(channels, t):
 
     for i in range(size):
         p, q = value(i, "蒙版点"), value(i + 1, "蒙版点")
-        a, b = value(i, "手柄"), value(i + 1, "手柄")
+        a, b = value(i, "手柄"), value(i + 1, "入手柄")
         path.append(p)
         if (abs(a) + abs(b)).max() > 1.0e-6:
             for k in range(1, deform.CURVE_STEPS):

@@ -48,6 +48,76 @@ def socket(n, i, label):
     return n.inputs.get(name(i, label))
 
 
+def incoming(n, i, j):
+    """Source of the incoming offset. Legacy masks mirror their one handle."""
+    if socket(n, i, f"入手柄 {j + 1}"):
+        return "入手柄", 1.0
+    return "手柄", -float(n.get(f"bae_arm_{i}_{j}", 1.0))
+
+
+def graph_incoming(g, n, i, j):
+    # The segment kernel subtracts its second arm by convention.
+    label, factor = incoming(n, i, j)
+    arm = g.start.outputs.get(name(i, f"{label} {j + 1}"))
+    return g.scale(arm, -factor) if arm and factor != -1 else arm
+
+
+def add_point(n, i, key, p):
+    port = d.new_socket(n.node_tree, name(i, key), "NodeSocketVector")
+    port.default_value = (*p[:2], 0)
+    n.inputs[port.name].default_value = port.default_value
+
+
+def arm_key(n, i, j, side):
+    label, factor = incoming(n, i, j) if side < 0 else ("手柄", 1)
+    key = f"handle:in:{j}" if label == "入手柄" else f"handle:{j}"
+    return tag(i, key), 1 / factor
+
+
+def split_arm(row, i, j):
+    """Copy a mirrored handle including its animated easing before splitting."""
+    from . import keys
+
+    n = d.mask_node(row.obj)
+    label, factor = incoming(n, i, j)
+    if label == "入手柄":
+        return False
+    original = animation.resolve(row, tag(i, f"handle:{j}"))
+    if not original or original.drivers():
+        return False
+    pos = [v * factor for v in original.values()]
+    curves = [
+        (fc.array_index, fc.extrapolation, [keys.Point.read(fc.array_index, k) for k in fc.keyframe_points])
+        for fc in original.fcurves()
+    ]
+    add_point(n, i, f"入手柄 {j + 1}", pos)
+    target = animation.resolve(row, tag(i, f"handle:in:{j}"))
+    for index, extended, points in curves:
+        if not points:
+            continue
+        target.insert(points[0].t, index)
+        fc = target.fcurves(index)[0]
+        fc.extrapolation = extended
+        if len(points) > 1:
+            fc.keyframe_points.add(len(points) - 1)
+        for pt, entry in zip(fc.keyframe_points, points):
+            entry.write(pt, entry.t, 1, factor, entry)
+        fc.update()
+    rebuild(row.obj, n)
+    return True
+
+
+def undo_arm(row, i, j):
+    n = d.mask_node(row.obj)
+    ch = animation.resolve(row, tag(i, f"handle:in:{j}"))
+    if not ch:
+        return
+    ch.disable()
+    interface = n.node_tree.interface
+    interface.remove(interface.items_tree[name(i, f"入手柄 {j + 1}")])
+    rebuild(row.obj, n)
+
+
 def record(i):
     return f"{MEASURE} {i + 1}"
 
@@ -81,7 +151,11 @@ def channels(obj):
             yield tag(i, "mode"), make("模式", choices=MODES, integer=True, lower=1, upper=len(MODES))
             yield tag(i, "opacity"), make("不透明度", unit="%", step=0.5, lower=0, upper=100)
         for j in range(count(n, i)):
-            for prefix, label in (("", f"蒙版点 {j + 1}"), ("handle:", f"手柄 {j + 1}")):
+            for prefix, label in (
+                ("", f"蒙版点 {j + 1}"),
+                ("handle:", f"手柄 {j + 1}"),
+                ("handle:in:", f"入手柄 {j + 1}"),
+            ):
                 if socket(n, i, label):
                     yield (
                         tag(i, prefix + str(j)),
@@ -130,7 +204,7 @@ def measure(g, n, i, point):
             return g.start.outputs.get(name(i, f"{label} {index + 1}"))
 
         a, b = read(j, "蒙版点"), read(k, "蒙版点")
-        ha, hb = read(j, "手柄"), read(k, "手柄")
+        ha, hb = read(j, "手柄"), graph_incoming(g, n, i, k)
         piece = g.make("Group")
         piece.node_tree = d.curve_edge_group() if ha or hb else d.edge_group()
         for inp, source in zip(piece.inputs, (point, a, b, ha, hb)):
@@ -180,7 +254,7 @@ def guide_points(g, n, i):
         a, b = int(v), (int(v) + 1) % length
         u = v - a
         p, q = read(a, "蒙版点"), read(b, "蒙版点")
-        ha, hb = read(a, "手柄"), read(b, "手柄")
+        ha, hb = read(a, "手柄"), graph_incoming(g, n, i, b)
         if u == 0:
             yield p
             continue
@@ -311,7 +385,7 @@ def migrate(obj, n, update=True):
         rebuild(obj, n)
 
 
-def append(row, points, tangents=None, closed=True):
+def append(row, points, tangents=None, closed=True, *, incoming_arms=(), ratios=(), defer=False):
     obj = row.obj
     if row.kind not in d.SUPPORTED | {"ADJUST"} or not obj or obj.type != "MESH":
         raise ValueError("请选择平面画面图层")
@@ -348,9 +422,13 @@ def append(row, points, tangents=None, closed=True):
         for j, p in enumerate(coords):
             if label == "手柄" and abs(p[0]) + abs(p[1]) < 1e-6:
                 continue
-            slot = d.new_socket(t, name(i, f"{label} {j + 1}"), "NodeSocketVector")
-            slot.default_value = (*p[:2], 0)
-            n.inputs[slot.name].default_value = slot.default_value
+            add_point(n, i, f"{label} {j + 1}", p)
+    for j, arm in enumerate(incoming_arms):
+        if arm is not None:
+            add_point(n, i, f"入手柄 {j + 1}", arm)
+    for j, factor in enumerate(ratios):
+        if factor > 1e-6 and abs(factor - 1) > 1e-6:
+            n[f"bae_arm_{i}_{j}"] = factor
     interface(t, i)
     for label in ("羽化", "扩张", "反转", "模式", "不透明度"):
         key = name(i, label)
@@ -364,7 +442,8 @@ def append(row, points, tangents=None, closed=True):
     n["bae_next_path"] = i + 1
     if any(f.node_tree.get("bae_guide") for f in materials.effects(obj)):
         n["bae_guide"] = True
-    rebuild(obj, n)
+    if not defer:
+        rebuild(obj, n)
     row.expanded = "V"
     return n
 

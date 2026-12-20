@@ -81,11 +81,12 @@ def mask_weight(obj, coords):
     from . import point_tools
 
     pts, arms = point_tools.mask_geometry(node)
+    incoming = point_tools.in_handles(node, arms)
     poly = []
     for i, a in enumerate(pts):
         j = (i + 1) % len(pts)
-        for k in range(deform.CURVE_STEPS if arms[i].length + arms[j].length > 1e-5 else 1):
-            poly.append(warp.cubic(a, a + arms[i], pts[j] - arms[j], pts[j], k / deform.CURVE_STEPS))
+        for k in range(deform.CURVE_STEPS if arms[i].length + incoming[j].length > 1e-5 else 1):
+            poly.append(warp.cubic(a, a + arms[i], pts[j] + incoming[j], pts[j], k / deform.CURVE_STEPS))
     return coverage(
         poly,
         coords,

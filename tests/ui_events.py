@@ -200,6 +200,27 @@ def exercise(uid):
     old = hand.values()
     yield from gesture(view_pt(-0.2, -1.0), view_pt(-0.4, -1.1), True)
     assert all(abs(u - v) < 0.001 for u, v in zip(old, hand.values()))
+    # Split one tangent on the pinned surface. Cancel must restore the
+    # previous node interface, then a committed drag must preserve its twin.
+    for cancel in (True, False):
+        start = view_pt(-1.8, -1.0)
+        target = view_pt(-1.5, -0.42)
+        event("MOUSEMOVE", start, "NOTHING")
+        yield 0.15
+        event("LEFTMOUSE", start, alt=True)
+        yield 0.25
+        event("MOUSEMOVE", target, "NOTHING", alt=True)
+        yield 0.25
+        if cancel:
+            yield from press("ESC", target)
+        event("LEFTMOUSE", target, "RELEASE")
+        yield 0.38
+        split = animation.resolve(panel_row, "mask:handle:in:0")
+        assert bool(split) == (not cancel), (split, cancel)
+        original = animation.resolve(panel_row, "mask:handle:0")
+        assert abs(original.values()[0] - 0.8) < 0.025
+        if split:
+            assert all(abs(u - v) < 0.03 for u, v in zip(split.values(), [-0.5, 0.58])), split.values()
     bpy.ops.screen.screenshot(filepath=str(WORK / "pen.png"))
     print("OK draw mask", flush=True)
     yield from press("ESC", a)

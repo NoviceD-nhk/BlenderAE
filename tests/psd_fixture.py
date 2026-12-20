@@ -209,3 +209,63 @@ def folders(path, *, inverse=False, hidden=False, nested=False, pass_through=Fal
     info = pack("h", next(counter) - 1) + records + channels
     header = pack("4sH6sHIIHH", b"8BPS", 1, b"", 3, h, w, 8, 3)
     path.write_bytes(header + chunk(b"") * 2 + chunk(chunk(info) + chunk(b"")) + bytes(2 + w * h * 3))
+
+
+def vector_psd(path, *, dual=True, flags=0):
+    """An offset layer with asymmetric and linked knots, plus a subtracted path."""
+    import numpy as np
+
+    w, h = 96, 64
+    top, left = 8, 12
+    width, height = w - 2 * left, h - 2 * top
+    rect = (top, left, h - top, w - left)
+    header = pack("4sH6sHIIHH", b"8BPS", 1, b"", 3, h, w, 8, 3)
+    points = bytearray(pack("II", 3, flags) + pack("H24x", 6) + pack("HH22x", 8, 0))
+
+    def shape(coords, op):
+        points.extend(pack("HHh20x", 0, len(coords), op))
+        for info in coords:
+            tag = info[6] if len(info) > 6 else 1
+            values = info[:6] if len(info) > 2 else info * 3
+            fixed = [round(v * (1 << 24) / (w, h)[i % 2]) for i, v in enumerate(values)]
+            points.extend(pack("H6i", tag, fixed[1], fixed[0], fixed[3], fixed[2], fixed[5], fixed[4]))
+
+    shape([(16, 24, 24, 16, 28, 6, 2), (60, 16, 72, 16, 78, 16, 1), (72, 48), (24, 48)], 1)
+    shape([(38, 25), (56, 25), (56, 39), (38, 39)], 2)
+    # A baked, entirely empty raster proxy must be ignored when the vector
+    # path is decoded. Keep the independent user mask on its right side.
+    mask = pack("iiiiBB", *rect, 255, 8)
+    if dual:
+        mask += pack("BBiiii", 0, 255, *rect)
+    else:
+        mask += bytes(2)
+    extra = (
+        chunk(mask)
+        + chunk(b"")
+        + bytes(4)
+        + b"8BIMvmsk"
+        + chunk(points)
+        + b"8BIMlyid"
+        + chunk(pack("I", 6))
+    )
+    table = bytearray()
+    channels = bytearray()
+    for i, v in ((0, 1), (1, 0.8), (2, 0.2), (-1, 1), (-2, 0), (-3, 1)):
+        if i == -3 and not dual:
+            continue
+        plane = np.full((height, width), v, np.float32)
+        if i == -3:
+            plane[:, width - 20 :] = 0
+        data = encode_plane(plane, 8, 2, False)
+        table.extend(pack("hI", i, len(data)))
+        channels.extend(data)
+    rec = (
+        pack("hiiiiH", 1, *rect, len(table) // 6)
+        + table
+        + b"8BIMnorm"
+        + bytes((255, 0, 0, 0))
+        + chunk(extra)
+    )
+    path.write_bytes(
+        header + chunk(b"") * 2 + chunk(chunk(rec + channels) + chunk(b"")) + bytes(2 + w * h * 3)
+    )

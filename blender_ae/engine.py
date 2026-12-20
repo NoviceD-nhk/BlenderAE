@@ -911,7 +911,7 @@ def delete(scene, row):
     refresh(scene)
 
 
-def set_parent(row, parent):
+def validate_parent(row, parent):
     if not row.obj or row.locked:
         raise ValueError("目标图层不可用")
     obj = row.obj
@@ -921,6 +921,13 @@ def set_parent(row, parent):
         if t == obj:
             raise ValueError("父级关系不能形成循环")
         t = t.parent
+    return obj, target
+
+
+def set_parent(row, parent):
+    obj, target = validate_parent(row, parent)
+    if obj.parent == target:
+        return
     world = obj.matrix_world.copy()
     obj.parent = target
     obj.matrix_parent_inverse = (

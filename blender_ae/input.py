@@ -441,7 +441,13 @@ def move(op, ctx, event, x, y):
         op.moved = True
     if not op.moved or op.entry:
         return
-    if kind == "source_seek":
+    if kind in {"parent_wire", "pick_parent"}:
+        from . import timeline
+
+        uid = op.cmd[1]
+        target = timeline.parent_target(c, p.layers, uid, x, y)
+        ui.drag["parent_wire"] = (uid, op.start_x, op.start_y, x, y, target)
+    elif kind == "source_seek":
         from . import footage
 
         footage.seek(ctx, source_frame(op.cmd, x))
@@ -657,6 +663,19 @@ def release(op, ctx, event):
         op.motion_drag.finish(s)
         finish(ctx, sync=False)
         return OK
+    if kind in {"parent_wire", "pick_parent"}:
+        from . import timeline
+
+        uid = args[0]
+        x, y = op.c.coords(event.mouse_x - op.origin_x, event.mouse_y - op.origin_y)
+        ui.drag.clear()
+        workspace.redraw(ctx)
+        if not op.moved and op.c.find(x, y) == op.cmd:
+            return commands.run(ctx, ("pick_parent", uid), op.report)
+        target = timeline.parent_target(op.c, p.layers, uid, x, y)
+        if target:
+            return commands.run(ctx, ("parent_drop", uid, target), op.report)
+        return UI
     if kind == "menu":
         # Opening on press lets Blender consume the same release as a click
         # on the first entry. A normal click must leave the menu open.
@@ -1023,11 +1042,16 @@ class BAE_OT_input(bpy.types.Operator):
         self.double = previous.get("hit") == (c.id, cmd) and now - previous.get("time", 0) < 0.4
         previous.update(hit=(c.id, cmd), time=0 if self.double else now)
         kind = cmd[0]
+        if kind in {"parent_wire", "pick_parent"}:
+            if p.layers[cmd[1]].locked:
+                return UI
+            if event.alt:
+                return commands.run(ctx, ("parent_drop", cmd[1], ""), self.report)
+            return start_drag(self, ctx, event, c, cmd, x, y)
         if (
             kind
             in {
                 "pick_value",
-                "pick_parent",
                 "pick_matte",
                 "pick_blend",
                 "strip_label",

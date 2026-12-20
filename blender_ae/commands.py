@@ -494,6 +494,21 @@ def _run(ctx, cmd):
             return UI
         bpy.ops.bae.dialog("INVOKE_DEFAULT", kind=op, uid=args[0] if args else (r.name if r else ""))
         return UI
+    if op == "parent_drop":
+        uid, dest = args
+        source = p.layers.get(uid)
+        parent = p.layers.get(dest) if dest else None
+        if not source or source.locked or (dest and (not parent or not parent.obj)):
+            return UI
+        batch = model.selection(s, unlocked=True) if source.selected else [source]
+        batch = [row for row in batch if row.obj and row.kind != "SOUND" and row != parent]
+        # Validate the entire selection before modifying the first object.
+        for row in batch:
+            engine.validate_parent(row, parent)
+        for row in batch:
+            engine.set_parent(row, parent)
+        finish(ctx)
+        return OK
     if op in {"pick_parent", "pick_matte", "pick_blend", "set_parent", "set_matte", "set_blend"}:
         from . import blending
 

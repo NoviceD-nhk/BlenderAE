@@ -86,6 +86,7 @@ try {
         Invoke-BlenderAECheck -Name 'dockui' -Expected 'DOCKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'puppetui' -Expected 'PUPPETUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'layoutsync' -Expected 'LAYOUTSYNC PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'parentwire' -Expected 'PARENTWIRE PASS' -Interactive
         Invoke-BlenderAECheck -Name 'pinrig' -Expected 'PINRIG PASS' -Interactive
         Invoke-BlenderAECheck -Name 'penui' -Expected 'PENUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'smearui' -Expected 'SMEARUI PASS' -Interactive

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from dataclasses import dataclass
-from math import floor
+from math import cos, floor, sin
 
 from . import canvas as ui
 from . import icons, levels, markers, materials, model, waveforms, workspace
@@ -212,11 +212,34 @@ def toolbar(c, ctx):
         c.iconbtn(w - 29, 3, 20, 18, "HELP", "help", col=DIM, size=13)
 
 
+# Small spiral with a tangent, drawn at the same UI scale as the layer switches.
+_WHIP = tuple(
+    ((0.65 + k * 0.106) * cos(k * 0.25 - 10.8), (0.65 + k * 0.106) * sin(k * 0.25 - 10.8))
+    for k in range(44)
+) + ((6.2, 4.5),)
+
+
+def whip(c, x, y, color):
+    c.polyline([(x + dx, y + dy) for dx, dy in _WHIP], color, 1.18)
+
+
+def parent_target(c, rows, uid, x, y):
+    if not (0 <= x < c.width - 8 and HEAD <= y < c.height - FOOT):
+        return None
+    for low, high, key in c.row_hits:
+        if low <= y < high and key != uid:
+            row = rows.get(key)
+            if row and row.obj and row.kind != "SOUND":
+                return key
+    return None
+
+
 def columns(p, left):
     # Hide the widest columns first when the splitter approaches a narrow panel.
     links = p.column_mode and left >= 424
+    grip = 20 if p.column_mode and p.column_parent else 0
     width = min(110, max(61, int(left * 0.145)))
-    matte = left - width if links and p.column_parent else left
+    matte = left - (width if links and p.column_parent else grip)
     mode = matte - width if links and left >= (548 if p.column_parent else 468) else matte
     stretch = mode - (69 if mode < matte else 0)
     flags = stretch - 49
@@ -277,7 +300,9 @@ def ruler(c, ctx, left, tr):
         c.label(stretch + 6, 65, "模式", DIM, 10.8, 62)
     if matte > mode:
         c.label(mode + 5, 65, "轨道遮罩", DIM, 10.8, matte - mode - 7)
-    if left > matte:
+    if left - matte == 20:
+        whip(c, matte + 9, 65, DIM)
+    elif left > matte:
         c.label(matte + 6, 65, "父级和链接", DIM, 10.8, left - matte - 8)
     # View range navigator, time ruler and preview range are three separate bands.
     wa = s.frame_preview_start if s.use_preview_range else s.frame_start
@@ -484,8 +509,13 @@ def layer_row(c, p, r, i, y, left, tr, bg):
                 c.hit(x, y, 12, ROW, *cmd)
         else:
             cell(mode, matte, src.title if src else "无", "pick_matte")
-    if r.obj and r.kind != "SOUND":
-        cell(matte, left, r.obj.parent.name if r.obj.parent else "无", "pick_parent")
+    if r.obj and r.kind != "SOUND" and left > matte:
+        cmd = ("parent_wire", r.name)
+        hot = c.hover == cmd or ui.drag.get("parent_wire", ())[0:1] == (r.name,)
+        whip(c, matte + 8.5, cy, QUIET if r.locked else BLUE if hot else TEXT if r.obj.parent else DIM)
+        c.hit(matte + 1, y, 16, ROW, *cmd)
+        if left - matte > 20:
+            cell(matte + 17, left, r.obj.parent.name if r.obj.parent else "无", "pick_parent")
     if not p.graph_open:
         strip(c, r, y, tr)
     if ui.drag.get("replace") == r.name:
@@ -782,6 +812,18 @@ def draw_time(c, ctx):
         c.rect(x, 46, 0.66, bottom - 46, BLUE)
         c.polygon(((x - 5.4, 41), (x + 5.4, 41), (x + 5.4, 47), (x, 53.5), (x - 5.4, 47)), BLUE)
         c.hit(x - 6, 40, 12, 14, "scrub")
+    if wire := ui.drag.get("parent_wire"):
+        _, x0, y0, x1, y1, target = wire
+        if target:
+            for low, high, key in c.row_hits:
+                if key == target and low <= y1 < high:
+                    top = max(HEAD, low)
+                    c.rect(1, top, right - 1, min(bottom, high) - top, "2b90ed30")
+                    c.stroke(1, top, right - 1, min(bottom, high) - top, BLUE, 1.15)
+                    break
+        c.line(x0, y0, x1, y1, "111111", 2.6)
+        c.line(x0, y0, x1, y1, BLUE, 1.35)
+        c.dot(x1, y1, 2.5, BLUE)
     c.rect(0, bottom, w, FOOT, TOP)
     c.rect(0, bottom, w, 0.7, BORDER)
     for i, (glyph, action) in enumerate(

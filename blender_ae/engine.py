@@ -110,7 +110,8 @@ def sync_layout(ctx):
         return False
     objects = set(scene.objects)
     rows = p.layers
-    changed = native_groups.reconcile(scene, objects)
+    helpers = native_groups.physics_helpers(objects)
+    changed = native_groups.reconcile(scene, objects, helpers)
     old = native_groups.members(rows)
     detached = p.detached_objects
     for i in reversed(range(len(detached))):
@@ -121,6 +122,7 @@ def sync_layout(ctx):
         o
         for o in scene.objects
         if o not in old
+        and o not in helpers
         and o not in omitted
         and not o.library
         and not o.get("bae_proxy")
@@ -178,6 +180,8 @@ def adopt(scene, objects=None, *, camera=None):
     ]
     if objects is None:
         scene.bae.native_indexed = True
+        helpers = native_groups.physics_helpers(scene.objects)
+        additions = [o for o in additions if o not in helpers]
         cameras = native_groups.cameras(scene)
         preferred = camera or scene.camera
         if cameras:

@@ -40,6 +40,47 @@ def exclusive(scene, objects):
     return candidates
 
 
+def physics_helpers(objects):
+    """MMD puts the physics branches beside the armature, not below it.
+
+    Some imports retain a second pair of branches in the model collection.
+    Keep them in the physics world, outside timeline visibility and transforms.
+    """
+    roots = {
+        o.parent for o in objects
+        if o.type == "ARMATURE" and o.parent and o.parent.type == "EMPTY" and not o.parent.get(CONTROL)
+    }
+    if not roots:
+        return set()
+    collections = {c for root in roots if root.get("mmd_tools_version") for c in root.users_collection}
+    children = defaultdict(list)
+    for obj in objects:
+        if obj.parent:
+            children[obj.parent].append(obj)
+    ignored = set()
+    for branch, parts in children.items():
+        if branch.type != "EMPTY" or not branch.hide_select or branch.instance_collection:
+            continue
+        if not all(
+            obj.hide_render and (obj.rigid_body or obj.rigid_body_constraint) and obj not in children
+            for obj in parts
+        ):
+            continue
+        parent = branch.parent
+        if parent not in roots:
+            if parent and not parent.get(CONTROL):
+                continue
+            if not collections.intersection(branch.users_collection):
+                continue
+        ignored.add(branch)
+        ignored.update(parts)
+    # Previous versions could create a precomposition of just the detached helpers.
+    for obj, parts in children.items():
+        if obj.get(CONTROL) and all(o in ignored for o in parts):
+            ignored.add(obj)
+    return ignored
+
+
 def groups(scene, objects):
     """Partition once, using actual parenting and armature modifiers, never object names."""
     if len(objects) < MIN_PARTS and not any(o.type == "ARMATURE" for o in objects):
@@ -182,6 +223,9 @@ def update_source(row):
 def controller(scene, title, parts, rig):
     part_set = set(parts)
     roots = [o for o in parts if o.parent not in part_set]
+    if (rig and len(roots) == 1 and roots[0].get("mmd_tools_version")
+            and not roots[0].hide_select and not roots[0].hide_viewport):
+        return roots[0]
     if rig and all(o.parent for o in roots):
         # External parents must stay intact. Drive the existing armature instead
         # of creating an empty controller with no children.
@@ -294,7 +338,7 @@ def visibility(row, visible):
     row.native_hidden = not visible
 
 
-def compact(scene, objects):
+def compact(scene, objects, helpers):
     """One pass for pre-existing timelines. Never discard individual layer edits."""
     from . import expressions, materials, references
 
@@ -311,24 +355,50 @@ def compact(scene, objects):
         for fx in materials.effects(row.obj):
             protected.add(row.name)
             protected.update(references.uid(fx, i) for i, _ in enumerate(references.slots(fx)))
+    # A previously converted character may already have a mesh + armature
+    # layer alongside its separately listed model root and physics helpers.
+    existing = {
+        part.obj.parent: row for row in rows if row.kind == "OBJECT"
+        for part in row.native_parts if part.obj and part.obj.type == "ARMATURE"
+        and part.obj.parent and part.obj.parent.get("mmd_tools_version")
+    }
+    removed = set()
     candidates = defaultdict(list)
-    for row in rows:
+    for i, row in enumerate(rows):
         obj = row.obj
+        helper = obj in helpers
+        old_group = (
+            helper and obj.get(CONTROL) and row.source and row.source.get(SOURCE)
+            and row.native_parts and all(p.obj in helpers for p in row.native_parts)
+            and not obj.animation_data and obj.matrix_basis.is_identity
+        )
         if (
-            row.managed or row.native_parts or row.name in protected or obj not in objects or obj.library
-            or obj.type == "CAMERA" or row.kind != engine.native_kind(obj)
-            or row.locked or row.label or row.strip_color or row.solo or row.expanded
-            or row.vis_channels or row.source or row.asset_id or row.matte_id or row.is_matte
+            row.managed or row.name in protected or obj not in objects or obj.library
+            or obj.type == "CAMERA" or (row.locked and not (helper and row.initial_lock))
+            or row.strip_color or row.solo or row.expanded
+            or row.vis_channels or row.asset_id or row.matte_id or row.is_matte
             or row.blend != "NORMAL" or row.clipping or row.preserve_alpha or not row.scale_linked
             or row.first != scene.frame_start or row.end != scene.frame_end + 1
             or row.origin != row.first or row.stretch != 100 or row.enabled == row.initial_hide
-            or any(key.startswith("bae_") for key in obj.keys())
         ):
             continue
-        candidates[row.layout_added].append(obj)
+        if old_group:
+            removed.add(i)
+            continue
+        if (row.native_parts or row.source or row.label or row.kind != engine.native_kind(obj)
+                or any(key.startswith("bae_") for key in obj.keys())):
+            continue
+        if helper:
+            removed.add(i)
+        elif obj in existing and existing[obj].layout_added == row.layout_added:
+            character = existing[obj]
+            if obj not in members([character]):
+                character.native_parts.add().obj = obj
+            removed.add(i)
+        elif not scene.bae.native_indexed:
+            candidates[row.layout_added].append(obj)
     positions = {r.obj: i for i, r in enumerate(rows)}
     pending = []
-    removed = set()
     for layout, batch in candidates.items():
         for owner, parts in groups(scene, batch):
             indices = [positions[obj] for obj in parts]
@@ -346,12 +416,12 @@ def compact(scene, objects):
     return True
 
 
-def reconcile(scene, objects):
+def reconcile(scene, objects, helpers):
     """Refresh membership on returning from Layout, never on redraw or playback."""
     p = scene.bae
     changed = False
-    if not p.native_indexed:
-        changed = compact(scene, objects)
+    if not p.native_indexed or (helpers and any(r.obj in helpers for r in p.layers)):
+        changed = compact(scene, objects, helpers)
         p.native_indexed = True
         if changed:
             objects.update(scene.objects)
@@ -383,10 +453,22 @@ def reconcile(scene, objects):
     return changed
 
 
+def removal_parts(row):
+    """Only physics branches actually parented to the imported model belong to it."""
+    parts = members([row])
+    if row.kind != "OBJECT" or not any(o.type == "ARMATURE" for o in parts):
+        return parts, set()
+    helpers = physics_helpers(row.id_data.objects)
+    branches = {o for o in helpers if o.parent in parts}
+    parts.update(branches)
+    parts.update(o for o in helpers if o.parent in branches)
+    return parts, helpers - parts
+
+
 def can_remove(row):
     """Only the current timeline and its own native source may use a Layout group."""
     scene = row.id_data
-    parts = members([row])
+    parts, _ = removal_parts(row)
     if not row.obj or any(o.library for o in parts) or not parts.issubset(scene.objects):
         return False
     if row.source:
@@ -399,15 +481,21 @@ def can_remove(row):
 
 def release(row, remove):
     scene, source = row.id_data, row.source
-    parts = members([row])
     visibility(row, True)
     if remove:
+        parts, loose = removal_parts(row)
+        # Detached copies are not owned by this layer. Keep them off the
+        # timeline even when removing the last rig that identified them.
+        if loose:
+            loose.difference_update(physics_helpers(set(scene.objects) - parts))
         # Only the group's objects are owned. Meshes, materials and actions may be shared.
         if source:
             bpy.data.scenes.remove(source)
         for obj in parts - {row.obj}:
             bpy.data.objects.remove(obj, do_unlink=True)
-        return
+        parts = loose
+    else:
+        parts = members([row])
     omitted = scene.bae.detached_objects
     existing = {ref.obj for ref in omitted}
     for obj in parts - existing:

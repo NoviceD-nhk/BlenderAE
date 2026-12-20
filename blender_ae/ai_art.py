@@ -15,9 +15,7 @@ def build_curve(geo, part, scale, x0, y0):
     geo.resolution_u = 12
     if part.width:
         geo.dimensions = "3D"
-        geo.bevel_depth = part.width * scale * 0.5
-        geo.bevel_resolution = 1
-        geo.use_fill_caps = True
+        geo.twist_mode = "Z_UP"
     else:
         geo.dimensions = "2D"
         geo.fill_mode = "BOTH"
@@ -41,6 +39,19 @@ def build_curve(geo, part, scale, x0, y0):
             u.handle_right_type = v.handle_left_type = "FREE"
             u.handle_right = local(*seg[:2])
             v.handle_left = local(*seg[2:4])
+
+
+def add_stroke(obj, width):
+    # Keep the editable centerline until all path operations (notably Trim)
+    # have run. A round bevel here would expose only its end caps to Trim.
+    from .motion_paths import Pen
+
+    g = Pen("路径描边", "AI_STROKE")
+    weight = g.parameter("描边宽度", width, 0.0, 1000)
+    line = g.stroke(g.geometry, weight)
+    out = g.node("SetMaterial", Geometry=line, Material=obj.active_material)
+    out.node.name = "BA.TrimMaterial"
+    return g.put(obj, out)
 
 
 def load(s, filepath, first):
@@ -80,6 +91,8 @@ def load(s, filepath, first):
             obj.location = ((x0 - 0.5 * (l + r)) * scale, (y0 - 0.5 * (b + t)) * scale, 0.0)
             obj.color = (*part.rgb, part.alpha)
             materials.create(obj)
+            if part.width:
+                add_stroke(obj, part.width * scale)
             materials.add_anchor(obj)
     except Exception:
         for uid in reversed(created):

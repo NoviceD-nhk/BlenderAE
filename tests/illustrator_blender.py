@@ -68,9 +68,16 @@ assert np.allclose(a[90, 80], [1, 0, 0, 1], atol=0.03)
 assert a[86:96, 225:238, 1].mean() > 0.1 and 0.36 < a[86:96, 225:238, 3].mean() < 0.76
 assert a[168:195, :, 2].sum() > 180
 trim.apply(s, red, "P04.14")
+trim.apply(s, blue, "P04.14")
 early = p.render(7)
+half = p.render(20)
 late = p.render(34)
 print("修剪", early[:, :150, 3].sum(), late[:, :150, 3].sum(), flush=True)
 assert early[90, 80, 3] < 0.05 and late[:, :150, 3].sum() > early[:, :150, 3].sum() + 250
+blue_lengths = [img[168:195, :, 2].sum() for img in (a, early, half, late)]
+print("曲线描边", blue_lengths, flush=True)
+original, start, mid, end = blue_lengths
+assert 0 < start < original * 0.1 and 0.35 * original < mid < 0.65 * original and end > original * 0.9
+assert half[168:195, :143, 2].sum() > original * 0.27 and half[168:195, 215:, 2].sum() < 1
 src.unlink()
 p.finish("illustrator")

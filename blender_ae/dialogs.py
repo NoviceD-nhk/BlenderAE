@@ -406,6 +406,12 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
         options={"SKIP_SAVE"},
     )
     color: FloatVectorProperty(name="颜色", size=3, subtype="COLOR", min=0, max=1)
+    accept_lights: BoolProperty(
+        name="受灯光影响",
+        description="关闭后按图层颜色和效果显示，保留三维形状和原有材质设置",
+        default=True,
+        options={"SKIP_SAVE"},
+    )
     parent: StringProperty(name="父级", options={"SKIP_SAVE"})
     blend: EnumProperty(name="混合模式", items=blending.MODES)
     clipping: BoolProperty(name="剪贴到下方图层", description="与下方连续的剪贴图层共用底层的透明度")
@@ -476,6 +482,8 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
             self.reference = r.stretch
             self.percent = r.stretch
             self.color = r.obj.color[:3]
+            if (lit := materials.accepts_lights(r)) is not None:
+                self.accept_lights = lit
             self.parent = r.obj.parent.name if r.obj.parent else ""
             self.blend, self.matte_mode = r.blend, r.matte_mode
             self.clipping, self.preserve_alpha = r.clipping, r.preserve_alpha
@@ -537,6 +545,8 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
                 u.prop(self, "body")
             if r.kind in {"TEXT", "SOLID", "MESH", "SHAPE", "GEOMETRY"} and materials.tree_for(r.obj):
                 u.prop(self, "color")
+            if materials.accepts_lights(r) is not None:
+                u.prop(self, "accept_lights")
             if r.kind != "SOUND":
                 u.prop_search(self, "parent", s, "objects")
             if blending.visual(r) and r.kind != "COMP":
@@ -674,6 +684,8 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
                         if self.parent and not parent:
                             raise ValueError("父级必须是当前合成中的图层")
                         engine.set_parent(r, parent)
+                    if self.properties.is_property_set("accept_lights"):
+                        materials.set_accepts_lights(r, self.accept_lights)
                     r.obj.name = self.title or r.obj.name
                     if r.obj.type == "LIGHT":
                         lighting.apply(self, r.obj.data)

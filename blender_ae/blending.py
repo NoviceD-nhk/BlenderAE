@@ -68,7 +68,7 @@ def restore_surface(obj):
     if not tree:
         return
     mix = opacity_mix(tree)
-    base = tree.nodes.get("BA.Surface")
+    base = tree.nodes.get("BA.Lighting") or tree.nodes.get("BA.Surface")
     if mix and base:
         for item in list(tree.nodes):
             if item.get("bae_blend"):

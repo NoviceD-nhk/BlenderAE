@@ -356,7 +356,7 @@ def shadow_material(obj):
         t.links.new(rgb.outputs["Color"], tint.inputs[2])
     if surface.inputs[0].links and surface.inputs[0].links[0].from_node != tint:
         t.links.new(surface.inputs[0].links[0].from_socket, tint.inputs[1])
-        t.links.new(tint.outputs[0], surface.inputs[0])
+        materials.link_surface_color(t, tint.outputs[0])
     blending.sync_transparency(obj)
 
 

@@ -209,6 +209,65 @@ def surface_tree(obj):
     return m.node_tree if m and m.get("bae") else None
 
 
+def accepts_lights(row):
+    """Only expose the switch on Blender AE's own lit 3D materials."""
+    if not row or row.kind not in {"MESH", "GEOMETRY"} or not row.managed or not row.obj:
+        return None
+    obj = row.obj
+    tree = surface_tree(obj)
+    if not tree or not obj.active_material.get("lit") or not tree.is_editable:
+        return None
+    surface = tree.nodes.get("BA.Surface")
+    opacity = tree.nodes.get("BA.Opacity")
+    if not surface or surface.type != "BSDF_PRINCIPLED" or not opacity or opacity.type != "MIX_SHADER":
+        return None
+    return not (tree.nodes.get("BA.Lighting") and obj.get("bae_unlit", False))
+
+
+def link_surface_color(tree, color):
+    tree.links.new(color, tree.nodes["BA.Surface"].inputs[0])
+    if tree.nodes.get("BA.Lighting") and (unlit := tree.nodes.get("BA.Unlit")):
+        tree.links.new(color, unlit.inputs[0])
+
+
+def set_accepts_lights(row, enabled):
+    current = accepts_lights(row)
+    if current is None or enabled == current:
+        return
+    if row.locked:
+        raise ValueError("图层已锁定")
+    obj = row.obj
+    tree = surface_tree(obj)
+    surface = tree.nodes["BA.Surface"]
+    target = tree.nodes["BA.Opacity"].inputs[2]
+    switch = tree.nodes.get("BA.Lighting")
+    if not target.links or target.links[0].from_node != (switch or surface):
+        raise ValueError("材质主链已更改，保留原有接线")
+    if not switch:
+        if not surface.inputs[0].links or tree.nodes.get("BA.Unlit"):
+            raise ValueError("材质主链已更改，保留原有接线")
+        # A missing object attribute is zero. Shared materials and older scenes stay lit.
+        flag = node(tree, "ShaderNodeAttribute", 270, -410, "UnlitFlag")
+        flag.attribute_type = "OBJECT"
+        flag.attribute_name = "bae_unlit"
+        # Keep the original shader for indirect rays so the object never becomes a lamp in Cycles.
+        path = node(tree, "ShaderNodeLightPath", 270, -670, "LightPath")
+        mask = node(tree, "ShaderNodeMath", 480, -380, "UnlitMask")
+        mask.operation = "MULTIPLY"
+        unlit = node(tree, "ShaderNodeEmission", 480, -660, "Unlit")
+        switch = node(tree, "ShaderNodeMixShader", 680, -230, "Lighting")
+        switch.label = "受灯光影响"
+        tree.links.new(surface.inputs[0].links[0].from_socket, unlit.inputs[0])
+        tree.links.new(flag.outputs["Fac"], mask.inputs[0])
+        tree.links.new(path.outputs["Is Camera Ray"], mask.inputs[1])
+        tree.links.new(mask.outputs[0], switch.inputs[0])
+        tree.links.new(surface.outputs[0], switch.inputs[1])
+        tree.links.new(unlit.outputs[0], switch.inputs[2])
+        tree.links.new(switch.outputs[0], target)
+    obj["bae_unlit"] = float(not enabled)
+    obj.update_tag()
+
+
 def effects(obj):
     t = tree_for(obj)
     if not t:
@@ -337,7 +396,7 @@ def rewire(obj, stack):
             from . import temporal
 
             temporal.sync(obj, n)
-    t.links.new(color, dest.inputs[0])
+    link_surface_color(t, color)
     if t.nodes.get("BA.ShadowBlend"):
         from . import layerfx
 

@@ -77,6 +77,7 @@ try {
     }
     Invoke-BlenderAECheck -Name 'nativegroups' -Expected 'NATIVEGROUPS PASS'
     Invoke-BlenderAECheck -Name 'righelpers' -Expected 'RIGHELPERS PASS'
+    Invoke-BlenderAECheck -Name 'receivelight' -Expected 'RECEIVELIGHT PASS'
     if (-not $SkipUI) {
         Invoke-BlenderAECheck -Name 'entry' -Expected 'ENTRY PASS' -Interactive
         Invoke-BlenderAECheck -Name 'workspace' -Expected 'WORKSPACE PASS' -Interactive

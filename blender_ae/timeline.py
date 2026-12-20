@@ -434,6 +434,10 @@ def layer_row(c, p, r, i, y, left, tr, bg):
             col=GOLD if r.kind == "COMP" else QUIET,
             size=12,
         )
+    elif (lit := materials.accepts_lights(r)) is not None:
+        c.iconbtn(
+            flags - 39, y, 13, ROW, "LIGHT", "accept_lights", r.name, col=GOLD if lit else QUIET, size=12
+        )
     if r.obj and (
         r.obj.get("bae_audio_stack")
         or r.obj.get("bae_controllers")
@@ -859,6 +863,10 @@ def draw_time(c, ctx):
     msg = ui.status.get("text")
     if c.hover == ("frame_blending",):
         msg = "启用合成帧混合" if not p.frame_blending else "关闭合成帧混合，保留各图层设置"
+    elif c.hover[:1] == ("accept_lights",) and (hovered := p.layers.get(c.hover[1])):
+        msg = "受灯光影响 · 单击关闭" if materials.accepts_lights(hovered) else "不受灯光影响 · 单击开启"
+        if hovered.locked:
+            msg = "图层已锁定"
     elif c.hover[:1] == ("scale_link",) and (hovered := p.layers.get(c.hover[1])):
         msg = "等比缩放 · 单击可分轴调整" if hovered.scale_linked else "分轴缩放 · 单击可按当前比例联动"
         if hovered.locked:

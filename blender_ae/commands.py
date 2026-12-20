@@ -658,6 +658,14 @@ def _run(ctx, cmd):
             )
         finish(ctx)
         return OK
+    elif op == "accept_lights" and args:
+        row = p.layers.get(args[0])
+        lit = materials.accepts_lights(row)
+        if lit is None or row.locked:
+            return UI
+        materials.set_accepts_lights(row, not lit)
+        canvas.status["text"] = "不受灯光影响" if lit else "受灯光影响"
+        return OK
     elif op == "collapse" and args:
         from . import flat
 

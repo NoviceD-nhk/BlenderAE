@@ -215,23 +215,77 @@ def edge_group():
     return t
 
 
-CURVE_STEPS = 12
+CURVE_STEPS = 48
+CURVE_BINS = 8
 
 
-def bezier_weights(step):
+def bezier_weights(step, steps=CURVE_STEPS):
     """Cubic with relative, symmetric handles at the two corners."""
-    u = step / CURVE_STEPS
+    u = step / steps
     return u * u * (3 - 2 * u), 3 * u * (1 - u) ** 2, -3 * u * u * (1 - u)
+
+
+def correct_curve(g, path, step, p, a, delta, ha, hb):
+    """Correct the distance and winding only at the nearest chord.
+
+    Writing a cubic as A + Gt + Ht² + It³, a chord point Q at fraction s
+    differs from the true point by s(1-s) h² [H + (3t + (1-2s)h)I].
+    Projecting this small difference on the curve normal removes polygonal
+    edges without replicating an entire ray and distance graph per pixel step.
+    """
+    crossings, distance, along, total = path
+    h = 1 / CURVE_BINS
+    v = g.vec
+
+    def scale(x, s):
+        return v("SCALE", x, s)
+
+    def plus(a, b):
+        return v("ADD", a, b)
+
+    G = scale(ha, 3)
+    H = scale(v("SUBTRACT", delta, plus(scale(ha, 2), hb)), 3)
+    I = v("SUBTRACT", scale(plus(ha, hb), 3), scale(delta, 2))
+    t = g.op("MULTIPLY", step, h)
+    s = g.op("FRACT", step)
+    u = g.op("SUBTRACT", 1, s)
+    c = plus(a, scale(plus(G, scale(plus(H, scale(I, t)), t)), t))
+    local = g.op("MULTIPLY", 3, t)
+    tangent = plus(G, scale(plus(scale(H, 2), scale(I, local)), t))
+    norm = v("NORMALIZE", v("CROSS_PRODUCT", (0, 0, 1), tangent))
+    q = g.op("MULTIPLY_ADD", g.op("SUBTRACT", u, s), h, local)
+    factor = g.op("MULTIPLY", g.op("MULTIPLY", s, u), h * h)
+    error = g.op("MULTIPLY", v("DOT_PRODUCT", norm, plus(H, scale(I, q))), factor)
+    offset = v("SUBTRACT", p, c)
+    projected = v("DOT_PRODUCT", norm, offset)
+    negative = g.op("LESS_THAN", projected, error)
+    direction = g.op("MULTIPLY_ADD", -2, negative, 1)
+    # The parameter estimated from a chord is slightly displaced along the
+    # tangent. Project once, retaining the quadratic curvature term. Limit this
+    # refinement to the local chord; an endpoint foot may belong to a corner.
+    step_t = g.op("DIVIDE", v("DOT_PRODUCT", tangent, offset), v("DOT_PRODUCT", tangent, tangent))
+    dt = g.op("MAXIMUM", g.op("MULTIPLY", -h, s), g.op("MINIMUM", step_t, g.op("MULTIPLY", h, u)))
+    second = plus(H, scale(I, g.op("ADD", local, dt)))
+    correction = g.op("MULTIPLY", v("DOT_PRODUCT", norm, second), g.op("MULTIPLY", dt, dt))
+    coarse = g.op("MULTIPLY_ADD", error, direction, distance)
+    change = g.op("SUBTRACT", g.op("MULTIPLY", direction, g.op("SUBTRACT", projected, correction)), coarse)
+    amount = g.op(
+        "DIVIDE", g.op("MULTIPLY", 2, g.op("ABSOLUTE", error)), g.op("MAXIMUM", distance, 1e-7), clamp=True
+    )
+    corrected = g.op("MULTIPLY_ADD", amount, change, coarse)
+    flip = g.op("LESS_THAN", corrected, 0)
+    return g.op("ADD", crossings, flip), g.op("ABSOLUTE", corrected), along, total
 
 
 def curve_edge_group():
     found = next(
-        (g for g in bpy.data.node_groups if g.get("bae_bezier") == CURVE_STEPS and g.get("bae_arc")), None
+        (g for g in bpy.data.node_groups if g.get("bae_bezier") == CURVE_BINS and g.get("bae_smooth")), None
     )
     if found:
         return found
     tree = bpy.data.node_groups.new("蒙版 · 贝塞尔曲线", "ShaderNodeTree")
-    tree["bae_bezier"] = CURVE_STEPS
+    tree["bae_bezier"] = CURVE_BINS
+    tree["bae_smooth"] = 1
     tree["bae_arc"] = True
     for name in ("像素", "起点", "终点", "起点手柄", "终点手柄"):
         new_socket(tree, name, "NodeSocketVector")
@@ -250,10 +304,11 @@ def curve_edge_group():
     edge = edge_group()
     # Only curved edges pay the subdivision cost. EEVEE computes the path
     # from live sockets, including animated handles and parent transforms.
-    for i in range(1, CURVE_STEPS + 1):
+    step = 0
+    for i in range(1, CURVE_BINS + 1):
         end = b
-        if i < CURVE_STEPS:
-            u, v, w = bezier_weights(i)
+        if i < CURVE_BINS:
+            u, v, w = bezier_weights(i, CURVE_BINS)
             end = g.vec("MULTIPLY_ADD", delta, (u,) * 3, a)
             end = g.vec("MULTIPLY_ADD", ha, (v,) * 3, end)
             end = g.vec("MULTIPLY_ADD", hb, (w,) * 3, end)
@@ -261,8 +316,16 @@ def curve_edge_group():
         e.node_tree = edge
         for inp, sock in zip(e.inputs, (p, start, end)):
             tree.links.new(sock, inp)
+        f = g.op("DIVIDE", e.outputs[2], e.outputs[3])
+        if path:
+            f = g.op("ADD", i - 1, f)
+            closer = g.op("LESS_THAN", e.outputs[1], path[1])
+            step = g.op("MULTIPLY_ADD", closer, g.op("SUBTRACT", f, step), step)
+        else:
+            step = f
         path = merge(g, path, e.outputs[:4])
         start = end
+    path = correct_curve(g, path, step, p, a, delta, ha, hb)
     out = materials.node(tree, "NodeGroupOutput", path[1].node.location.x + 280, 0)
     for src, inp in zip(path, out.inputs):
         tree.links.new(src, inp)

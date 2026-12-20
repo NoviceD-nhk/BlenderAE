@@ -84,7 +84,7 @@ for f in frames:
 for f, original in images.items():
     delta = np.mean(abs(p.render(f) - original))
     print("SPLIT", f, delta, flush=True)
-    assert delta < 0.002
+    assert delta < 0.00005
 peak = len(n.inputs)
 edit.remove(row, 1)
 for f in frames:

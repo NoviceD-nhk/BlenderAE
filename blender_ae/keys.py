@@ -64,12 +64,12 @@ def marquee(scene, canvas, origin, xy, initial):
     ui.drag["marquee"] = (x1, y1, x2, y2)
     hits = set()
     for l, t, r, b, cmd in canvas.hits:
-        if cmd[0] != "key":
+        if cmd[0] not in {"key", "graph_key"}:
             continue
         if x1 <= (l + r) * 0.5 <= x2 and y1 <= (t + b) * 0.5 <= y2:
             row = scene.bae.layers.get(cmd[1])
             if row and not row.locked:
-                hits.add(tuple(cmd[1:]))
+                hits.add(tuple(cmd[1:4]))
     highlight(scene, hits ^ initial, sync=False)
 
 

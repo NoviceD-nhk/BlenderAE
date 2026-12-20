@@ -44,6 +44,15 @@
 
 操作参考 Adobe 的[选择关键帧](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animation-keyframes/setting-selecting-deleting-keyframes.html)、[移动与复制关键帧](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animation-keyframes/editing-moving-copying-keyframes.html)和[快捷键表](https://helpx.adobe.com/after-effects/desktop/get-started/keyboard-shortcuts/keyboard-shortcuts-reference.html)。
 
+## 图表编辑器
+
+按 **Shift + F3** 或点击时间轴搜索栏右边的曲线图标，在图层条和图表之间切换。选中有动画的图层，按 P 或 T，单击属性名称。图表自动为位置显示速度，为不透明度显示数值。底部也能指定「值图」或「速度图」。见 [Adobe 图表编辑器说明](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animation-basics/animation-basics.html)。
+
+- [值图](docs/值图.png)上，拖动方块的高度修改一根轴的值，左右拖动平移整个关键帧。按住 Shift 可限制方向。单击图例中的 X、Y 或 Z 能单独显示该轴，再点一次恢复。
+- [速度图](docs/速度图.png)上，选中关键帧按 F9，然后左右拖动黄色圆点调节缓动影响范围，上下拖动修改进出速度。位置速度按三维运动距离计算，普通数值的速度保留正负号。图表直接修改 Blender 动画曲线，Esc 恢复本次拖动前的数值、时间与手柄。
+- 在曲线区域用滚轮缩放高度，按 Ctrl 或 Alt 加滚轮缩放时间。中键拖动画布，点「适合高度」恢复自动范围。「全部属性」显示所选图层的动画，「参考图」在背景叠加另一种图表。启用吸附后，橙线标出对齐的数值或时间，拖动时按 Ctrl 临时切换吸附。
+- 图表使用图层的本地属性。空间速度手柄沿原运动方向修改，静止帧取相邻帧方向。原生驱动、复杂修改器和多轴不同时间的曲线仍以 Blender 的求值结果为准。
+
 ## 项目与素材
 
 - 项目保留原素材和合成。删掉时间轴上的最后一层，仍可从项目重新拖入。新放入的图层从原素材开始，原图层的效果、蒙版和关键帧保留在原图层上。分层 PSD 的各层放在同名文件夹中。双击合成进入内部，在不同合成里可重复使用同一预合成。

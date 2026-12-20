@@ -83,6 +83,8 @@ def keyboard(ctx, event):
         return ("key_nudge", (-1 if k == "LEFT_ARROW" else 1) * (10 if event.shift else 1))
     if k in {"J", "K"} and not event.ctrl and not event.alt:
         return ("key_jump", 1 if k == "K" else -1)
+    if k == "F3" and event.shift and not event.ctrl and not event.alt:
+        return ("graph",)
     if k == "F9" and event.shift:
         return ("ease_out" if event.ctrl else "ease_in",)
     if k == "ACCENT_GRAVE":
@@ -171,6 +173,8 @@ def start_drag(op, ctx, event, c, cmd, x, y):
     op.origins = {}
     op.target = None
     k = cmd[0]
+    if k == "pan" and getattr(c, "graph", None) and x >= c.track.left:
+        op.graph_range = (p.graph_center, p.graph_span)
     if k == "mark":
         if cmd[1] and p.layers[cmd[1]].locked:
             return UI
@@ -207,6 +211,23 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         op.prior_keys = set(ui.key_selection)
         op.prior_target = ui.key_selection.target
         op.initial_keys = op.prior_keys if event.shift else set()
+    elif k in {"graph_key", "graph_handle"}:
+        from . import curve_edit, keys
+
+        row = p.layers.get(cmd[1])
+        if not row or row.locked or not getattr(c, "graph", None):
+            return UI
+        hit = tuple(cmd[1:4])
+        selected = set(ui.key_selection)
+        if k == "graph_key" and event.shift and hit in selected:
+            keys.highlight(ctx.scene, selected - {hit})
+            workspace.redraw(ctx)
+            return UI
+        if hit not in selected and not event.shift:
+            selected.clear()
+        selected.add(hit)
+        keys.highlight(ctx.scene, selected)
+        op.curve_edit = curve_edit.Edit(ctx.scene, c, cmd, event.alt)
     elif k == "key":
         from . import keys
 
@@ -352,7 +373,11 @@ def move(op, ctx, event, x, y):
     elif kind == "scroll":
         do_scroll(p, c, op.start_scroll + dy * op.cmd[2] / max(1, op.cmd[1]))
     elif kind == "pan":
-        do_scroll(p, c, op.start_scroll - dy)
+        if hasattr(op, "graph_range"):
+            p.graph_span = c.graph.span
+            p.graph_center = c.graph.center + dy / c.graph.pixels
+        else:
+            do_scroll(p, c, op.start_scroll - dy)
         if c.track:
             last = s.frame_end + 1 - (s.frame_end - s.frame_start + 1) / p.zoom
             p.view_start = max(s.frame_start, min(last, op.start_view - dx / c.track.px))
@@ -379,6 +404,8 @@ def move(op, ctx, event, x, y):
         from . import keys
 
         keys.marquee(s, c, (op.start_x, op.start_y), (x, y), op.initial_keys)
+    elif kind in {"graph_key", "graph_handle"}:
+        op.curve_edit.move(s, event, dx, dy)
     elif kind == "key":
         if op.retime.drag(
             s,
@@ -424,6 +451,8 @@ def cancel_drag(op, ctx):
         from . import keys
 
         keys.highlight(s, op.prior_keys, op.prior_target, sync=False)
+    elif kind in {"graph_key", "graph_handle"}:
+        op.curve_edit.restore(s)
     elif kind == "key" and op.retime.moved:
         op.retime.apply(s)
     elif kind in {"bar", "trim"}:
@@ -442,6 +471,8 @@ def cancel_drag(op, ctx):
     elif kind in {"pan", "scroll"}:
         p.view_start = op.start_view
         do_scroll(p, op.c, op.start_scroll)
+        if hasattr(op, "graph_range"):
+            p.graph_center, p.graph_span = op.graph_range
     ui.typing.clear()
     ui.drag.clear()
     finish(ctx, sync=False)
@@ -494,6 +525,11 @@ def release(op, ctx, event):
             keys.highlight(s, set(ui.key_selection))
             workspace.redraw(ctx)
             return UI
+        if p.graph_open:
+            shown = {(g[0], g[1]) for g in getattr(op.c, "graph_curves", ())}
+            keys.highlight(s, set(), next(iter(shown)) if len(shown) == 1 else None, sync=False)
+            workspace.redraw(ctx)
+            return UI
         return commands.run(ctx, ("select_none",), op.report)
     if kind == "value" and not op.moved:
         op.entry = True
@@ -527,7 +563,7 @@ def release(op, ctx, event):
         return OK
     if kind == "mark" and not op.moved:
         s.frame_set(nearest(op.original_mark["time"]))
-    if op.moved and kind in {"value", "key", "bar", "trim", "work", "mark"}:
+    if op.moved and kind in {"value", "key", "graph_key", "graph_handle", "bar", "trim", "work", "mark"}:
         finish(ctx, sync=False)
         return OK
     workspace.redraw(ctx)
@@ -605,6 +641,10 @@ class BAE_OT_input(bpy.types.Operator):
             direction = 1 if ty == "WHEELUPMOUSE" else -1
             if c.role == "TIME" and (event.ctrl or event.alt or (x >= c.track.left and y < 73)):
                 commands.zoom(ctx, 1.35**direction, x)
+            elif c.role == "TIME" and getattr(c, "graph", None) and x >= c.track.left and not event.shift:
+                from . import graph
+
+                graph.zoom_height(p, c.graph, y, direction)
             elif event.shift and c.track:
                 n = ctx.scene.frame_end - ctx.scene.frame_start + 1
                 p.view_start = max(
@@ -660,6 +700,8 @@ class BAE_OT_input(bpy.types.Operator):
                 "parameter",
             }:
                 return commands.run(ctx, ("parameter", *cmd[1:]), self.report)
+            if cmd and cmd[0] in {"graph_key", "graph_handle"}:
+                cmd = ("key", *cmd[1:4])
             if cmd and cmd[0] in {"select", "bar", "key", "value", "stretch", "trim"}:
                 if not p.layers[cmd[1]].selected:
                     model.select(ctx.scene, p.layers[cmd[1]])
@@ -728,6 +770,8 @@ class BAE_OT_input(bpy.types.Operator):
             "motion_seek",
             "navigator",
             "key",
+            "graph_key",
+            "graph_handle",
             "value",
             "scroll",
             "divider",
@@ -815,6 +859,7 @@ def register():
         ("Object Mode", "EMPTY", "bae.view_key"),
     ]:
         km = kc.keymaps.new(name=name, space_type=space, region_type="WINDOW")
+        maps.append((km, km.keymap_items.new(op, "F3", "PRESS", shift=True, head=True)))
         common = [
             "A",
             "P",

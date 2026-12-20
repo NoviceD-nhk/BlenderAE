@@ -229,10 +229,19 @@ def ruler(c, ctx, left, tr):
             ("UI_COLUMNS", "columns"),
             ("ZOOM_SELECTED", "reveal"),
             ("ACTION", "context"),
-            ("FCURVE", "motion_panel"),
+            ("UI_GRAPH", "graph"),
         )
     ):
-        c.iconbtn(left - 94 + 22 * i, 30, 21, 21, glyph, op, col=DIM, size=15)
+        c.iconbtn(
+            left - 94 + 22 * i,
+            30,
+            21,
+            21,
+            glyph,
+            op,
+            col=BLUE if op == "graph" and p.graph_open else DIM,
+            size=15,
+        )
     c.rect(0, 57, left, 16, "202020")
     c.rect(0, 57, left, 0.65, "202020")
     for x, ic in ((7, "UI_VISIBILITY"), (20, "UI_SPEAKER"), (46, "UI_LOCK")):
@@ -446,7 +455,8 @@ def layer_row(c, p, r, i, y, left, tr, bg):
             cell(mode, matte, src.title if src else "无", "pick_matte")
     if r.obj and r.kind != "SOUND":
         cell(matte, left, r.obj.parent.name if r.obj.parent else "无", "pick_parent")
-    strip(c, r, y, tr)
+    if not p.graph_open:
+        strip(c, r, y, tr)
     if ui.drag.get("replace") == r.name:
         c.stroke(1, y, c.width - 12, ROW, BLUE, 1.15)
     if ui.drag.get("reorder") == r.name:
@@ -483,6 +493,7 @@ def draw_time(c, ctx):
         if "W" in r.expanded and levels.present(r):
             rows.extend(((i, r, "wave"), (i, r, "skip"), (i, r, "skip")))
     bottom = h - FOOT
+    graphing = p.graph_open
     c.rect(0, HEAD, left, bottom - HEAD, TOP)
     maximum = max(0, len(rows) * ROW - (bottom - HEAD))
     y0 = HEAD - min(p.scroll, maximum)
@@ -492,7 +503,7 @@ def draw_time(c, ctx):
         if prop == "skip":
             continue
         if prop == "wave":
-            if y + ROW * 3 > HEAD and y < bottom:
+            if not graphing and y + ROW * 3 > HEAD and y < bottom:
                 c.row_hits.append((y, y + ROW * 3, r.name))
                 waveforms.timeline(c, r, tr, y, ROW * 3)
             continue
@@ -509,8 +520,9 @@ def draw_time(c, ctx):
             c.rect(0, y, left, ROW, bg)
             c.rect(left, y, w - left, ROW, "303030" if r.selected else "262626")
         c.rect(0, y + ROW - 0.67, w, 0.67, "181818")
-        for x in major:
-            c.rect(x, y, 0.67, ROW, "373737")
+        if not graphing:
+            for x in major:
+                c.rect(x, y, 0.67, ROW, "373737")
         if center < HEAD + 4 or center > bottom - 4:
             continue
         c.row_hits.append((y, y + ROW, r.name))
@@ -599,6 +611,8 @@ def draw_time(c, ctx):
                         bg,
                         len(ch.indices) > 1,
                     )
+            if graphing:
+                continue
             if len(times) > 1:
                 a, b = max(tr.left, tr.x(times[0])), min(right, tr.x(times[-1]))
                 c.rect(a, center - 0.5, b - a, 1, "4a4a4a")
@@ -617,6 +631,10 @@ def draw_time(c, ctx):
                         BLUE if selected or hot else (KEY if r.first <= k < r.end else QUIET),
                     )
                     c.hit(x - 6, center - 8, 12, 16, "key", r.name, tag, k)
+    if graphing:
+        from . import graph
+
+        graph.draw(c, s, rows, major)
     if box := ui.drag.get("marquee"):
         l, t0, r, b = box
         l, r = max(tr.left, l), min(right, r)
@@ -682,3 +700,5 @@ def draw_time(c, ctx):
     c.hit(left + 22, bottom, 60, 16, "zoom_slider")
     c.iconbtn(left + 81, bottom + 1, 16, 14, "ZOOM_IN", "zoom", 1, size=12, col=DIM)
     c.btn(left + 99, bottom + 1, 33, 14, "适配", "fit", bg=None, col=DIM, size=9.8)
+    if graphing:
+        graph.footer(c, p, left + 138, bottom)

@@ -95,6 +95,8 @@ def _run(ctx, cmd):
         from . import keys
 
         if op == "property_click":
+            p.graph_focus = ""
+            p.graph_span = 0
             keys.property_click(s, *args)
             return UI
         if op == "key_adjacent":
@@ -342,6 +344,10 @@ def _run(ctx, cmd):
         canvas.status["text"] = "已选择当前画面作为项目缩略图"
     elif op == "columns":
         p.column_mode = not p.column_mode
+    elif op == "graph":
+        from . import graph
+
+        graph.configure(s, *args)
     elif op == "motion_panel":
         from . import motion
 

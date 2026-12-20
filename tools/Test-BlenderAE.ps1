@@ -50,7 +50,7 @@ try {
     & "$PSScriptRoot\Build-BlenderAE.ps1" -Executable $blender
     python -B -m unittest discover -s tests -p 'test_*.py' -v
     if ($LASTEXITCODE -ne 0) { throw '时间换算未通过' }
-    foreach ($name in @('core','nesting','media','deform','blending','modes','clipping','matte','native','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','colorfx','immersive','generators','flowfx','wipes','paths','maskfx','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','camera','cineware','projected','collapsed','multistage','audiotime','mapclock','project','levels','keys','effectmask')) {
+    foreach ($name in @('core','nesting','media','deform','blending','modes','clipping','matte','native','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','colorfx','immersive','generators','flowfx','wipes','paths','maskfx','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','camera','cineware','projected','collapsed','multistage','audiotime','mapclock','project','levels','keys','effectmask','graph')) {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
@@ -61,6 +61,7 @@ try {
         Invoke-BlenderAECheck -Name 'mixui' -Expected 'MIXUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'projectui' -Expected 'PROJECTUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'maskui' -Expected 'MASKUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'graphui' -Expected 'GRAPHUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'keysui' -Expected 'KEYSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'demo' -Expected 'DEMO PASS' -Interactive
         if ($Capture) {
@@ -73,6 +74,8 @@ try {
             Copy-Item -LiteralPath "$work\grid.png" -Destination "$root\docs\网格变形.png" -Force
             Copy-Item -LiteralPath "$work\shadow.png" -Destination "$root\docs\投影.png" -Force
             Copy-Item -LiteralPath "$work\vectors.png" -Destination "$root\docs\形状预设.png" -Force
+            Copy-Item -LiteralPath "$work\speed.png" -Destination "$root\docs\速度图.png" -Force
+            Copy-Item -LiteralPath "$work\position.png" -Destination "$root\docs\值图.png" -Force
             Copy-Item -LiteralPath "$work\clock.png" -Destination "$root\docs\模拟时钟.png" -Force
             Copy-Item -LiteralPath "$work\reference.html" -Destination "$root\docs\图层效果实测.html" -Force
         }

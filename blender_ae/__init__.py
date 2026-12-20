@@ -166,6 +166,12 @@ def after_load(*args):
 
     project.migrate()
     invalidate(*args)
+    if not bpy.app.background:
+        from . import live_mix
+
+        canvas.init_font(reload=True)
+        live_mix.reload_layers()
+        workspace.later(workspace.restore_view, 0.12)
 
 
 @persistent

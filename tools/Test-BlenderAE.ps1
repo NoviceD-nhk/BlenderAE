@@ -23,13 +23,18 @@ function Invoke-BlenderAECheck {
     $stdout = Join-Path $work "$Name.log"
     $stderr = Join-Path $work "$Name.err"
     $options = @('--factory-startup','--disable-autoexec','--python-exit-code','1','-t','6')
-    if ($Interactive) {
+    if ($Name -eq 'entry') {
+        # No simulated cursor or preset geometry. Use the same startup sequence
+        # as the desktop launcher, including loading a saved workspace.
+        $options += @('--no-window-focus','--python','tools/launch.py')
+    } elseif ($Interactive) {
         $size = if ($Name -eq 'workspace') { @('1510', '930') } else { @('2546', '1461') }
         $options += @('--no-window-focus','--window-geometry','0','0') + $size + @('--enable-event-simulate')
     } else {
         $options += '-b'
     }
     $options += @('-P',"tests/${Name}_blender.py")
+    if ($Name -eq 'entry') { $options += '--' }
     $proc = Start-Process -FilePath $blender -ArgumentList $options -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     # Cold shader compilation varies by GPU. Allow a running suite to report
     # further frames without spending the next test's timeout on earlier frames.
@@ -71,11 +76,13 @@ try {
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
     if (-not $SkipUI) {
+        Invoke-BlenderAECheck -Name 'entry' -Expected 'ENTRY PASS' -Interactive
         Invoke-BlenderAECheck -Name 'workspace' -Expected 'WORKSPACE PASS' -Interactive
         Invoke-BlenderAECheck -Name 'startup' -Expected 'STARTUP PASS' -Interactive
         Invoke-BlenderAECheck -Name 'viewer' -Expected 'VIEWER PASS' -Interactive
         Invoke-BlenderAECheck -Name 'mixui' -Expected 'MIXUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'projectui' -Expected 'PROJECTUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'docktools' -Expected 'DOCKTOOLS PASS' -Interactive
         Invoke-BlenderAECheck -Name 'dockui' -Expected 'DOCKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'puppetui' -Expected 'PUPPETUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'penui' -Expected 'PENUI PASS' -Interactive
@@ -104,6 +111,7 @@ try {
         if ($Capture) {
             $null = New-Item -ItemType Directory -Force -Path "$root\docs"
             Copy-Item -LiteralPath "$work\demo.png" -Destination "$root\docs\工作区.png" -Force
+            Copy-Item -LiteralPath "$work\desktop-launch.png" -Destination "$root\docs\桌面启动.png" -Force
             Copy-Item -LiteralPath "$work\start.png" -Destination "$root\docs\空白合成.png" -Force
             Copy-Item -LiteralPath "$work\nodes.png" -Destination "$root\docs\节点编辑.png" -Force
             Copy-Item -LiteralPath "$work\edited.png" -Destination "$root\docs\效果控件.png" -Force

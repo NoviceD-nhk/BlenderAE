@@ -55,8 +55,12 @@ drag = {}
 typing = {}
 
 
-def init_font():
+def init_font(*, reload=False):
     global FONT, FONT_PATH
+    if reload and FONT_PATH:
+        # Loading a .blend may discard custom BLF IDs without unloading Python.
+        blf.unload(FONT_PATH)
+        FONT, FONT_PATH = 0, ""
     # Load a system UI font without bundling it, or use Blender's CJK fallback.
     import os
 

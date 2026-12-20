@@ -133,14 +133,12 @@ def build_layout(win, previous):
             if "FINISHED" not in op(**kw):
                 raise RuntimeError(f"无法调整 {a.type} 区域")
 
-    # Closing the two small areas on the default screen keeps its original view.
-    # Other layouts may have a complex area tree, collapse adjacent areas first.
+    # Split a single viewport at the desired ratio. area_move.poll() depends
+    # on the current window event and can fail on a normal Explorer launch
+    # before the mouse has entered the new window. Keep the original layout
+    # intact and perform all splits on our duplicate.
     while len(areas) > 1:
         safe()
-        if len(areas) == 2:
-            a, b = sorted(areas, key=lambda a: a.y)
-            if abs(a.x - b.x) < 3 and abs(a.width - b.width) < 4:
-                break
         candidates = sorted(
             areas, key=lambda a: (a.type == "VIEW_3D", a.type == "DOPESHEET_EDITOR", a.width * a.height)
         )
@@ -165,12 +163,6 @@ def build_layout(win, previous):
     top.type = "VIEW_3D"
     yield 0.05
     safe()
-    delta = round((top.height + bottom.height) * 0.38 - bottom.height)
-    if abs(delta) > 5:
-        operate(bottom, bpy.ops.screen.area_move, x=bottom.x + 80, y=bottom.y + bottom.height, delta=delta)
-        yield 0.05
-    safe()
-
     strip = None
 
     def panels():
@@ -248,15 +240,16 @@ def start(ctx):
     global _ready, _build, _starting
     if _starting:
         return
-    from . import project
+    from . import live_mix, project
 
     project.migrate()
+    live_mix.prepare(ctx)
     ws = next((w for w in bpy.data.workspaces if w.get(TAG)), None)
     if ws:
         if ctx.window.workspace != ws:
             ctx.window.workspace = ws
         _ready = True
-        later(lambda: refresh_camera(bpy.context))
+        later(restore_view)
         return
     prev = ctx.window.workspace
     if ctx.screen.show_fullscreen:
@@ -267,6 +260,24 @@ def start(ctx):
     _starting = True
     _build = build_layout(ctx.window, prev)
     bpy.app.timers.register(step, first_interval=0.1)
+
+
+def restore_view():
+    # Blender restores saved rendered areas in solid shading. Only change
+    # the dedicated composition viewport, never a native modeling workspace.
+    ctx = bpy.context
+    if not ctx.window or not ctx.screen or not here(ctx):
+        return
+    from . import live_mix
+
+    live_mix.prepare(ctx)
+    for area in ctx.screen.areas:
+        if area.type != "VIEW_3D":
+            continue
+        sp = area.spaces.active
+        if sp.region_3d.view_perspective == "CAMERA" and not sp.overlay.show_overlays:
+            view(area)
+    redraw(ctx)
 
 
 def refresh_camera(ctx):

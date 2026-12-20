@@ -12,6 +12,51 @@ _sessions = {}
 _shaders = {}
 _tables = {}
 running = False
+_pending = set()
+_queued = set()
+
+
+def reload_layers():
+    """Saved compositor passes need their own evaluated view layers after a reload."""
+    import bpy
+
+    _pending.clear()
+    _queued.clear()
+    _pending.update(s.session_uid for s in bpy.data.scenes if s.bae.version and layer_stack.current(s))
+
+
+def prepare(ctx):
+    s = ctx.scene
+    if not s or s.session_uid not in _pending:
+        return
+    # GPUOffScreen.draw_view3d can dereference a missing evaluated view layer
+    # in Blender 5.3.1. Run updates outside all draw callbacks first.
+    layer_stack.sync(s)
+    layer_stack.interactive(ctx, None)
+    ctx.view_layer.update()
+    _pending.discard(s.session_uid)
+
+
+def ready(ctx):
+    uid = ctx.scene.session_uid
+    if uid not in _pending:
+        return True
+    if uid not in _queued:
+        import bpy
+
+        from . import workspace
+
+        _queued.add(uid)
+
+        def load():
+            c = bpy.context
+            if c.window and c.scene and c.scene.session_uid == uid:
+                prepare(c)
+                workspace.redraw(c)
+            _queued.discard(uid)
+
+        workspace.later(load)
+    return False
 
 
 def release(uid=None):
@@ -465,7 +510,7 @@ def session(ctx, scene, size):
 
 def draw(ctx, c, box):
     global running
-    if running:
+    if running or not ready(ctx):
         return False
     scene = ctx.scene
     if not layer_stack.current(scene) or not scene.camera or ctx.space_data.shading.type != "RENDERED":

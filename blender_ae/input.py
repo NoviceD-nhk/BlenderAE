@@ -79,9 +79,22 @@ def keyboard(ctx, event):
         return ("viewer", "SELECT")
     if k == "NUMPAD_ASTERIX":
         return ("edit_mark" if event.alt else "new_mark",)
+    if event.alt and k in {"LEFT_ARROW", "RIGHT_ARROW"} and ui.key_selection:
+        return ("key_nudge", (-1 if k == "LEFT_ARROW" else 1) * (10 if event.shift else 1))
+    if k in {"J", "K"} and not event.ctrl and not event.alt:
+        return ("key_jump", 1 if k == "K" else -1)
+    if k == "F9" and event.shift:
+        return ("ease_out" if event.ctrl else "ease_in",)
     if k == "ACCENT_GRAVE":
         return ("full",)
     if event.ctrl:
+        if k in {"C", "X"} and not event.shift and ui.key_selection:
+            return ("key_cut" if k == "X" else "key_copy",)
+        if k == "V":
+            from . import keys
+
+            if keys.clipboard:
+                return ("key_reverse" if event.shift else "key_paste",)
         if k == "D":
             return ("split" if event.shift else "duplicate",)
         if k == "C" and event.shift:
@@ -171,6 +184,7 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         rows = model.selection(ctx.scene, unlocked=True) if k == "bar" else [row]
         op.origins = {r.name: Span.read(r) for r in rows}
     elif k == "value":
+        op.start_frame += ctx.scene.frame_subframe
         if cmd[1]:
             row = p.layers[cmd[1]]
             if row.locked:
@@ -189,19 +203,28 @@ def start_drag(op, ctx, event, c, cmd, x, y):
             for f, pt in ch.keys_at(op.start_frame)
         }
         op.axes = [f.array_index for f in ch.fcurves()]
+    elif k == "marquee":
+        op.prior_keys = set(ui.key_selection)
+        op.prior_target = ui.key_selection.target
+        op.initial_keys = op.prior_keys if event.shift else set()
     elif k == "key":
+        from . import keys
+
         row = p.layers[cmd[1]]
         if row.locked:
             return UI
         hit = tuple(cmd[1:])
+        ui.key_selection.target = None
         if not event.shift and hit not in ui.key_selection:
             ui.key_selection.clear()
         if event.shift and hit in ui.key_selection:
             ui.key_selection.discard(hit)
             return UI
         ui.key_selection.add(hit)
-        op.keys = set(ui.key_selection)
-        op.key_delta = 0
+        keys.highlight(ctx.scene, set(ui.key_selection))
+        op.retime = keys.Retime(ctx.scene, ui.key_selection)
+        op.alt_scale = event.alt
+        op.shift_select = event.shift
     elif k == "source_seek":
         from . import footage
 
@@ -244,7 +267,7 @@ def set_zoom_slider(ctx, c, x):
 def seek(ctx, c, x):
     s = ctx.scene
     t = max(s.frame_start, min(s.frame_end, c.track.frame(x)))
-    if t != s.frame_current:
+    if t != s.frame_current or s.frame_subframe:
         s.frame_set(t)
 
 
@@ -352,21 +375,19 @@ def move(op, ctx, event, x, y):
                 new = span.trim(side, target, bounds)
             engine.change_span(s, row, new)
         s.frame_set(s.frame_current)
+    elif kind == "marquee":
+        from . import keys
+
+        keys.marquee(s, c, (op.start_x, op.start_y), (x, y), op.initial_keys)
     elif kind == "key":
-        delta = nearest(dx / c.track.px)
-        diff = delta - op.key_delta
-        if diff:
-            current = {(a, b, round(k + op.key_delta, 4)) for a, b, k in op.keys}
-            for uid, tag, t in current:
-                ch = animation.resolve(p.layers[uid], tag)
-                if ch.keys_at(t + diff) and (uid, tag, round(t + diff, 4)) not in current:
-                    return
-            for uid, tag, t in sorted(current, key=lambda z: z[2], reverse=diff > 0):
-                animation.resolve(p.layers[uid], tag).move(t, t + diff)
-            op.key_delta = delta
-            ui.key_selection.clear()
-            ui.key_selection.update((a, b, round(k + delta, 4)) for a, b, k in op.keys)
-            s.frame_set(s.frame_current)
+        if op.retime.drag(
+            s,
+            op.cmd[3],
+            nearest(dx / c.track.px),
+            scale=op.alt_scale or event.alt,
+            snap=event.shift and not op.shift_select,
+        ):
+            s.frame_set(s.frame_current, subframe=s.frame_subframe)
     op.last_x, op.last_y = x, y
     workspace.redraw(ctx)
 
@@ -399,11 +420,12 @@ def cancel_drag(op, ctx):
     elif kind == "mark" and op.moved:
         m = op.original_mark
         markers.write(s, op.cmd[1], m["time"], m["comment"], m["duration"], m["color"], m["id"])
-    elif kind == "key" and op.key_delta:
-        for uid, tag, t in sorted(op.keys, key=lambda z: z[2], reverse=op.key_delta < 0):
-            animation.resolve(p.layers[uid], tag).move(t + op.key_delta, t)
-        ui.key_selection.clear()
-        ui.key_selection.update(op.keys)
+    elif kind == "marquee":
+        from . import keys
+
+        keys.highlight(s, op.prior_keys, op.prior_target, sync=False)
+    elif kind == "key" and op.retime.moved:
+        op.retime.apply(s)
     elif kind in {"bar", "trim"}:
         for uid, span in op.origins.items():
             engine.change_span(s, p.layers[uid], span)
@@ -465,6 +487,14 @@ def release(op, ctx, event):
 
         return project_ops.release(op, ctx, event)
     ui.drag.clear()
+    if kind == "marquee":
+        from . import keys
+
+        if op.moved:
+            keys.highlight(s, set(ui.key_selection))
+            workspace.redraw(ctx)
+            return UI
+        return commands.run(ctx, ("select_none",), op.report)
     if kind == "value" and not op.moved:
         op.entry = True
         ui.typing.update(cmd=op.cmd, text=f"{op.val:.6g}", replace=True)
@@ -640,12 +670,18 @@ class BAE_OT_input(bpy.types.Operator):
             return {"PASS_THROUGH"}
         if not cmd:
             if c.role == "TIME":
+                from . import timeline
+
+                if c.track.left <= x < c.track.right and timeline.HEAD < y < c.height - timeline.FOOT:
+                    return start_drag(self, ctx, event, c, ("marquee",), x, y)
                 return commands.run(ctx, ("select_none",), self.report)
             return UI
         now = time.monotonic()
         self.double = previous.get("hit") == (c.id, cmd) and now - previous.get("time", 0) < 0.4
         previous.update(hit=(c.id, cmd), time=0 if self.double else now)
         kind = cmd[0]
+        if kind == "property":
+            return commands.run(ctx, ("property_click", *cmd[1:], event.shift), self.report)
         if kind == "source":
             from . import project_ops
 
@@ -790,6 +826,8 @@ def register():
             "ACCENT_GRAVE",
             "LEFT_BRACKET",
             "RIGHT_BRACKET",
+            "J",
+            "K",
             "F9",
             "B",
             "N",
@@ -835,7 +873,7 @@ def register():
             # The active tool consumes left press before Image Generic in Blender 5.3.
             tool = kc.keymaps.new(name="Image Editor Tool: Sample", space_type=space, region_type="WINDOW")
             maps.append((tool, tool.keymap_items.new(op, "LEFTMOUSE", "PRESS", any=True, head=True)))
-        for code in ("D", "I", "K", "F", "SLASH", "NUMPAD_SLASH"):
+        for code in ("D", "I", "F", "X", "SLASH", "NUMPAD_SLASH"):
             item = km.keymap_items.new(op, code, "PRESS", ctrl=True, head=True)
             maps.append((km, item))
             if code == "D":

@@ -40,7 +40,17 @@ FONT_PATH = ""
 SHADER = None
 views = {}
 status = {}
-key_selection = set()
+
+
+class KeySelection(set):
+    target = None
+
+    def clear(self):
+        super().clear()
+        self.target = None
+
+
+key_selection = KeySelection()
 drag = {}
 typing = {}
 

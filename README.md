@@ -35,6 +35,15 @@
 
 合成预览底部的棋盘格按钮会在黑底和透明网格间切换，不影响输出文件的透明通道。点快照图标更新项目面板里的合成缩略图。在原生节点编辑器里，左侧的小预览也显示混合模式和轨道遮罩的结果。
 
+## 时间轴上的关键帧
+
+- 从时间轴空白处拖框多选。Shift 加单击或框选可增减选择。单击属性名选中这一行的全部关键帧，也可以右键选择值相同、前面或后面的帧。
+- Alt + 左右方向键逐帧移动，另加 Shift 每次移动 10 帧。先开始拖动再按 Shift 可对齐播放头。选中至少三个不同时间的关键帧，按 Alt 拖首帧或末帧可等比伸缩，另一端固定。Esc 取消拖动。
+- Ctrl + C、Ctrl + X、Ctrl + V 复制、剪切和粘贴选中的关键帧。Ctrl + Shift + V 反向粘贴。首个关键帧落在播放头，只处理有动画的轴。跨合成按秒保持时长。可将单个属性粘贴到选中的同类型属性，也可向多层粘贴，多个来源按时间轴顺序与目标逐层配对。
+- J、K 在展开的关键帧、图层标记、合成标记及工作区边界间跳转。F9 缓动，Shift + F9 缓入，Ctrl + Shift + F9 缓出。线性、缓动、保持三种插值在时间轴上有不同轮廓。
+
+操作参考 Adobe 的[选择关键帧](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animation-keyframes/setting-selecting-deleting-keyframes.html)、[移动与复制关键帧](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animation-keyframes/editing-moving-copying-keyframes.html)和[快捷键表](https://helpx.adobe.com/after-effects/desktop/get-started/keyboard-shortcuts/keyboard-shortcuts-reference.html)。
+
 ## 项目与素材
 
 - 项目保留原素材和合成。删掉时间轴上的最后一层，仍可从项目重新拖入。新放入的图层从原素材开始，原图层的效果、蒙版和关键帧保留在原图层上。分层 PSD 的各层放在同名文件夹中。双击合成进入内部，在不同合成里可重复使用同一预合成。

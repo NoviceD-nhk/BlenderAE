@@ -83,6 +83,45 @@ def _run(ctx, cmd):
     p = s.bae
     r = model.active(s)
     t = s.frame_current
+    if op in {
+        "key_copy",
+        "key_cut",
+        "key_paste",
+        "key_reverse",
+        "key_nudge",
+        "property_click",
+        "key_adjacent",
+    }:
+        from . import keys
+
+        if op == "property_click":
+            keys.property_click(s, *args)
+            return UI
+        if op == "key_adjacent":
+            keys.adjacent(s, args[0])
+            return UI
+        if op in {"key_copy", "key_cut"}:
+            keys.copy(s)
+            if op == "key_cut":
+                return _run(ctx, ("delete",))
+            return UI
+        if op == "key_nudge":
+            keys.key_nudge(s, args[0])
+        else:
+            keys.paste(s, reverse=op == "key_reverse")
+        finish(ctx)
+        return OK
+    if op == "key_jump":
+        from . import keys
+
+        keys.jump_visible(s, args[0])
+        return UI
+    if op in {"ease", "ease_in", "ease_out"} and canvas.key_selection:
+        from . import keys
+
+        keys.ease(s, op)
+        finish(ctx)
+        return OK
     if op == "footage":
         from . import footage
 
@@ -455,6 +494,7 @@ def _run(ctx, cmd):
         finish(ctx)
         return OK
     elif op in {"axis", "clock", "jump", "diamond"}:
+        t += s.frame_subframe
         row = p.layers[args[0]]
         if row.locked:
             return UI
@@ -476,7 +516,7 @@ def _run(ctx, cmd):
         canvas.key_selection.clear()
         finish(ctx, sync=False)
         return OK
-    elif op in {"delete", "ease", "linear", "hold"} and canvas.key_selection:
+    elif op in {"delete", "linear", "hold"} and canvas.key_selection:
         for uid, tag, time in list(canvas.key_selection):
             row = p.layers.get(uid)
             if not row or row.locked:
@@ -486,7 +526,7 @@ def _run(ctx, cmd):
                 if op == "delete":
                     ch.delete(time)
                 else:
-                    ch.ease(time, {"ease": "BEZIER", "linear": "LINEAR", "hold": "CONSTANT"}[op])
+                    ch.ease(time, {"linear": "LINEAR", "hold": "CONSTANT"}[op])
         if op == "delete":
             canvas.key_selection.clear()
         finish(ctx)
@@ -658,16 +698,40 @@ class BAE_MT_layer(bpy.types.Menu):
 
     def draw(self, ctx):
         l = self.layout
-        l.menu("BAE_MT_new")
+        from . import keys
+
         if canvas.key_selection:
             for label, op in [
+                ("剪切关键帧    Ctrl X", "key_cut"),
+                ("复制关键帧    Ctrl C", "key_copy"),
+                *(
+                    (("粘贴关键帧    Ctrl V", "key_paste"), ("反向粘贴    Ctrl Shift V", "key_reverse"))
+                    if keys.clipboard
+                    else ()
+                ),
                 ("关键帧缓动    F9", "ease"),
+                ("缓入    Shift F9", "ease_in"),
+                ("缓出    Ctrl Shift F9", "ease_out"),
                 ("线性关键帧", "linear"),
                 ("保持关键帧", "hold"),
                 ("删除关键帧", "delete"),
             ]:
                 l.operator("bae.action", text=label).action = op
+            l.separator()
+            for mode, label in [
+                ("equal", "选择值相同的关键帧"),
+                ("previous", "选择前面的关键帧"),
+                ("following", "选择后面的关键帧"),
+            ]:
+                if mode != "equal" and len(canvas.key_selection) != 1:
+                    continue
+                b = l.operator("bae.action", text=label)
+                b.action, b.uid = "key_adjacent", mode
             return
+        l.menu("BAE_MT_new")
+        if keys.clipboard:
+            l.operator("bae.action", text="粘贴关键帧    Ctrl V").action = "key_paste"
+            l.operator("bae.action", text="反向粘贴    Ctrl Shift V").action = "key_reverse"
         r = model.active(ctx.scene)
         if not r:
             l.operator("bae.action", text="添加合成标记    *").action = "new_mark"

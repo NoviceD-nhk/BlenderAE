@@ -518,8 +518,11 @@ def draw_time(c, ctx):
             layer_row(c, p, r, i, y, left, tr, bg)
         else:
             tag, ch = prop
-            times = ch.times()
-            present = any(abs(k - t) < 0.001 for k in times)
+            from . import keys
+
+            styles = keys.style(ch)
+            times = sorted(styles)
+            present = any(abs(k - (t + s.frame_subframe)) < 0.001 for k in times)
             if ch.keyable:
                 c.iconbtn(
                     4,
@@ -572,7 +575,12 @@ def draw_time(c, ctx):
                     size=14,
                 )
             width = min(209, max(132, left - 129)) if len(ch.indices) > 1 and not ch.is_color else 83
-            c.label(72, center, ch.label, TEXT, 10.2, left - width - 84)
+            selected_prop = ui.key_selection.target == (r.name, tag)
+            if selected_prop:
+                c.rect(69, y, left - width - 77, ROW - 1, ui.PICK)
+            c.label(72, center, ch.label, "111111" if selected_prop else TEXT, 10.2, left - width - 84)
+            if ch.keyable:
+                c.hit(69, y, left - width - 77, ROW, "property", r.name, tag)
             cell = width / len(ch.indices)
             if ch.is_color:
                 color_field(c, left - 75, center, 57, r, tag, ch)
@@ -599,14 +607,23 @@ def draw_time(c, ctx):
                 if tr.left - 1 <= x <= right:
                     selected = (r.name, tag, k) in ui.key_selection
                     hot = c.hover == ("key", r.name, tag, k)
-                    c.diamond(x, center, 5.6, "101010")
-                    c.diamond(
+                    keys.icon(c, x, center, 5.6, styles[k], "101010")
+                    keys.icon(
+                        c,
                         x,
                         center,
                         4.45,
+                        styles[k],
                         BLUE if selected or hot else (KEY if r.first <= k < r.end else QUIET),
                     )
                     c.hit(x - 6, center - 8, 12, 16, "key", r.name, tag, k)
+    if box := ui.drag.get("marquee"):
+        l, t0, r, b = box
+        l, r = max(tr.left, l), min(right, r)
+        t0, b = max(HEAD, t0), min(bottom, b)
+        if r > l and b > t0:
+            c.rect(l, t0, r - l, b - t0, "288ace29")
+            c.stroke(l, t0, r - l, b - t0, "8cb9db", 0.75)
     insert = ui.drag.get("insert_row")
     if insert is not None:
         location = next((j for j, (i, _, _) in enumerate(rows) if i >= insert), len(rows))
@@ -627,7 +644,7 @@ def draw_time(c, ctx):
     c.hit(left - 3, 26, 6, bottom - 26, "divider")
     c.rect(right + 5, HEAD, w - right - 5, bottom - HEAD, TOP)
     c.scrollbar(w - 7, HEAD, bottom - HEAD, p.scroll, maximum)
-    x = tr.x(t)
+    x = tr.x(t + s.frame_subframe)
     if tr.left - 1 <= x <= right:
         c.rect(x, 46, 0.66, bottom - 46, BLUE)
         c.polygon(((x - 5.4, 41), (x + 5.4, 41), (x + 5.4, 47), (x, 53.5), (x - 5.4, 47)), BLUE)

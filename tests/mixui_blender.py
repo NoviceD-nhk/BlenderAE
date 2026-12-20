@@ -208,7 +208,17 @@ def run():
     yield from gesture(hit(("collapse", uid)))
     assert p.layers[uid].kind == "COMP"
     yield from sample("shared-return", 1 - b)
-    engine.delete(s, p.layers[uid])
+    from blender_ae import model
+
+    model.select(s, p.layers[uid], sync=False)
+    nested = compositions.nest(s, "再预合成")
+    engine.change_span(s, nested, Span.read(nested).retime(200))
+    s.frame_set(20)
+    yield from sample("nested-200", np.full(3, 0.5))
+    yield from gesture(hit(("collapse", nested.name)))
+    s.frame_set(40)
+    yield from sample("nested-400", 1 - b)
+    engine.delete(s, nested)
     assert not live_adjust.sources(s)
     # Two independent timeline switches control channel and inversion.
     s.frame_set(0)
@@ -228,8 +238,6 @@ def run():
     yield from sample("matte-invert", 0.65 * b + 0.35 * a)
     yield from gesture(hit(("set_matte", fill, name + "|ALPHA_INV")))
     yield from sample("matte-invert-alpha", a)
-    from blender_ae import model
-
     shape = p.layers[name]
     model.select(s, shape)
     yield 0.15

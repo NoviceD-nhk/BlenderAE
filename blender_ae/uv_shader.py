@@ -64,11 +64,11 @@ SETTINGS = (
 
 
 def signature(part):
-    if not part.row.stage:
+    if not part.stage:
         return None
     tree = materials.tree_for(part.objects[0])
     if not tree:
-        return part.row.stage.session_uid
+        return part.stage.session_uid
     # Driver values are live. Only changes of wiring or node configuration
     # require another traversal.
     children = tuple(
@@ -76,7 +76,7 @@ def signature(part):
         for n in tree.nodes
         if getattr(n, "node_tree", None)
     )
-    return (part.row.stage.session_uid, node_controls.fingerprint(tree), children)
+    return (part.stage.session_uid, node_controls.fingerprint(tree), children)
 
 
 def settings(src, dst):

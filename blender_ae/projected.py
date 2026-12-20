@@ -16,13 +16,37 @@ TAG = "bae_shot"
 COORD = "bae_coord_pass"
 
 
-def owner(stage):
+LINK = "bae_nested_scene"
+HOST = "bae_host_scene"
+BRANCH = "bae_branch"
+
+
+def path(stage):
+    """Resolve original timeline rows from stable IDs. An instance may be
+    evaluated as a proxy several compositions below the active scene."""
     uid = stage.get(TAG)
-    if uid:
-        for parent in bpy.data.scenes:
-            row = parent.bae.layers.get(uid)
-            if row and row.stage == stage:
-                return row
+    if not uid:
+        return []
+    branch = stage.get(BRANCH)
+    for parent in bpy.data.scenes:
+        row = parent.bae.layers.get(uid)
+        if not row or not (branch or row.stage == stage):
+            continue
+        chain = [(parent, row)]
+        if branch:
+            for name in branch.split("/"):
+                parent = row.source
+                row = parent.bae.layers.get(name) if parent else None
+                if not row or not row.source:
+                    return []
+                chain.append((parent, row))
+        return chain
+    return []
+
+
+def owner(stage):
+    chain = path(stage)
+    return chain[-1][1] if chain else None
 
 
 def proxy_map(stage):
@@ -35,14 +59,15 @@ def camera(stage, row):
     if row.kind == "COMP":
         collapsed.camera(stage, row)
         return
-    local = compositions.sample(row.id_data, row, stage.frame_current_final)
+    chain = path(stage)
+    local = compositions.local_time(chain, stage.frame_current_final)
     candidates = [
         r for r in row.source.bae.layers if r.kind == "CAMERA" and r.enabled and r.first <= local < r.end
     ]
     if not row.source.bae.auto_camera:
         candidates = [r for r in row.source.bae.layers if r.kind == "CAMERA" and r.obj == row.source.camera]
     if candidates:
-        obj = proxy_map(stage).get((candidates[0].name,))
+        obj = proxy_map(stage).get(tuple(r.name for _, r in chain[1:]) + (candidates[0].name,))
     else:
         obj = next((o for o in stage.objects if o.get("bae_stage_camera")), None)
     if obj and stage.camera != obj:
@@ -56,6 +81,11 @@ def match_time(scene):
         if r.stage:
             r.stage.frame_set(scene.frame_current, subframe=scene.frame_subframe)
             camera(r.stage, r)
+    if scene.get("bae_has_nested"):
+        for obj in scene.objects:
+            nested = obj.get(LINK)
+            if nested:
+                nested.frame_set(scene.frame_current, subframe=scene.frame_subframe)
 
 
 def uv_modifier(obj):
@@ -142,14 +172,26 @@ def picture(stage):
 def build(scene, row):
     if row.stage:
         release(scene, row)
+    instantiate(scene, row.obj, [(scene, row)])
+
+
+def instantiate(scene, surface, chain):
+    row = chain[-1][1]
     src = row.source
+    nested = len(chain) > 1
     if not src.camera:
         src.camera = compositions.default_camera(src)
     shared = row.kind == "COMP"
     view = scene if shared else src
     stage = bpy.data.scenes.new(("折叠变换 · " if shared else "独立画面 · ") + row.title)
-    row.stage = stage
-    stage[TAG] = row.name
+    if nested:
+        surface[LINK] = stage
+        scene["bae_has_nested"] = True
+        stage[HOST] = scene
+        stage[BRANCH] = "/".join(r.name for sc, r in chain[1:])
+    else:
+        row.stage = stage
+    stage[TAG] = chain[0][1].name
     stage.bae.width = src.bae.width
     stage.render.engine = src.render.engine
     stage.world = view.world
@@ -172,13 +214,12 @@ def build(scene, row):
     stage.eevee.taa_render_samples = scene.eevee.taa_render_samples
     stage.eevee.taa_samples = scene.eevee.taa_samples
     root = engine.container(stage)
-    path = [(scene, row)]
     if shared:
         stage.render.film_transparent = True
         if not scene.camera:
             scene.camera = compositions.default_camera(scene)
         collapsed.lights(stage)
-        collapsed.install(row.obj)
+        collapsed.install(surface)
     else:
         reference = compositions.default_camera(src)
         cam = reference.copy()
@@ -186,20 +227,21 @@ def build(scene, row):
         cam["bae_stage_camera"] = True
         cam["bae_helper"] = True
         root.objects.link(cam)
-        compositions.native_time_curve(cam, path)
+        compositions.native_time_curve(cam, chain)
         stage.camera = cam
-    compositions.spawn(stage, row.obj if shared else None, path, root)
+    compositions.spawn(stage, surface if shared else None, chain, root)
     camera(stage, row)
     stage.frame_set(scene.frame_current, subframe=scene.frame_subframe)
     with bpy.context.temp_override(scene=stage, view_layer=stage.view_layers[0]):
         stage.view_layers[0].update()
         layer_stack.sync(stage)
         stage.view_layers[0].update()
-    previous = image(row.obj)
-    coordinates(row.obj)
-    flat.install(scene, row, picture(stage))
-    engine.set_range(row, compositions.permitted(scene, row))
-    if previous and previous.get(TAG) == row.name and not previous.users:
+    previous = image(surface)
+    coordinates(surface)
+    flat.install(scene, row, picture(stage), proxy=surface if nested else None)
+    if not nested:
+        engine.set_range(row, compositions.permitted(scene, row))
+    if previous and previous.get(TAG) == stage[TAG] and not previous.users:
         bpy.data.images.remove(previous)
 
 
@@ -207,13 +249,23 @@ def release(scene, row):
     stage = row.stage
     if not stage or stage.get(TAG) != row.name:
         return
+    dispose(scene, row.obj, stage, row)
+
+
+def dispose(scene, surface, stage, row=None):
+    root = stage[TAG]
     if any(w.scene == stage for w in bpy.context.window_manager.windows):
         raise ValueError("正在另一个窗口中查看独立画面，请先返回主合成")
     group = layer_stack.current(scene)
     if group:
         group.node_group.nodes.clear()
         group.node_group["bae_plan"] = ""
-    row.stage = None
+    if row:
+        row.stage = None
+    elif LINK in surface:
+        del surface[LINK]
+        if not any(o.get(LINK) for o in scene.objects):
+            del scene["bae_has_nested"]
     if not bpy.app.background:
         from . import live_adjust, live_mix
 
@@ -222,7 +274,7 @@ def release(scene, row):
     record = layer_stack.current(stage)
     if record:
         layer_stack.clear(stage, record)
-    compositions.remove_proxies(stage, row.name)
+    compositions.remove_proxies(stage, root)
     for obj in list(stage.objects):
         if (obj.get("bae_stage_camera") or collapsed.SOURCE in obj) and len(obj.users_scene) == 1:
             bpy.data.objects.remove(obj, do_unlink=True)
@@ -231,11 +283,11 @@ def release(scene, row):
     for c in groups:
         if c.get("bae_objects") and not c.objects and not c.children and not c.users:
             bpy.data.collections.remove(c)
-    collapsed.remove(row.obj)
-    mod = uv_modifier(row.obj)
+    collapsed.remove(surface)
+    mod = uv_modifier(surface)
     if mod:
         group = mod.node_group
-        row.obj.modifiers.remove(mod)
+        surface.modifiers.remove(mod)
         if not group.users:
             mat = next(
                 (
@@ -248,42 +300,41 @@ def release(scene, row):
             bpy.data.node_groups.remove(group)
             if mat and mat.get(COORD) and not mat.users:
                 bpy.data.materials.remove(mat)
-    pic = image(row.obj)
-    if pic and pic.get(TAG) == row.name and not pic.use_fake_user:
+    pic = image(surface)
+    if pic and pic.get(TAG) == root and not pic.use_fake_user:
         # Sample groups may share the occurrence's generated texture.
         bpy.data.images.remove(pic, do_unlink=True)
 
 
 def retime(scene, row):
-    stage = row.stage
-    if not stage:
-        return
-    path = [(scene, row)]
+    if row.stage and not update(row.stage, scene, row):
+        build(scene, row)
+
+
+def update(stage, scene, row):
     for obj in compositions.proxy_objects(stage, row.name):
         route = obj["bae_route"].split("/")
         src = row.source
-        chain = path.copy()
+        chain = [(scene, row)]
         for name in route[:-1]:
             inner = src.bae.layers.get(name)
             if not inner or not inner.source:
-                return build(scene, row)
+                return False
             chain.append((src, inner))
             src = inner.source
         child = src.bae.layers.get(route[-1])
         if not child:
-            return build(scene, row)
-        for data in compositions.owners(obj):
-            ad = data.animation_data
-            track = ad.nla_tracks.get("合成时间") if ad else None
-            if track and track.strips:
-                compositions.write_time(track.strips[0], chain)
+            return False
+        if not compositions.clock_proxy(obj, chain, src, child):
+            return False
         compositions.visible_driver(obj, chain, src, child)
         compositions.update_media(stage, chain, child, obj)
     layer_stack.sync(stage)
+    return True
 
 
 def compose(t, g, part, coordinates):
-    stage = part.row.stage
+    stage = part.stage
     record = layer_stack.current(stage)
     if record:
         n = materials.node(t, "CompositorNodeGroup", -1200, -530)

@@ -126,7 +126,7 @@ def lights(stage):
     from . import engine, projected
 
     row = projected.owner(stage)
-    src = row.id_data
+    src = stage.get(projected.HOST) or row.id_data
     available = {
         obj for obj in src.objects if obj.type in {"LIGHT", "CAMERA"} and obj.get("bae_proxy") != row.name
     }
@@ -149,7 +149,7 @@ def lights(stage):
 
 
 def camera(stage, row):
-    parent = row.id_data
+    parent = stage.get("bae_host_scene") or row.id_data
     target = parent.camera
     if parent.bae.auto_camera:
         target = next(

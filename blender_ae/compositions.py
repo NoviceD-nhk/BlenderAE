@@ -139,7 +139,7 @@ def hidden_at(driver, segments):
 
 def visible_driver(obj, path, sc, child):
     segments = path + [(sc, child)]
-    hide_surface = child.kind == "COMP" and obj.type == "MESH"
+    hide_surface = child.kind == "COMP" and not child.stage and obj.type == "MESH"
     if child.kind == "ADJUST":
         from . import adjustment
 
@@ -168,7 +168,8 @@ def copy_materials(src, obj, path):
             mat.animation_data
             or (mat.node_tree and mat.node_tree.animation_data)
             or any(n.node_tree.animation_data for n in materials_effects(mat))
-            or src.kind == "MOVIE"
+            or src.kind in {"MOVIE", "FLAT"}
+            or src.stage
         ):
             continue
         m = mat.copy()
@@ -178,6 +179,14 @@ def copy_materials(src, obj, path):
         native_time_curve(m, path)
         if m.node_tree:
             native_time_curve(m.node_tree, path)
+            if src.kind == "FLAT" and not src.stage:
+                from . import flat
+
+                n = m.node_tree.nodes.get("BA.Flat")
+                if n and n.node_tree:
+                    n.node_tree = flat.copy_clock(n.node_tree)
+                    n.node_tree["bae_instance"] = True
+                    flat.write_clock(n.node_tree, path + [(src.id_data, src)])
             sampled = any(n.node_tree.get("bae_filter") for n in materials_effects(m))
             for n in materials_effects(m):
                 if n.node_tree.animation_data or sampled:
@@ -204,11 +213,15 @@ def proxy_objects(scene, uid):
 
 
 def remove_proxies(scene, uid):
+    from . import flat, projected
+
     mats = set()
     groups = set()
     for obj in proxy_objects(scene, uid):
         if len(obj.users_scene) != 1:
             continue
+        if obj.get(projected.LINK):
+            projected.dispose(scene, obj, obj[projected.LINK])
         if obj.get("bae_adjust_tree"):
             from . import adjustment
 
@@ -239,7 +252,14 @@ def remove_proxies(scene, uid):
     for m in mats:
         if m.users == 0:
             groups.update(n.node_tree for n in materials_effects(m) if n.node_tree.get("bae_instance"))
+            pic = m.node_tree.nodes.get("BA.Flat") if m.node_tree else None
+            image_group = pic.node_tree if pic else None
+            mask = m.node_tree.nodes.get("BA.Mask") if m.node_tree else None
+            if mask and mask.node_tree.get("bae_instance"):
+                groups.add(mask.node_tree)
             bpy.data.materials.remove(m)
+            if image_group and not image_group.users:
+                flat.release(image_group)
     for tree in groups:
         if tree.users == 0:
             bpy.data.node_groups.remove(tree)
@@ -313,7 +333,11 @@ def spawn(scene, parent, path, collection):
         if (
             not child.obj
             or child.kind == "CAMERA"
-            and not (cine or scene.get("bae_shot") and len(path) == 1)
+            and not (
+                cine
+                or scene.get("bae_shot")
+                and path[-1][1].name == (scene.get("bae_branch") or scene["bae_shot"]).split("/")[-1]
+            )
         ):
             continue
         obj = child.obj.copy()
@@ -359,8 +383,14 @@ def spawn(scene, parent, path, collection):
                 obj["bae_strip"] = strip.name
         update_media(scene, path, child, obj)
         pairs[child.obj] = obj
-        if child.source and child.kind == "COMP":
+        if child.stage:
+            from . import projected
+
+            projected.instantiate(scene, obj, path + [(src, child)])
+        elif child.source and child.kind == "COMP":
             spawn(scene, obj, path + [(src, child)], collection)
+        if child.source and (child.kind == "FLAT" or child.stage) and not scene.get("bae_shot"):
+            audio_layers(scene, path + [(src, child)])
     for orig, proxy in pairs.items():
         proxy.parent = pairs.get(orig.parent, parent)
         if orig.parent not in pairs:
@@ -396,12 +426,18 @@ def rebuild(scene, row):
 
 def flat_audio(scene, row):
     """A collapsed picture still owns independently retimed sound strips."""
+    remove_proxies(scene, row.name)
+    audio_layers(scene, [(scene, row)])
+
+
+def audio_layers(scene, path):
     from . import audiofx
 
-    remove_proxies(scene, row.name)
-    path = [(scene, row)]
-    for child in row.source.bae.layers:
-        src = engine.sound_strip(row.source, child)
+    source = path[-1][1].source
+    for child in source.bae.layers:
+        if child.source:
+            audio_layers(scene, path + [(source, child)])
+        src = engine.sound_strip(source, child)
         if not src:
             continue
         if child.kind == "SOUND":
@@ -410,8 +446,9 @@ def flat_audio(scene, row):
         else:
             obj = bpy.data.objects.new("· " + child.title, None)
         engine.container(scene).objects.link(obj)
-        obj[TAG] = row.name
-        obj["bae_route"] = child.name
+        obj[TAG] = path[0][1].name
+        obj["bae_route"] = "/".join([r.name for _, r in path[1:]] + [child.name])
+        obj["bae_audio_only"] = True
         obj.hide_select = obj.hide_render = obj.hide_viewport = True
         obj["bae_strip"] = audiofx.attach(scene, obj, src.sound, 0).name
         update_media(scene, path, child, obj)
@@ -439,6 +476,27 @@ def owners(obj):
                         yield n.node_tree
 
 
+def clock_proxy(obj, chain, src, child):
+    for owner in owners(obj):
+        ad = owner.animation_data
+        track = ad.nla_tracks.get("合成时间") if ad else None
+        if track and track.strips:
+            write_time(track.strips[0], chain)
+    if not child.source:
+        return True
+    from . import projected
+
+    if obj.get(projected.LINK):
+        return projected.update(obj[projected.LINK], *chain[0])
+    if child.kind == "FLAT" and obj.active_material:
+        from . import flat
+
+        t = obj.active_material.node_tree.nodes.get("BA.Flat")
+        if t:
+            flat.write_clock(t.node_tree, chain + [(src, child)])
+    return True
+
+
 def retime(scene, row, *, timing=True):
     if not row.source or not row.obj:
         return
@@ -453,7 +511,9 @@ def retime(scene, row, *, timing=True):
     proxies = proxy_objects(scene, row.name)
     if not proxies:
         if surface:
-            if any(child.sound for child in row.source.bae.layers):
+            if row.source.sequence_editor and any(
+                strip.type == "SOUND" for strip in row.source.sequence_editor.strips
+            ):
                 flat_audio(scene, row)
             return
         rebuild(scene, row)
@@ -470,14 +530,10 @@ def retime(scene, row, *, timing=True):
         if not child:
             rebuild(scene, row)
             return
-        if timing:
-            for owner in owners(obj):
-                ad = owner.animation_data
-                if ad and ad.nla_tracks:
-                    track = ad.nla_tracks.get("合成时间")
-                    if track and track.strips:
-                        write_time(track.strips[0], path)
-        if not surface:
+        if timing and not clock_proxy(obj, path, src, child):
+            rebuild(scene, row)
+            return
+        if not surface and not obj.get("bae_audio_only"):
             visible_driver(obj, path, src, child)
         update_media(scene, path, child, obj)
 

@@ -211,7 +211,7 @@ class Screen:
     def fill(self, ctx, part):
         from . import projected
 
-        stage = part.row.stage
+        stage = part.stage
         pic = projected.image(part.objects[0])
         if not pic or not stage or not stage.camera:
             return
@@ -256,7 +256,7 @@ class Screen:
             if part.index in self.mattes:
                 return self.mattes[part.index]
             mask = source(part.matte, *held) if part.matte else None
-            if part.row.stage:
+            if part.stage:
                 self.fill(ctx, part)
             self.target.draw_view3d(
                 scene,

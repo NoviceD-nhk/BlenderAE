@@ -221,6 +221,38 @@ model.select(s, layer, sync=False)
 model.select(s, s.bae.layers[key], toggle=True, sync=False)
 comp = compositions.nest(s, "声音和画面")
 assert comp.kind == "FLAT" and np.allclose(baseline, mix(), atol=0.0003)
+model.select(s, comp, sync=False)
+parent = compositions.nest(s, "两重预合成")
+assert np.allclose(baseline, mix(), atol=0.0004)
+for kind in ("FLAT", "COMP"):
+    flat.toggle(s, parent)
+    assert parent.kind == kind and np.allclose(baseline, mix(), atol=0.0004)
+parent_uid = parent.name
+second = engine.duplicate(s, parent)
+assert np.allclose(2 * baseline, mix(), atol=0.001)
+s.bae.layers[parent_uid].enabled = False
+engine.refresh(s)
+assert np.allclose(baseline, mix(), atol=0.0004)
+engine.delete(s, second)
+assert np.max(abs(mix())) < 0.001
+engine.delete(s, s.bae.layers[parent_uid])
+assert not s.sequence_editor.strips[:]
+from blender_ae.timing import Span
+
+# A sharp impulse must keep the same sample location as the animation.
+layer = engine.load(s, str(WORK / "audio-source.wav"))
+uid = layer.name
+solid = engine.create(s, "SOLID")
+model.select(s, s.bae.layers[uid], toggle=True, sync=False)
+inner = compositions.nest(s, "内层")
+engine.change_span(s, inner, Span.read(inner).retime(200))
+assert abs(np.argmax(abs(mix()[:, 0])) - 19200) <= 2
+outer = compositions.nest(s, "外层")
+engine.change_span(s, outer, Span.read(outer).retime(200))
+assert abs(np.argmax(abs(mix()[:, 0])) - 38400) <= 2
+flat.toggle(s, outer)
+engine.change_span(s, outer, Span.read(outer).shift(6))
+assert abs(np.argmax(abs(mix()[:, 0])) - 48000) <= 2
 print("AUDIO NEST PASS", flush=True)
 print("AUDIO PASS", flush=True)
 ba.unregister()

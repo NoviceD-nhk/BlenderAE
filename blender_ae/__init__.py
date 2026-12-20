@@ -44,6 +44,7 @@ def frame_start(scene, *args):
         row = projected.owner(scene)
         if row:
             projected.camera(scene, row)
+            projected.match_time(scene)
         if scene.get("bae_stack_id") and not bpy.app.background:
             from . import live_adjust
 

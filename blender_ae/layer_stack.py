@@ -33,6 +33,10 @@ class Part:
     only: bool = False
 
     @property
+    def stage(self):
+        return self.objects[0].get("bae_nested_scene") or self.row.stage if self.objects else self.row.stage
+
+    @property
     def split(self):
         return (
             self.row.is_matte or bool(self.row.matte_id) or bool(self.row.stage) or self.row.kind == "FLAT"
@@ -130,9 +134,9 @@ def layout(scene):
     if scene.get("bae_shot"):
         from . import projected
 
-        owner = projected.owner(scene)
-        if owner:
-            collect(owner.source.bae.layers, (owner,), projected.proxy_map(scene))
+        chain = tuple(r for _, r in projected.path(scene))
+        if chain:
+            collect(chain[-1].source.bae.layers, chain, projected.proxy_map(scene))
     else:
         collect(scene.bae.layers)
     sources = {(p.scope, p.row.name): p for p in walk(parts) if p.row.is_matte}
@@ -166,7 +170,7 @@ def needed(parts):
         p = parts[0]
         if (
             p.row.kind == "FLAT"
-            and not p.row.stage
+            and not p.stage
             and not p.row.is_matte
             and not p.matte
             and not p.clips
@@ -367,7 +371,7 @@ def prepare(scene, parts, belong):
     for part in parts:
         if part.only:
             continue
-        if part.mode == "ADJUST" or part.matte or part.row.stage or part.row.kind == "FLAT":
+        if part.mode == "ADJUST" or part.matte or part.stage or part.row.kind == "FLAT":
             seen.clear()
         elif part.index:
             under[part.index] = seen.copy()
@@ -544,7 +548,7 @@ def compile_nodes(scene, t, parts, views):
         if part.index in memo:
             return memo[part.index]
         image = read(part.index, x, y)
-        if part.row.stage:
+        if part.stage:
             from . import projected
 
             image = projected.compose(t, g, part, image)

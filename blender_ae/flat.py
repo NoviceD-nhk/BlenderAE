@@ -539,18 +539,20 @@ def rebuild(scene, row):
     install(scene, row, compile_tree(scene, row))
 
 
-def install(scene, row, source):
+def install(scene, row, source, *, proxy=None):
     from . import compositions
 
-    old_tree = materials.tree_for(row.obj)
+    obj = proxy or row.obj
+    old_tree = materials.tree_for(obj)
     if not old_tree or not row.source:
         raise ValueError("该预合成无法合成为独立画面")
-    compositions.flat_audio(scene, row)
+    if not proxy:
+        compositions.flat_audio(scene, row)
     n = old_tree.nodes.get("BA.Flat")
     if n:
         previous = n.node_tree
         n.node_tree = source
-        materials.rewire(row.obj, materials.effects(row.obj))
+        materials.rewire(obj, materials.effects(obj))
         if previous:
             release(previous)
         return
@@ -565,21 +567,26 @@ def install(scene, row, source):
     mix = next(nn for nn in old_tree.nodes if nn.bl_idname == "ShaderNodeMixShader")
     link(mult.outputs[0], mix.inputs[0])
     old_tree["bae_alpha_chain"] = True
-    materials.rewire(row.obj, materials.effects(row.obj))
+    materials.rewire(obj, materials.effects(obj))
+
+
+def write_clock(tree, path):
+    from . import compositions
+
+    for owner in owned(tree):
+        ad = owner.animation_data
+        track = ad.nla_tracks.get("合成时间") if ad else None
+        if track and track.strips:
+            compositions.write_time(track.strips[0], path)
 
 
 def retime(scene, row):
-    from . import compositions
-
     tree = materials.tree_for(row.obj)
     n = tree.nodes.get("BA.Flat") if tree else None
     if not n:
         rebuild(scene, row)
         return
-    for owner in owned(n.node_tree):
-        ad = owner.animation_data
-        if ad and ad.nla_tracks:
-            compositions.write_time(ad.nla_tracks[0].strips[0], [(scene, row)])
+    write_clock(n.node_tree, [(scene, row)])
     from . import temporal
 
     temporal.refresh(row.obj, scene, flat_only=True)

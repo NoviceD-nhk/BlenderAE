@@ -291,6 +291,8 @@ def attach_audio(scene, obj, filepath, first):
         raise ValueError("没有空闲音频通道")
     strip = seq.strips.new_sound("BA · " + obj.name, filepath, track, first)
     strip.show_waveform = True
+    # Match layer time. Pitch correction inserts a moving transient delay.
+    strip.pitch_correction = False
     return strip
 
 

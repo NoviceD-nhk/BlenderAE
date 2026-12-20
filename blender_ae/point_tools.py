@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Projected 3D point handles in the real rendered viewport."""
 
+import math
+
 import bpy
 from bpy_extras.view3d_utils import (
     location_3d_to_region_2d,
@@ -364,6 +366,77 @@ def move_surface(op, ctx, r, event):
     return {"RUNNING_MODAL"}
 
 
+def mask_outline(mask, index):
+    """Evaluate the same contour samples as the layer material in local units."""
+
+    def read(i, label):
+        p = paths.socket(mask, index, f"{label} {i + 1}")
+        return Vector(p.default_value[:2]) if p else None
+
+    points = []
+    for a, b, t in paths.samples(paths.count(mask, index)):
+        p, q = read(a, "蒙版点"), read(b, "蒙版点")
+        if not t or not b and not paths.is_closed(mask, index):
+            points.append(p.lerp(q, t))
+            continue
+        arm = read(a, "手柄")
+        label, sign = paths.incoming(mask, index, b)
+        other = read(b, label)
+        pt = p.lerp(q, t * t * (3 - 2 * t) if arm is not None or other is not None else t)
+        if arm is not None:
+            pt += arm * (3 * t * (1 - t) ** 2)
+        if other is not None:
+            pt += other * (sign * 3 * t * t * (1 - t))
+        points.append(pt)
+    return points
+
+
+def smear_guide(r, ch):
+    if not ch or ch.label != "蒙版位移":
+        return None
+    fx = getattr(ch.holder, "node", None)
+    if not fx or fx.get("kind") != "SMEAR":
+        return None
+    mask = deform.mask_node(r.obj)
+    if not mask:
+        return None
+
+    def outline(label):
+        attr = "bae_target_" + label
+        key = fx.get(attr, fx.node_tree.get(attr, ""))
+        i = next((i for i in paths.indices(mask) if paths.record(i) == key), None)
+        return mask_outline(mask, i) if i is not None else []
+
+    source = outline("源蒙版")
+    if not source:
+        return None
+    center = sum(source, Vector((0, 0))) / len(source)
+    end = center + Vector(ch.values()[:2])
+    angle = math.radians(fx.inputs["蒙版旋转"].default_value)
+    k = fx.inputs["蒙版缩放"].default_value * 0.01
+    u, v = k * math.cos(angle), k * math.sin(angle)
+    target = []
+    for pt in source:
+        x, y = pt - center
+        target.append(end + Vector((u * x - v * y, v * x + u * y)))
+    return center, end, source, target, outline("边界蒙版")
+
+
+def draw_smear(c, ctx, r, guide):
+    center, end, source, target, bound = guide
+    for outline, col in ((bound, "71bdfa"), (source, "ff8787"), (target, "ffd26f")):
+        screen = [project(ctx, r.obj, pt) for pt in outline]
+        for a, b in zip(screen, screen[1:] + screen[:1]):
+            if a is not None and b is not None:
+                segment = (*c.coords(*a), *c.coords(*b))
+                c.line(*segment, "141619a0", 2.4)
+                c.line(*segment, col, 1.0)
+    a, b = project(ctx, r.obj, center), project(ctx, r.obj, end)
+    if a is not None and b is not None:
+        c.line(*c.coords(*a), *c.coords(*b), "ffcd73a8", 1)
+        c.dot(*c.coords(*a), 3.2, "ff8787")
+
+
 def projected(ctx, r):
     m = surface_modifier(ctx, r)
     if m:
@@ -373,7 +446,10 @@ def projected(ctx, r):
             if result is not None:
                 yield key, result
         return
-    pts = [(k, ch.values()) for k, ch in handles(ctx, r)]
+    pts = []
+    for k, ch in handles(ctx, r):
+        guide = smear_guide(r, ch) if ctx.scene.bae.tool == "POINT" else None
+        pts.append((k, guide[1] if guide else ch.values()))
     if ctx.scene.bae.tool == "PEN" and not pts:
         pts = [(None, p) for p in state.get("points", [])]
     for key, p in pts:
@@ -503,6 +579,11 @@ def draw():
         points = []
     else:
         points = [c.coords(*xy) for _, xy in projected(ctx, r)]
+    guide = None
+    if ctx.scene.bae.tool == "POINT":
+        guide = smear_guide(r, animation.resolve(r, state.get("modifier", "")))
+        if guide:
+            draw_smear(c, ctx, r, guide)
     if pen:
         draw_path(c, ctx, r)
     elif corner and len(points) == 4:
@@ -511,7 +592,7 @@ def draw():
             c.line(*points[a], *points[b], "7bc8ff", 1)
     for i, (x, y) in enumerate(points):
         if ctx.scene.bae.tool == "POINT":
-            for size, col in ((5, "102338"), (3, "79bfff")):
+            for size, col in ((5, "102338"), (3, "ffd26f" if guide else "79bfff")):
                 c.dot(x, y, size, col)
             for dx, dy in ((0, 1), (0, -1), (1, 0), (-1, 0)):
                 for width, col in ((3, "102338"), (1, "82c5ff")):
@@ -535,7 +616,11 @@ def draw():
         )
     elif ctx.scene.bae.tool == "POINT":
         ch = animation.resolve(r, state.get("modifier", ""))
-        message = (ch.label if ch else "") + "  ·  单击或拖动定位  ·  回车完成"
+        message = (
+            "红色为源蒙版  ·  拖动黄色中心定位"
+            if guide
+            else (ch.label if ch else "") + "  ·  单击或拖动定位  ·  回车完成"
+        )
     elif brush:
         message = brush_message
     elif m:
@@ -551,6 +636,8 @@ def draw():
 
 
 def move_point(op, ch, pos):
+    if getattr(op, "point_origin", None) is not None:
+        pos = Vector(pos) - op.point_origin
     for i, value in enumerate(pos):
         ch.set(i, value)
     if op.armed:
@@ -668,6 +755,8 @@ class BAE_OT_points(bpy.types.Operator):
             ]
             self.armed = bool(ch.fcurves())
             if ctx.scene.bae.tool == "POINT":
+                guide = smear_guide(r, ch)
+                self.point_origin = guide[0] if guide else None
                 move_point(self, ch, pos)
                 from . import layer_stack
 

@@ -185,7 +185,10 @@ class Source(Shader):
         uv = self.coord
         from . import fx_mix
 
-        mask = self.mat.nodes.get("BA.Mask")
+        # The raw layer reference has no mask and no preceding effects. Even
+        # an unused instance of its own mask would lead Blender's dependency
+        # graph back to the material via its input drivers.
+        mask = self.mat.nodes.get("BA.Mask") if mask_enabled or prefix else None
         local_mask = None
         if mask and any(node.node_tree.get("bae_mapping") and fx_mix.refs(node) for node in prefix):
             local_mask = self.instance(mask, uv)

@@ -193,9 +193,9 @@ def merge(g, previous, edge):
     return g.op("ADD", count, crossings), g.op("MINIMUM", d, distance), choose, g.op("ADD", total, length)
 
 
-def measure(g, n, i, point):
+def measure(g, n, i, point, *, close=False):
     size = count(n, i)
-    closed = is_closed(n, i)
+    closed = close or is_closed(n, i)
     path = None
     for j in range(size if closed else size - 1):
         k = (j + 1) % size
@@ -205,6 +205,10 @@ def measure(g, n, i, point):
 
         a, b = read(j, "蒙版点"), read(k, "蒙版点")
         ha, hb = read(j, "手柄"), graph_incoming(g, n, i, k)
+        if close and not k:
+            # Close an open trace locally for Smear. Keep its endpoints and
+            # their tangents unchanged in strokes and in the mask editor.
+            ha = hb = None
         piece = g.make("Group")
         piece.node_tree = d.curve_edge_group() if ha or hb else d.edge_group()
         for inp, source in zip(piece.inputs, (point, a, b, ha, hb)):
@@ -243,18 +247,30 @@ def combine_mask(g, i, signed, previous, used):
 CAGE = 12
 
 
+def samples(length):
+    # Keep corners on the sampled contour, including pentagons and octagons.
+    if length <= CAGE:
+        for a in range(length):
+            steps = (a + 1) * CAGE // length - a * CAGE // length
+            for j in range(steps):
+                yield a, (a + 1) % length, j / steps
+    else:
+        for j in range(CAGE):
+            a, r = divmod(j * length, CAGE)
+            yield a, (a + 1) % length, r / CAGE
+
+
 def guide_points(g, n, i):
     length = count(n, i)
 
     def read(j, label):
         return g.start.outputs.get(name(i, f"{label} {j + 1}"))
 
-    for j in range(CAGE):
-        v = (j / CAGE) * (length if is_closed(n, i) else length - 1)
-        a, b = int(v), (int(v) + 1) % length
-        u = v - a
+    for a, b, u in samples(length):
         p, q = read(a, "蒙版点"), read(b, "蒙版点")
         ha, hb = read(a, "手柄"), graph_incoming(g, n, i, b)
+        if not b and not is_closed(n, i):
+            ha = hb = None
         if u == 0:
             yield p
             continue
@@ -304,6 +320,9 @@ def rebuild(obj, n):
     areas = dict.fromkeys(targets, (0, 0))
     if n.get("bae_guide"):
         for i in indices(n):
+            closure = record(i) + ".loop"
+            if not is_closed(n, i) and count(n, i) >= 3 and not n.outputs.get(closure):
+                d.new_socket(t, closure, "NodeSocketVector", True)
             for j in range(CAGE):
                 key = f"{record(i)}.{j}"
                 if not n.outputs.get(key):
@@ -321,6 +340,9 @@ def rebuild(obj, n):
         local = g.combine(signed, arc, length)
         g.wire(local, out.inputs[record(i)])
         if n.get("bae_guide"):
+            if not is_closed(n, i) and count(n, i) >= 3:
+                sign, _, along, length_closed = measure(g, n, i, point, close=True)
+                g.wire(g.combine(sign, along, length_closed), out.inputs[record(i) + ".loop"])
             for j, pt in enumerate(guide_points(g, n, i)):
                 g.wire(pt, out.inputs[f"{record(i)}.{j}"])
         order = g.combine(signed, g.add(total, arc), 0)
@@ -512,6 +534,8 @@ def bind(t, n, mask, source=None):
                         t.links.remove(link)
                     dst.default_value = (0, 0, 0)
         socket = mask.outputs.get(desired) if mask else None
+        if mask and source.get("kind") == "SMEAR":
+            socket = mask.outputs.get(desired + ".loop") or socket
         if socket:
             t.links.new(socket, target)
         else:

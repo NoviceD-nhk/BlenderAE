@@ -325,7 +325,7 @@
 ## 在蒙版路径上绘制和变形
 
 - 「描边」按路径弧长处理开始、结束及笔刷间距。选择单条路径、全部蒙版或依次绘制。钢笔路径可在添加效果前后绘制。选择「在透明背景上」只保留笔迹，「显示原始图像」让图层沿笔迹出现。涂写根据路径和角度生成手绘排线。勾画用路径弧长制作跑灯，选图像轮廓时用局部阈值和极角估算，凹形物体、孔洞及多轮廓的灯距可能不均匀。
-- [涂抹和改变形状](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)用闭合路径控制变形。先画边界、再画源、最后画目标，连按 MM 逐条把蒙版模式设为「无」。改变形状也可只画源和目标。两条路径从对应位置起笔并按相同方向画，效果更稳定。按 12 个轮廓点拟合，未提供逐点手动对应。
+- [涂抹和改变形状](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)用闭合路径控制变形。先画边界、再画源、最后画目标，连按 MM 逐条把蒙版模式设为「无」。「涂抹」也能使用有三个以上顶点的开放路径，只在效果内部闭合。点「蒙版位移」旁的定位按钮，红线标出源蒙版，黄线是目标轮廓，蓝线限定范围。[拖动黄色中心](docs/涂抹.png)可以定位，再用「百分比」控制进度。「改变形状」也可只画源和目标。两条路径从对应位置起笔并按相同方向画，效果更稳定。按 12 个轮廓点拟合，未提供逐点手动对应。
 - [内部/外部键](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/work-with-keying-effects/keying-effects.html)可用单圈和半径，或内外两圈。蒙版模式同样设为「无」。对边界两侧取样，估算前景颜色及透明度，细发丝和半透明物体有局限。
 - 「效果控件」里以米为单位的平面定位参数可点右侧十字图标，直接在预览中单击或拖动，秒表开启后会按帧记录。回车完成，拖动期间按 Esc 撤销该次变化。
 

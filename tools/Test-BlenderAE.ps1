@@ -52,7 +52,7 @@ try {
     & "$PSScriptRoot\Build-BlenderAE.ps1" -Executable $blender
     python -B -m unittest discover -s tests -p 'test_*.py' -v
     if ($LASTEXITCODE -ne 0) { throw '时间换算未通过' }
-    foreach ($name in @('core','nesting','media','depth','psdpath','arms','folders','psdupdate','deform','blending','modes','clipping','matte','native','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','optical','framemix','colorfx','photometry','immersive','generators','flowfx','wipes','paths','maskfx','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','drivers','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','camera','cineware','projected','collapsed','multistage','audiotime','retime','mapclock','project','levels','keys','layers','effectmask','graph','basic_color','tonal','curves','lumetri','grade','secondary','multi','geomclip','cliptest','profiles','keylight','spill','refine','denoise')) {
+    foreach ($name in @('core','nesting','media','depth','psdpath','arms','folders','psdupdate','deform','blending','modes','clipping','matte','native','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','optical','framemix','colorfx','photometry','immersive','generators','flowfx','wipes','paths','maskfx','smear','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','drivers','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','camera','cineware','projected','collapsed','multistage','audiotime','retime','mapclock','project','levels','keys','layers','effectmask','graph','basic_color','tonal','curves','lumetri','grade','secondary','multi','geomclip','cliptest','profiles','keylight','spill','refine','denoise')) {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
@@ -62,6 +62,7 @@ try {
         Invoke-BlenderAECheck -Name 'viewer' -Expected 'VIEWER PASS' -Interactive
         Invoke-BlenderAECheck -Name 'mixui' -Expected 'MIXUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'projectui' -Expected 'PROJECTUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'smearui' -Expected 'SMEARUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'maskui' -Expected 'MASKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'tonalui' -Expected 'TONALUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'curvesui' -Expected 'CURVESUI PASS' -Interactive
@@ -87,6 +88,7 @@ try {
             Copy-Item -LiteralPath "$work\edited.png" -Destination "$root\docs\效果控件.png" -Force
             Copy-Item -LiteralPath "$work\branches.png" -Destination "$root\docs\时间轴效果.png" -Force
             Copy-Item -LiteralPath "$work\corner.png" -Destination "$root\docs\边角定位.png" -Force
+            Copy-Item -LiteralPath "$work\smearui.png" -Destination "$root\docs\涂抹.png" -Force
             Copy-Item -LiteralPath "$work\grid.png" -Destination "$root\docs\网格变形.png" -Force
             Copy-Item -LiteralPath "$work\shadow.png" -Destination "$root\docs\投影.png" -Force
             Copy-Item -LiteralPath "$work\listenfx.png" -Destination "$root\docs\音频试听.png" -Force

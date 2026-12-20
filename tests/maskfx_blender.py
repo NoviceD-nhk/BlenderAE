@@ -64,7 +64,12 @@ assert 0.03 < a[..., 3].mean() < 0.60 and a[:10, :, 3].max() < 0.02
 assert abs(a - p.render(30)).mean() < 0.002
 assert abs(a - p.render(30, 摆动类型=3)).mean() > 0.015
 p.clear()
-p.add("E09.24", 混合模式=4)
+fx = p.add("E09.24", 混合模式=4)
+remote = next(n.node_tree for n in fx.node_tree.nodes if n.get("bae_remote") == 0)
+assert not any(
+    n.type == "GROUP" and n.node_tree == deform.mask_node(p.row.obj).node_tree for n in remote.nodes
+)
+assert not remote.animation_data or not remote.animation_data.drivers
 a = p.render()
 assert 0.001 < a[..., 3].mean() < 0.1 and a[39:61, 45:105, 3].max() < 0.01
 assert abs(a - p.render(旋转=18)).mean() > 0.006

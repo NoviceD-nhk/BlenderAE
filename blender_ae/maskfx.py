@@ -173,7 +173,11 @@ def vegas(g):
 
 def actual(g):
     n = deform.mask_node(g.obj)
-    return [paths.record(i) for i in paths.indices(n) if paths.is_closed(n, i)]
+    return [
+        paths.record(i)
+        for i in paths.indices(n)
+        if paths.is_closed(n, i) or (g.kind == "SMEAR" and paths.count(n, i) >= 3)
+    ]
 
 
 def mean(g, points):
@@ -201,44 +205,29 @@ def distance_to(g, p, contour):
     return best, delta
 
 
-def reshape(g):
-    ids = actual(g)
-    if g.kind == "RESHAPE" and len(ids) == 2:
-        ids = ["", *ids]
-    ids = [*ids, paths.record(1), paths.record(2), paths.record(0)]
-    if len(actual(g)) < 2:
-        ids = [paths.record(0), paths.record(1), paths.record(2)]
-    src, source = paths.guide(g, "源蒙版", ids[1])
-    bound = paths.measure_socket(g, "边界蒙版", ids[0])
-    enable = g.op("GREATER_THAN", src[2], 0)
-    progress = channels.opacity(g, "百分比", 0)
-    describe(g, "百分比", "%")
-    elasticity = g.option(
-        "弹性", 4, ("刚性", "较硬", "低于正常", "正常", "完全正常", "高于正常", "松弛", "液态", "超流体")
-    )
-    pixel = g.extent[0] / g.size[0]
-    here = g.vec("MULTIPLY", centered(g), (pixel, pixel, 0))
-    if g.kind == "RESHAPE":
-        dest, target = paths.guide(g, "目标蒙版", ids[2])
-        enable = g.mul(enable, g.op("GREATER_THAN", dest[2], 0))
-        contour = [vector_mix(g, progress, a, b) for a, b in zip(source, target)]
-    else:
-        from .generators import rotate_z
+def warp_projection(g, here, contour):
+    """Use the moving destination to decide which pixels move in full."""
+    crossing = 0
+    best = nearest = None
+    edge = deform.edge_group()
+    for a, b in zip(contour, contour[1:] + contour[:1]):
+        n = g.make("Group")
+        n.node_tree = edge
+        for value, inp in zip((here, a, b), n.inputs):
+            g.wire(value, inp)
+        hit, distance, arc, length = n.outputs[:4]
+        crossing = g.add(crossing, hit)
+        projected = vector_mix(g, g.div(arc, g.maximum(1e-7, length)), a, b)
+        if best is None:
+            best, nearest = distance, projected
+        else:
+            nearest = vector_mix(g, g.op("LESS_THAN", distance, best), nearest, projected)
+            best = g.minimum(best, distance)
+    inside = g.op("MODULO", crossing, 2)
+    return vector_mix(g, inside, nearest, here), g.mul(best, g.inv(inside))
 
-        offset = point(g, "蒙版位移")
-        rotation = g.mul(g.mul(RAD, g.parameter("蒙版旋转", 0, -36000, 36000)), progress)
-        scale = g.choose(progress, 1, g.mul(0.01, g.parameter("蒙版缩放", 100, 0.1, 10000)))
-        describe(g, "蒙版旋转", "°")
-        describe(g, "蒙版缩放", "%")
-        center = mean(g, source)
-        anchor = g.vec("ADD", center, g.scale(offset, progress))
-        enable = g.mul(enable, g.op("GREATER_THAN", bound[2], 0))
 
-        def moved(v):
-            d = g.scale(g.vec("SUBTRACT", v, center), scale)
-            return g.vec("ADD", anchor, rotate_z(g, d, rotation))
-
-        contour = [moved(p) for p in source]
+def affine_warp(g, here, contour, source, pixel):
     # Inverse moving least squares. Normalised inverse-distance weights fit a
     # local 2x2 affine map so translation, shear and scale are reproduced.
     targets = [g.vec("SUBTRACT", p, here) for p in contour]
@@ -266,21 +255,106 @@ def reshape(g):
     x, y, _ = g.parts(pbar)
     a = g.div(g.minus(g.mul(yy, x), g.mul(xy, y)), det)
     b = g.div(g.minus(g.mul(xx, y), g.mul(xy, x)), det)
-    warped = g.vec("SUBTRACT", qbar, g.vec("ADD", g.scale(xq, a), g.scale(yq, b)))
+    return g.vec("SUBTRACT", qbar, g.vec("ADD", g.scale(xq, a), g.scale(yq, b)))
+
+
+def envelope(g, here, target, boundary, has_bound, edge, dist, elasticity):
+    """The outer cage is fixed. Each side has its own transition length."""
+
+    def span(points):
+        lo = hi = points[0]
+        for pt in points[1:]:
+            lo = g.vec("MINIMUM", lo, pt)
+            hi = g.vec("MAXIMUM", hi, pt)
+        return g.parts(lo), g.parts(hi)
+
+    low, high = span(target)
+    outer_low, outer_high = span(boundary)
+    xy = g.parts(here)
+    ratio = 1.0
+    room = 1.0e6
+    gaps = []
+    for i in range(2):
+        lo = g.choose(has_bound, -g.extent[i] * 0.5, outer_low[i])
+        hi = g.choose(has_bound, g.extent[i] * 0.5, outer_high[i])
+        a, b = g.minus(xy[i], lo), g.minus(hi, xy[i])
+        room = g.minimum(room, g.minimum(a, b))
+        # An isotropic falloff uses the bottom edge while moving across
+        # the left edge. That can fold the image and show the source twice.
+        for margin, width in ((a, g.minus(low[i], lo)), (b, g.minus(hi, high[i]))):
+            ratio = g.minimum(ratio, g.div(margin, g.maximum(1.0e-6, width)))
+        gaps.append(g.maximum(0, g.maximum(g.minus(low[i], xy[i]), g.minus(xy[i], high[i]))))
+
+    # Account for the real, possibly nonrectangular masks. At a point in the
+    # destination use the exact inverse. On the outer contour use the identity.
+    box_dist = g.vec("LENGTH", g.combine(*gaps, 0.0))
+    inner_gap = g.maximum(0, g.minus(dist, box_dist))
+    outer_gap = g.minimum(dist, g.maximum(0, g.minus(room, edge)))
+    adjust = g.div(edge, g.maximum(1.0e-7, g.add(edge, g.maximum(inner_gap, outer_gap))))
+    factor = g.mul(g.clip(ratio), adjust)
+    stiffness = g.pow(2, g.mul(0.26, g.minus(4, elasticity)))
+    return g.div(factor, g.maximum(1e-7, g.add(factor, g.mul(stiffness, g.inv(factor)))))
+
+
+def reshape(g):
+    ids = actual(g)
+    if g.kind == "RESHAPE" and len(ids) == 2:
+        ids = ["", *ids]
+    ids = [*ids, paths.record(1), paths.record(2), paths.record(0)]
+    if len(actual(g)) < 2:
+        ids = [paths.record(0), paths.record(1), paths.record(2)]
+    src, source = paths.guide(g, "源蒙版", ids[1])
+    bound, boundary = paths.guide(g, "边界蒙版", ids[0])
+    has_bound = g.op("GREATER_THAN", bound[2], 0)
+    enable = g.op("GREATER_THAN", src[2], 0)
+    progress = channels.opacity(g, "百分比", 0)
+    describe(g, "百分比", "%")
+    elasticity = g.option(
+        "弹性", 4, ("刚性", "较硬", "低于正常", "正常", "完全正常", "高于正常", "松弛", "液态", "超流体")
+    )
+    pixel = g.extent[0] / g.size[0]
+    here = g.vec("MULTIPLY", centered(g), (pixel, pixel, 0))
+    if g.kind == "RESHAPE":
+        dest, target = paths.guide(g, "目标蒙版", ids[2])
+        enable = g.mul(enable, g.op("GREATER_THAN", dest[2], 0))
+        contour = [vector_mix(g, progress, a, b) for a, b in zip(source, target)]
+    else:
+        from .generators import rotate_z
+
+        offset = point(g, "蒙版位移")
+        rotation = g.mul(g.mul(RAD, g.parameter("蒙版旋转", 0, -36000, 36000)), progress)
+        scale = g.choose(progress, 1, g.mul(0.01, g.parameter("蒙版缩放", 100, 0.1, 10000)))
+        describe(g, "蒙版旋转", "°")
+        describe(g, "蒙版缩放", "%")
+        center = mean(g, source)
+        anchor = g.vec("ADD", center, g.scale(offset, progress))
+        enable = g.mul(enable, has_bound)
+
+        def moved(v):
+            d = g.scale(g.vec("SUBTRACT", v, center), scale)
+            return g.vec("ADD", anchor, rotate_z(g, d, rotation))
+
+        contour = [moved(p) for p in source]
+    point_on_shape, dist = warp_projection(g, here, contour)
+    if g.kind == "RESHAPE":
+        source_point = affine_warp(g, point_on_shape, contour, source, pixel)
+    else:
+        # A similarity transform can be inverted exactly. On the exterior
+        # extend the displacement of the nearest point, not the rotation or
+        # the scaling of the entire image.
+        v = g.vec("SUBTRACT", point_on_shape, anchor)
+        inverse = rotate_z(g, v, g.mul(-1, rotation))
+        source_point = g.vec("ADD", center, g.scale(inverse, g.div(1, g.maximum(1.0e-5, scale))))
+    shift = g.vec("SUBTRACT", source_point, point_on_shape)
     # Leave pixels outside the chosen boundary strictly untouched.
     edge = g.maximum(0, bound[0])
     if g.kind == "RESHAPE":
         x, y, _ = g.parts(here)
         canvas = g.minimum(g.minus(0.5 * g.extent[0], g.abs(x)), g.minus(0.5 * g.extent[1], g.abs(y)))
-        edge = g.choose(g.op("GREATER_THAN", bound[2], 0), g.maximum(0, canvas), edge)
-    dist, _ = distance_to(g, here, contour)
-    inside = g.op("GREATER_THAN", src[0], 0)
-    if g.kind == "RESHAPE":
-        inside = g.maximum(inside, g.op("GREATER_THAN", dest[0], 0))
-    fade = g.div(edge, g.maximum(0.000001, g.add(edge, g.mul(dist, g.inv(inside)))))
-    fade = g.pow(fade, g.add(0.28, g.mul(0.18, elasticity)))
+        edge = g.choose(has_bound, g.maximum(0, canvas), edge)
+    fade = envelope(g, here, contour, boundary, has_bound, edge, dist, elasticity)
     mask = g.mul(g.mul(enable, fade), g.op("GREATER_THAN", progress, 0))
-    uv = to_uv(g, vector_mix(g, mask, here, warped))
+    uv = to_uv(g, g.vec("ADD", here, g.scale(shift, mask)))
     color, g.opacity = g.sample(uv)
     return color
 

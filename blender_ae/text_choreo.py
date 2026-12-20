@@ -6,7 +6,17 @@ from math import pi, tau
 from . import materials
 from .text_art import paint, tint
 from .text_graphics import rotate
-from .text_motion import ALPHA, INDEX, LETTER, LINE, VISIBLE, WORD, named, write
+from .text_motion import (
+    ADVANCE,
+    ALPHA,
+    INDEX,
+    LETTER,
+    LINE,
+    VISIBLE,
+    WORD,
+    named,
+    write,
+)
 
 
 def ease(g, x):
@@ -51,7 +61,10 @@ def track(g, data, amount):
     a = g.geo("AccumulateField", domain="INSTANCE", data_type="FLOAT")
     g.wire(named(g, LINE), a.inputs["Group ID"])
     copies = g.maximum(1, named(g, "bae_glyph_samples"))
-    g.wire(g.div(amount, copies), a.inputs["Value"])
+    attr = g.geo("InputNamedAttribute", data_type="FLOAT")
+    attr.inputs["Name"].default_value = ADVANCE
+    width = g.choose(attr.outputs["Exists"], 1, attr.outputs["Attribute"])
+    g.wire(g.div(g.mul(amount, width), copies), a.inputs["Value"])
     delta = g.mul(0.5, g.minus(g.add(a.outputs["Trailing"], a.outputs["Leading"]), a.outputs["Total"]))
     return translate(g, data, x=delta)
 
@@ -143,7 +156,10 @@ def text(g, data, key, idx, rank, count, t):
         if key == "loop":
             i = g.op("FLOOR", g.mul(g.random(0, seed), g.add(count, 1)))
             portion = g.mul(0.01, p("干扰范围", 5, 0, 100))
-            on = g.maximum(g.test(idx, i), g.op("LESS_THAN", g.random(idx, seed), portion))
+            on = g.mul(
+                named(g, VISIBLE),
+                g.maximum(g.test(idx, i), g.op("LESS_THAN", g.random(idx, seed), portion)),
+            )
         else:
             u = ramp(g, rank, t, p("错开", 2 if key == "encrypt" else 6, 0, 50))
             on = g.inv(u)

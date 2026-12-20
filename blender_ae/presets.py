@@ -134,16 +134,6 @@ def schedule(mode, direction, width, height):
     elif mode.startswith("scroll_"):
         axis = 0 if mode.endswith("x") else 1
         add("P", axis, 0, width if axis == 0 else height, interpolation="LINEAR")
-    elif mode == "contract":
-        add("L", 0, 0.85, 0)
-    elif mode == "extend":
-        add("L", 0, -0.45, 0)
-    elif mode == "tracking_down":
-        add("L", 0, 0, -0.35)
-    elif mode == "tracking_up":
-        add("L", 0, 0, 0.55)
-    elif mode == "spasm":
-        add("L", 0, 0, 0.22, -0.14, 0.12, -0.06, 0)
     if not keys:
         raise ValueError("该动画预设还没有实现")
     return keys

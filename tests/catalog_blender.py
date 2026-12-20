@@ -12,6 +12,15 @@ import blender_ae as ba
 from blender_ae import animation, catalog, engine, materials, property_groups
 
 
+def drop_sample(row, code):
+    engine.delete(s, row)
+    # This isolated factory scene builds hundreds of unrelated samples.
+    # Keep their zero-user meshes and node trees out of later depsgraphs.
+    if int(code[-2:]) % 16 == 0:
+        bpy.data.orphans_purge(do_recursive=True)
+        print("CHECK", code, flush=True)
+
+
 def check_timeline(row, code):
     property_groups.expand(row)
     tags = {
@@ -42,7 +51,7 @@ for code in catalog.ANIM:
         assert abs(row.obj.color[3] - 1) < 0.001
         assert min(animation.channels(row)["T"].times()) == 10
     check_timeline(row, code)
-    engine.delete(s, row)
+    drop_sample(row, code)
 print("ANIM", len(catalog.ANIM), flush=True)
 sys.path.insert(0, str(ROOT / "tests"))
 import numpy as np
@@ -79,7 +88,7 @@ for code, kind in catalog.FX.items():
     assert all(link.is_valid for link in tree.links), code
     assert not s.compositor_effects, code
     check_timeline(r, code)
-    engine.delete(s, r)
+    drop_sample(r, code)
 for code in [*catalog.TRANSITIONS, *catalog.SHADER_PRESETS]:
     r = engine.create(s, "TEXT" if 15 <= int(code[1:3]) <= 32 else "SOLID")
     s.frame_set(3)
@@ -98,7 +107,7 @@ for code in [*catalog.TRANSITIONS, *catalog.SHADER_PRESETS]:
         s.frame_set(50)
         assert abs(socket.default_value) < 0.01, code
     check_timeline(r, code)
-    engine.delete(s, r)
+    drop_sample(r, code)
 print("LOOKS", len(catalog.SHADER_PRESETS), len(catalog.TRANSITIONS), flush=True)
 print("CATALOG PASS", flush=True)
 ba.unregister()

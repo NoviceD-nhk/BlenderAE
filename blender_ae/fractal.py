@@ -178,28 +178,23 @@ class Fractal(Shader):
         sub_shift = self.vec("DIVIDE", self.vec("MULTIPLY", self.point("子位移"), (1, -1, 0)), size)
         center = self.checkbox("中心辅助比例")
         z, w = self.evolution()
-        # Two frequency bands, each evaluated by Blender's native fractal
-        # texture. The secondary band gets its own pivot, rotation and offset.
-        # Use a smooth domain warp, avoiding four additional Perlin evaluations
-        # per octave when an animatable distortion input is not in use.
-        coord = self.vec(
-            "MULTIPLY",
-            coord,
-            self.combine(
-                self.choose(self.test(kind, 17), 1, 0.13), self.choose(self.test(kind, 9), 1, 0.07), 1
-            ),
-        )
-        warp = self.add(self.mul(0.12, self.test(kind, 5)), self.mul(0.27, self.test(kind, 6)))
+        # Keep the three coarsest bands separate. Snapping a whole fBm on
+        # its finest lattice loses the large blocks. Averaging first also
+        # removes the thin contours used by strings and dynamic noise.
+        warp = self.add(self.mul(0.12, self.test(kind, 5)), self.mul(0.26, self.test(kind, 6)))
         warp = self.add(
-            warp, self.add(self.mul(0.42, self.test(kind, 7)), self.mul(0.31, self.test(kind, 10)))
+            warp, self.add(self.mul(0.17, self.test(kind, 7)), self.mul(0.31, self.test(kind, 10)))
         )
         xy = self.vec("SINE", self.vec("ADD", self.scale(coord, 3.2), self.combine(w, z, 0)))
         x, y, _ = self.parts(xy)
         coord = self.vec("ADD", coord, self.scale(self.combine(y, self.mul(x, -1)), warp))
+        coord = self.vec("MULTIPLY", coord, self.combine(1, self.choose(self.test(kind, 9), 1, 0.1), 1))
+        roughness = self.minimum(1, influence)
+        shift = self.scale((13.73, -4.29, 0), self.inv(center))
 
-        def sample(pos, detail, label):
+        def octave(pos, level, label, detail=0):
             local = self.interpolation(self.vec("SUBTRACT", pos, parallax), mode, detail)
-            xyz = self.vec("ADD", local, self.combine(0.141, 0.721, z))
+            xyz = self.vec("ADD", local, self.combine(0.141, 0.721, self.add(z, level * 3.12)))
             n = self.make("TexNoise")
             n.label = label
             n.noise_dimensions = "4D"
@@ -208,58 +203,101 @@ class Fractal(Shader):
             self.wire(w, n.inputs["W"])
             self.wire(1, n.inputs["Scale"])
             self.wire(detail, n.inputs["Detail"])
-            roughness = self.minimum(1, influence)
-            roughness = self.mul(roughness, self.choose(self.op("GREATER_THAN", kind, 15.5), 1, 0.59))
             self.wire(roughness, n.inputs["Roughness"])
             self.wire(magnify, n.inputs["Lacunarity"])
             self.wire(0, n.inputs["Distortion"])
             return n.outputs["Fac"]
 
-        reference = sample(coord, 0, "基础纹理")
-        sub = self.scale(self.rotate(self.vec("SUBTRACT", coord, sub_shift), sub_angle), magnify)
-        sub = self.vec("ADD", sub, self.scale((13.73, -4.29, 0), self.inv(center)))
-        amount = self.minus(complexity, 1)
-        detail = sample(sub, self.maximum(0, self.minus(amount, 1)), "子纹理")
-        # Sum the amplitudes of the sub-octaves, with a separate limit at r=1.
-        r = self.minimum(influence, 1)
-        geometric = self.div(
-            self.inv(self.pow(r, self.maximum(1, amount))), self.maximum(0.00001, self.inv(r))
-        )
-        weight = self.choose(self.op("GREATER_THAN", r, 0.9999), geometric, self.maximum(1, amount))
-        weight = self.mul(self.mul(weight, self.clip(amount)), influence)
-        mean = self.div(self.add(reference, self.mul(weight, detail)), self.add(1, weight))
-        highest = self.maximum(reference, self.mul(self.clip(amount), detail))
-        return self.style(kind, mean, reference, highest)
+        def advance(pos):
+            sub = self.rotate(self.vec("SUBTRACT", pos, sub_shift), sub_angle)
+            return self.vec("ADD", self.scale(sub, magnify), shift)
 
-    def style(self, kind, mean, base, highest):
-        # Perlin is normalised by Blender. Restore contrast before generating
-        # ridges, strata and strings. Keep HDR values through the overflow stage.
-        value = self.add(0.5, self.mul(2.1, self.minus(mean, 0.5)))
+        base = octave(coord, 0, "基础纹理")
+        sub1 = advance(coord)
+        second = octave(sub1, 1, "子纹理 · 1")
+        sub2 = advance(sub1)
+        third = octave(sub2, 2, "子纹理 · 2")
+        tail = octave(advance(sub2), 3, "细节纹理", self.maximum(0, self.minus(complexity, 4)))
+        # A fractional complexity changes the amplitude of the last band.
+        # Sum the remaining amplitudes with the r=1 limit of the series.
+        weights = [1]
+        for i in (1, 2, 3):
+            weights.append(self.mul(self.pow(influence, i), self.clip(self.minus(complexity, i))))
+        r = roughness
+        count = self.maximum(1, self.minus(complexity, 3))
+        geometric = self.div(self.inv(self.pow(r, count)), self.maximum(0.00001, self.inv(r)))
+        weights[3] = self.mul(weights[3], self.choose(self.op("GREATER_THAN", r, 0.9999), geometric, count))
+        values = (base, second, third, tail)
+        total = 1
+        for a in weights[1:]:
+            total = self.add(total, a)
+
+        def average(channels):
+            output = channels[0]
+            for v, m in zip(channels[1:], weights[1:]):
+                output = self.add(output, self.mul(m, v))
+            return self.div(output, total)
+
+        mean = average(values)
+        edges = [self.abs(self.minus(v, 0.5)) for v in values]
+        highest = base
+        for i, v in enumerate(values[1:], 1):
+            f = self.minimum(1, self.mul(1.8, weights[i]))
+            highest = self.maximum(highest, self.choose(f, base, v))
+        return self.style(kind, mean, base, highest, edges, average(edges), second, weights[1])
+
+    def style(self, kind, mean, base, highest, edges, absolute, second, weight):
+        # Noise textures are normalized. Restore contrast before mapping
+        # types, and keep unclamped values until the overflow stage.
+        value = self.add(0.5, self.mul(3.25, self.minus(mean, 0.5)))
         ridge = self.abs(self.minus(self.mul(2, value), 1))
         bumps = self.abs(self.minus(mean, base))
+        # Dynamic noise forms moving cell walls. A second contour, weighted
+        # by the influence of the first child, branches off the parent.
+        coarse = self.abs(self.minus(self.add(self.mul(0.67, base), self.mul(0.33, mean)), 0.5))
+        branch = self.abs(self.minus(self.add(self.mul(0.74, second), self.mul(0.26, mean)), 0.5))
+        wall = self.minimum(
+            coarse,
+            self.add(self.mul(1.42, branch), self.mul(0.22, self.inv(self.clip(self.mul(weight, 1.45))))),
+        )
+        cells = self.inv(self.op("EXPONENT", self.mul(-19, wall)))
+        cells = self.add(self.mul(cells, 0.73), self.mul(mean, 0.27))
+        trace = self.add(self.mul(base, 0.82), self.add(self.mul(second, 0.13), self.mul(mean, 0.05)))
+        # Keep a continuous bright filament at the parent contour and
+        # scatter finer flecks to its sides instead of breaking the line.
+        d = self.abs(self.sine(self.mul(18, self.minus(trace, 0.5))))
+        core = self.op("EXPONENT", self.mul(-12, d))
+        specks = self.clip(self.mul(8.1, edges[3]))
+        halo = self.mul(self.op("EXPONENT", self.mul(-3.8, d)), self.add(0.37, self.mul(0.9, specks)))
+        filament = self.add(core, halo)
+        strands = self.strands(self.abs(self.minus(mean, 0.5)), edges[2], 48, 12)
+        turbulence = self.add(self.mul(3.55, absolute), self.mul(0.29, ridge))
         variants = {
-            2: self.pow(ridge, 0.66),
-            3: self.mul(1.85, ridge),
-            4: self.mul(1.9, self.pow(ridge, 1.6)),
-            6: self.add(value, self.mul(0.7, self.minus(base, 0.5))),
-            7: self.inv(self.minimum(1, self.mul(1.6, ridge))),
-            8: highest,
-            10: self.add(0.5, self.mul(0.5, self.sine(self.mul(12, value)))),
-            11: self.add(self.mul(0.63, ridge), self.mul(2.2, bumps)),
+            2: self.pow(turbulence, 0.84),
+            3: turbulence,
+            4: self.mul(1.65, self.pow(turbulence, 1.48)),
+            5: cells,
+            6: self.add(cells, self.mul(0.78, self.minus(base, 0.5))),
+            7: self.add(value, self.mul(0.28, self.minus(cells, 0.5))),
+            8: self.add(0.5, self.mul(2.2, self.minus(highest, 0.5))),
+            10: self.add(0.5, self.mul(0.30, self.sine(self.mul(8, value)))),
+            11: self.add(self.mul(0.68, ridge), self.mul(2.55, bumps)),
             12: self.pow(self.clip(value), 0.55),
             13: self.div(self.op("FLOOR", self.mul(9, value)), 8),
-            14: self.add(0.5, self.mul(2, self.minus(mean, base))),
+            14: self.add(0.5, self.mul(4.4, self.minus(mean, base))),
             15: self.mul(bumps, 4),
-            16: self.exp_strands(value, 7.5),
-            17: self.exp_strands(mean, 51),
+            16: filament,
+            17: strands,
         }
         out = value
         for i, style in variants.items():
             out = self.choose(self.test(kind, i), out, style)
         return out
 
-    def exp_strands(self, v, frequency):
-        return self.pow(self.abs(self.sine(self.mul(frequency, v))), 10)
+    def strands(self, distance, grit, frequency, falloff):
+        line = self.abs(self.sine(self.mul(frequency, distance)))
+        power = self.mul(self.add(falloff, self.mul(grit, 26)), line)
+        return self.mul(self.op("EXPONENT", self.mul(-1, power)), self.add(1, self.mul(grit, 7)))
 
     def evaluate(self, width, height):
         default = 12 if self.kind == "CLOUD" else 1

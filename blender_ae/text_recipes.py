@@ -38,6 +38,7 @@ add("15.28", "enter", rx=360, z=4, unit="word")
 # Scalar settings measured from the bundled text animator properties.
 # Offsets with a "px" suffix are converted from screen-down pixels once on
 # application. Controls and keyframes in the project remain in local metres.
+add("16.00", "glyph_transform", motion="center", seconds=1.85)
 add("16.01", "enter", px=(1063, 0), opaque=True, letters=True, delay=2.86)
 add("16.02", "enter", letters=True, decode=19, sequence=True)
 add("16.03", "enter", letters=True, px=(0, -291), opaque=True, sequence=True)
@@ -159,19 +160,6 @@ add("26.28", "enter", sy=0.01, y=-0.4, delay=2.75)
 add("26.30", "swing", rz=12, frequency=1.8)
 add("26.31", "wave", x=0.6, y=0.4, frequency=1.58)
 add("26.32", "swing", rz=11, frequency=3.4)
-add("27.01", "wave", y=0.2, scale=0.3, frequency=3)
-add("27.02", "out", unit="word", scale=0.01)
-add("27.04", "enter", unit="word", scale=0.01)
-add("27.06", "bounce", scale=0.05, order="random")
-add("28.00", "out", y=-3.5, rz=42, delay=4)
-add("28.03", "orbit", radius=0.52, frequency=3, rz=360)
-add("28.04", "rotate", order="random", rz=360)
-add("28.05", "rotate", rz=360, delay=2.7)
-add("28.06", "rotate", unit="word", rz=360, delay=2.3)
-add("28.08", "spiral", rz=355, radius=0.69, frequency=1.72)
-add("28.09", "spiral_out", radius=3.4, rz=820, order="random")
-add("29.04", "pulse", scale=0.86, frequency=1)
-add("29.06", "pulse", sx=0.56, frequency=1.35)
 add("31.00", "enter", x=-4, y=2.3, rz=40)
 add("31.01", "enter", rx=-320, z=-1.5)
 add("31.02", "flutter_out", x=5, y=2, rz=120, order="random")
@@ -206,6 +194,42 @@ add("21.10", "style", style="chase_hue", opaque=True)
 add("21.11", "enter", style="down", y=4, delay=3.5)
 add("21.12", "style", style="by_line", opaque=True, unit="line", weight=0.13)
 add("21.13", "style", style="by_char", opaque=True, weight=0.19)
+# Colour and outline follow the glyphs, including old menu aliases.
+add("21.03", "light", light="color", hz=20, seconds=2, color=(0.43, 0.40, 0.046), hue=-50)
+add("21.04", "light", light="green", hz=25, match=0, seconds=2, color=(0.023, 1, 0), hue=60, weight=0.06)
+add(
+    "21.05 08.29",
+    "light",
+    light="burn",
+    hz=2.5,
+    match=95,
+    wave=84,
+    seconds=2.8,
+    color=(1, 0.006, 0.006),
+    hue=-15,
+    weight=0.12,
+)
+add("21.06", "light", light="blue_pulse", hz=1, match=75, wave=15, seconds=3, color=(0, 0.09, 0.99), hue=30)
+add(
+    "21.07",
+    "light",
+    light="orange",
+    hz=2.3,
+    match=95,
+    wave=86,
+    seconds=3,
+    color=(1, 0.09, 0),
+    hue=-20,
+    weight=0.067,
+)
+add("21.09", "light", light="hue", seconds=3)
+add("23.00 08.03", "light", light="blue", letters=True, seconds=1.5)
+add("23.04", "light", light="exposure", letters=True, seconds=1.7)
+add("23.05", "light", light="flash", letters=True, order="random", seconds=1.8)
+add("23.06", "light", light="flicker", hz=20, match=0, seconds=2.4)
+add("23.07 08.22", "light", light="fluctuate", hz=0.5, match=100, wave=150, seconds=4)
+add("23.11 08.52", "light", light="pulse", hz=1, match=50, seconds=3)
+add("23.13 08.56", "light", light="silhouette", hz=0.5, match=50, seconds=4)
 add("23.01", "style", style="broadway", opaque=True, cycles=10.0)
 add("23.02", "style", style="bubble", opaque=True, letters=True)
 add("23.03 08.20", "enter", style="emerge", order="random", weight=0.12)
@@ -232,7 +256,7 @@ add("30.04", "blur", blur="jiggy", sizes=(100, 100))
 add("30.05", "blur", blur="transporter", sizes=(275, 25), sx=0.13, sy=30)
 
 add("08.61", "select", action="ribbon", order="random", letters=True)
-add("22.00", "select", action="loop")
+add("22.00", "select", action="loop", letters=True)
 add("22.01", "select", action="algorithm", order="random")
 add("22.02", "select", action="automation")
 add("22.07", "select", action="insert", order="back")
@@ -266,3 +290,26 @@ add("26.27", "dynamics", family="organic", action="slice", order="random")
 add("26.29", "dynamics", family="organic", action="tag")
 add("31.17", "dynamics", family="organic", action="pistol")
 add("31.19", "dynamics", family="organic", action="slip", order="random")
+
+# Animate instances, keeping layer transforms and typesetting editable.
+add("27.00", "enter", order="random", opaque=True, scale=0, delay=1.0)
+add("27.01", "glyph_transform", motion="dance", order="random", seconds=1.8)
+add("27.02", "out", unit="word", sequence=True, opaque=True, scale=0)
+add("27.03", "out", letters=True, scale=0, opaque=True, delay=0)
+add("27.04", "enter", unit="word", sequence=True, opaque=True, scale=0)
+add("27.05", "enter", letters=True, scale=0, opaque=True, delay=0)
+add("27.06", "glyph_transform", motion="scale_wipe", letters=True, seconds=1.8)
+add("27.07", "out", letters=True, scale=0, delay=1.2)
+add("27.08", "out", letters=True, scale=8, delay=1.2)
+add("28.00", "glyph_transform", motion="drip", letters=True)
+add("28.01", "enter", letters=True, rz=180, opaque=True, sequence=True)
+add("28.02", "glyph_transform", motion="full", letters=True, seconds=2)
+add("28.03", "glyph_transform", motion="loop", letters=True, seconds=3)
+add("28.04", "enter", order="random", rz=179, opaque=True, delay=1.6)
+add("28.05", "rotate", letters=True, rz=360, delay=0)
+add("28.06", "rotate", unit="word", rz=360, delay=0.95)
+add("28.07", "enter", letters=True, px=(393, -401), rz=180, opaque=True, sequence=True)
+add("28.08", "glyph_transform", motion="swirly", letters=True)
+add("28.09", "glyph_transform", motion="wind", letters=True)
+for i in range(7):
+    add(f"29.{i:02}", "glyph_transform", motion="spacing", profile=i, seconds=2)

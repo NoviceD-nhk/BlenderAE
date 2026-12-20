@@ -147,5 +147,34 @@ for code in catalog.TEXT_PRESETS:
     except Exception:
         print("Failed", code, catalog.RECORDS[code], flush=True)
         raise
+# Word spacing accumulates within each line, and follows the live font size.
+obj.data.body = "ABCD\nAb"
+obj.data.size = 1
+m = motion("P29.03")
+
+
+def line_extent(frame):
+    pts, _ = sample(obj, frame)
+    return np.array(
+        [[group[:, 0].min(), group[:, 0].max()] for group in (pts[pts[:, 1] > 0], pts[pts[:, 1] < 0])]
+    )
+
+
+span = line_extent(70) - line_extent(10)
+print("spacing", span, flush=True)
+assert np.allclose(span, [[-0.06, 0.06], [-0.02, 0.02]], atol=0.002)
+obj.data.size = 1.75
+assert np.allclose(line_extent(70) - line_extent(10), span * 1.75, atol=0.002)
+materials.change(obj, "m:" + m.name, "delete")
+
+original_scale = tuple(obj.scale)
+for code, reverse in (("P27.05", False), ("P27.08", True)):
+    m = motion(code)
+    start, op0 = sample(obj, 10)
+    end, op1 = sample(obj, 46)
+    assert np.ptp(start[:, 0]) < np.ptp(end[:, 0])
+    assert op0.min() > 0.99 and (op1.max() < 0.01 if reverse else op1.min() > 0.99)
+    assert tuple(obj.scale) == original_scale
+    materials.change(obj, "m:" + m.name, "delete")
 print("TEXT PASS", len(catalog.TEXT_PRESETS), flush=True)
 ba.unregister()

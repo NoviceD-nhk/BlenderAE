@@ -34,7 +34,7 @@ def graphic(g, data, key, i, rank, t):
     symbol, ink, density, sx, sy, opacity = SHAPES[key]
     p = g.parameter
     original = data
-    keep = g.boolean("保留原文")
+    keep = g.boolean("保留原文", key == 11)
     percent = g.mul(0.01, p("图形比例", density, 0, 100))
     strength = g.mul(0.01, p("图形不透明度", 100 * opacity, 0, 100))
     width = g.mul(0.01, p("水平缩放", sx * 100, -30000, 30000))
@@ -79,7 +79,10 @@ def graphic(g, data, key, i, rank, t):
         x = g.random(i, g.add(step, 16), -0.4, 0.4)
         y = g.random(i, g.add(step, 13), -0.04, 0.04)
     else:
-        sel = g.op("LESS_THAN", g.random(i, 82), percent)
+        # Sweep the box selection even on a short title, where a fixed
+        # random subset can otherwise contain no printable glyphs.
+        select = g.frac(g.add(g.mul(0.82, rank), phase)) if key == 11 else g.random(i, 82)
+        sel = g.op("LESS_THAN", select, percent)
         factor = scale
         strength = g.mul(grow, strength)
         if key == 9:
@@ -97,7 +100,8 @@ def graphic(g, data, key, i, rank, t):
             x = g.mul(0.26, g.sine(spin))
     sel = g.mul(sel, named(g, VISIBLE))
     if symbol:
-        data = g.decode(data, sel, 0, symbol)
+        rect = {2: (0.28, 0.09), 6: (0.055, 0.8), 8: (0.08, 0.65), 11: (0.51, 0.12)}.get(key)
+        data = g.decode(data, sel, 0, symbol, rect=rect)
     xscale = g.choose(sel, 1.0, g.mul(factor, width))
     yscale = g.choose(sel, 1.0, g.mul(factor, height))
     data = g.move(data, "ScaleInstances", "Scale", g.combine(xscale, yscale, 1))

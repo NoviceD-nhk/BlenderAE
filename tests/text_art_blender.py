@@ -60,6 +60,22 @@ for code in ("P21.12", "P21.13", "P23.14", "P23.08", "P15.29"):
     b = p.render(11 if code == "P23.14" else 17)
     assert np.abs(b - a).mean() > 0.001
     remove(m)
+for code, spec in catalog.TEXT_PRESETS.items():
+    if spec.get("pattern") != "light" or code.startswith("P08"):
+        continue
+    m = add(code)
+    assert len([x for _, x in materials.mod_controls(m) if x.label == "进度"]) == 1
+    a = p.render(9)
+    b = p.render(32)
+    c = p.render(54)
+    print("light", code, np.abs(b - a).mean(), np.abs(b - c).mean(), flush=True)
+    assert max(np.abs(b - a).mean(), np.abs(b - c).mean()) > 0.00008, code
+    if code == "P23.13":
+        alpha = original[..., 3] > 0.99
+        assert b[..., 3][alpha].std() > 0.055
+        assert b[..., 2][alpha].std() > 0.1
+    remove(m)
+    assert not materials.tree_for(obj).nodes.get("BA.ArtSource")
 for i in range(12):
     code = f"P19.{i:02d}"
     m = add(code)

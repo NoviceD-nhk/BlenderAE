@@ -92,10 +92,30 @@ def apply(scene, row, code):
                         frame = start + nearest(duration * i / (len(values) - 1))
                         if indices:
                             for j, coord in enumerate(value):
-                                if kind == "NOISE" and label == "偏移（湍流）":
+                                if kind == "NOISE" and label in {"偏移（湍流）", "子位移"}:
                                     from .layerfx import pixel_size
 
-                                    coord = coord * row.obj["bae_size"][j] / pixel_size(row.obj)
+                                    dim = row.obj.get(
+                                        "bae_size",
+                                        (
+                                            scene.bae.width,
+                                            scene.bae.width
+                                            * scene.render.resolution_y
+                                            / scene.render.resolution_x,
+                                        ),
+                                    )
+                                    coord = coord * dim[j] / pixel_size(row.obj)
+                                if kind == "RADIAL_BLUR" and label == "中心" and j < 2:
+                                    dim = row.obj.get(
+                                        "bae_size",
+                                        (
+                                            scene.bae.width,
+                                            scene.bae.width
+                                            * scene.render.resolution_y
+                                            / scene.render.resolution_x,
+                                        ),
+                                    )
+                                    coord = (coord - 0.5) * dim[j] * (1 if j == 0 else -1)
                                 ch.set(j, coord)
                         else:
                             ch.set(0, fit(kind, label, value))

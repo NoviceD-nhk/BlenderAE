@@ -15,6 +15,7 @@ WORD = "bae_glyph_word"
 LINE = "bae_glyph_line"
 LETTER = "bae_glyph_letter"
 VISIBLE = "bae_glyph_visible"
+ADVANCE = "bae_glyph_advance"
 INDEX = "bae_glyph_index"
 SOURCE = "bae_text_source"
 FINISH = "bae_text_finish"
@@ -58,6 +59,13 @@ def build_source(obj):
     extent = g.vec("DISTANCE", *bounds.outputs[:2])
     visible = g.op("GREATER_THAN", extent, 1e-7)
     data = write(g, data, VISIBLE, visible)
+    # String to Curves keeps the newline as an empty instance on the
+    # preceding line. Interior spaces consume tracking, a line break does not.
+    lookahead = g.geo("FieldAtIndex", domain="INSTANCE", data_type="FLOAT")
+    g.wire(g.add(g.geo("InputIndex").outputs[0], 1), lookahead.inputs["Index"])
+    g.wire(named(g, LINE), lookahead.inputs["Value"])
+    same = g.op("COMPARE", named(g, LINE), lookahead.outputs["Value"], 0.1)
+    data = write(g, data, ADVANCE, g.maximum(named(g, VISIBLE), same))
     count = g.geo("AccumulateField", domain="INSTANCE")
     g.wire(named(g, VISIBLE), count.inputs["Value"])
     data = write(g, data, LETTER, g.maximum(0, g.minus(count.outputs["Leading"], 1)))
@@ -114,6 +122,9 @@ def sync(obj, *, drivers=False):
                 alphabet.inputs["Font"].default_value = data.font
             if alphabet and drivers:
                 drive(alphabet.inputs["Size"], data, "size")
+            size_value = m.node_group.nodes.get("BA.TrackingSize")
+            if drivers and size_value:
+                drive(size_value.outputs[0], data, "size")
             spacing = m.node_group.nodes.get("BA.Leading")
             if drivers and spacing:
                 port = spacing.outputs[0]
@@ -263,15 +274,23 @@ class Glyph(LayerGraph):
         n.inputs["Local Space"].default_value = kind != "TranslateInstances"
         return n.outputs[0]
 
-    def decode(self, data, distance, amount, symbol=None):
+    def decode(self, data, distance, amount, symbol=None, rect=None):
         # Use a short shared bank of replacement glyphs. Pick a reference at
         # each original pivot without reflowing the source string or losing
         # the per-letter timing attributes of an earlier animator.
         chars = symbol or "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-        alphabet = self.geo("StringToCurves")
-        alphabet.name = "BA.Alphabet"
-        alphabet.inputs["String"].default_value = chars
-        alphabet.inputs["Pivot Point"].default_value = "Midpoint"
+        if rect:
+            # A dash or pipe has different metrics and baseline offsets in
+            # each font. Keep graphic plates centred at the original pivot.
+            plate = self.geo("CurvePrimitiveQuadrilateral", mode="RECTANGLE")
+            plate.inputs["Width"].default_value, plate.inputs["Height"].default_value = rect
+            alphabet = self.geo("GeometryToInstance")
+            self.wire(plate.outputs[0], alphabet.inputs[0])
+        else:
+            alphabet = self.geo("StringToCurves")
+            alphabet.name = "BA.Alphabet"
+            alphabet.inputs["String"].default_value = chars
+            alphabet.inputs["Pivot Point"].default_value = "Midpoint"
         size = self.geo("AttributeDomainSize", component="INSTANCES")
         self.wire(data, size.inputs["Geometry"])
         joined = self.geo("JoinGeometry")
@@ -304,6 +323,14 @@ class Glyph(LayerGraph):
         p = self.parameter
         progress = self.mul(0.01, p("进度", 0, 0, 100))
         idx, rank, count = self.ordering(spec)
+        if pattern == "glyph_transform":
+            from . import text_transform
+
+            return text_transform.animate(self, self.geometry, spec, idx, rank, count, progress)
+        if pattern == "light":
+            from . import text_light
+
+            return text_light.animate(self, self.geometry, spec, idx, rank, progress)
         if pattern == "track":
             from . import text_tracks
 
@@ -487,6 +514,7 @@ def apply(scene, row, code):
     )
     if spec["pattern"] == "track":
         seconds = 3.6 if spec["track"] in {1, 3, 11, 13, 17, 21, 22, 25, 26, 27, 33, 34, 39} else 2.4
+    seconds = spec.get("seconds", seconds)
     last = min(frame + max(1, nearest(seconds * rate(scene))), row.end - 1, scene.frame_end)
     motion = None
     g = Glyph(RECORDS[code].label, MOTION)

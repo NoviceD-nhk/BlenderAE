@@ -41,6 +41,7 @@ class Filter(Shader):
         self.texel = (1 / self.size[0], 1 / self.size[1], 0)
         self.extent = (w, h)
         self.shared = None
+        self.procedural = False
 
     def sample(self, uv, repeat=None):
         if not self.shared:
@@ -90,6 +91,12 @@ class Filter(Shader):
         normal = NormalDist(0, 0.22)
         axis = [normal.inv_cdf((i + 0.5) / 17) for i in range(17)]
         points = [(u, axis[(5 * (i - 8) + 8) % 17], 1) for i, u in enumerate(axis)]
+        if self.procedural:
+            # A sampling group contains the entire upstream graph. Keep
+            # chained noise, blur and zoom under a practical shader budget.
+            points = [(0, 0, 2), (-0.285, -0.22, 1), (0.285, 0.22, 1)]
+            if self.kind == "GLOW":
+                points.extend(((-0.16, 0.29, 1), (0.16, -0.29, 1)))
         if box:
             points = [(dx, dy, 1) for dx in (-0.75, -0.25, 0.25, 0.75) for dy in (-0.75, -0.25, 0.25, 0.75)]
         values = []
@@ -113,8 +120,10 @@ def blur(g):
         length = p("模糊长度", 0, 0, 10000) if k == "DIRECTIONAL" else g.mul(p("柔和度", 0, 0, 3), 3)
         x, y = g.mul(length, g.sine(angle)), g.mul(length, g.op("COSINE", angle))
         values = []
-        for i in range(-6, 7):
-            c, a = g.sample(g.offset(g.mul(x, i / 12), g.mul(y, i / 12)))
+        taps = 1 if g.procedural else 6
+        for i in range(-taps, taps + 1):
+            t = i / (2 * taps)
+            c, a = (g.color, g.opacity) if i == 0 else g.sample(g.offset(g.mul(x, t), g.mul(y, t)))
             values.append((c, a, 1))
         rgb, g.opacity = g.average(values)
         return rgb
@@ -247,12 +256,13 @@ def radial_blur(g, obj):
     ox, oy = g.add(0.5, g.div(cx, w)), g.add(0.5, g.div(cy, h))
     x, y = g.mul(g.minus(g.xy[0], ox), w), g.mul(g.minus(g.xy[1], oy), h)
     values = []
-    for i in range(13):
-        t = i / 12 - 0.5
+    taps = 4 if g.procedural else 12
+    for i in range(taps + 1):
+        t = i / taps - 0.5
         angle = g.mul(g.mul(spin, qty), math.pi * t / 180)
         c = g.op("COSINE", angle)
         s = g.sine(angle)
-        f = g.choose(g.test(dirn, 3), i / 12, t) if k == "FAST_RADIAL" else i / 12
+        f = g.choose(g.test(dirn, 3), i / taps, t) if k == "FAST_RADIAL" else i / taps
         zoom = g.inv(g.mul(g.mul(g.mul(qty, 0.01), g.inv(spin)), f))
         px = g.add(ox, g.mul(g.div(g.minus(g.mul(x, c), g.mul(y, s)), w), zoom))
         py = g.add(oy, g.mul(g.div(g.add(g.mul(x, s), g.mul(y, c)), h), zoom))
@@ -329,24 +339,44 @@ def minmax(g):
     channel = g.option("通道", 1, ("颜色", "Alpha", "颜色和 Alpha", "红色", "绿色", "蓝色"))
     direction = g.option("方向", 1, ("水平和垂直", "水平", "垂直"))
     x, y = g.mul(r, g.inv(g.test(direction, 3))), g.mul(r, g.inv(g.test(direction, 2)))
-    points = list(ring(g, x, y))
-    low, a = extremum(g, points, "MINIMUM")
-    high, b = extremum(g, points, "MAXIMUM")
-    # Opening and closing use two passes on a cross centered on each tap.
-    q = [(0, 0), (0, 1), (0, -1), (1, 0), (-1, 0)]
-    grid = {(0, 0): points[0], (1, 0): points[1], (0, 1): points[3], (-1, 0): points[5], (0, -1): points[7]}
-    lows, highs = [], []
-    for u, v in q:
-        taps = []
-        for du, dv in q:
-            i, j = u + du, v + dv
-            if (i, j) not in grid:
-                grid[i, j] = g.sample(g.offset(g.mul(x, i), g.mul(y, j)))
-            taps.append(grid[i, j])
-        lows.append(extremum(g, taps, "MINIMUM"))
-        highs.append(extremum(g, taps, "MAXIMUM"))
-    opening, c = extremum(g, lows, "MAXIMUM")
-    closing, d = extremum(g, highs, "MINIMUM")
+    if g.procedural:
+        # A cross estimates opening/closing from pairs of opposite rays.
+        # It still distinguishes narrow horizontal and vertical structures.
+        points = [(g.color, g.opacity)]
+        for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+            points.append(g.sample(g.offset(g.mul(x, dx), g.mul(y, dy)), repeat=True))
+        low, a = extremum(g, points, "MINIMUM")
+        high, b = extremum(g, points, "MAXIMUM")
+        pairs = [[points[i], points[i + 2]] for i in (1, 2)]
+        low_pair = extremum(g, [extremum(g, v, "MINIMUM") for v in pairs], "MAXIMUM")
+        high_pair = extremum(g, [extremum(g, v, "MAXIMUM") for v in pairs], "MINIMUM")
+        opening, c = extremum(g, [points[0], high_pair], "MINIMUM")
+        closing, d = extremum(g, [points[0], low_pair], "MAXIMUM")
+    else:
+        points = list(ring(g, x, y))
+        low, a = extremum(g, points, "MINIMUM")
+        high, b = extremum(g, points, "MAXIMUM")
+        # Opening and closing use two passes on a cross centered on each tap.
+        q = [(0, 0), (0, 1), (0, -1), (1, 0), (-1, 0)]
+        grid = {
+            (0, 0): points[0],
+            (1, 0): points[1],
+            (0, 1): points[3],
+            (-1, 0): points[5],
+            (0, -1): points[7],
+        }
+        lows, highs = [], []
+        for u, v in q:
+            taps = []
+            for du, dv in q:
+                i, j = u + du, v + dv
+                if (i, j) not in grid:
+                    grid[i, j] = g.sample(g.offset(g.mul(x, i), g.mul(y, j)))
+                taps.append(grid[i, j])
+            lows.append(extremum(g, taps, "MINIMUM"))
+            highs.append(extremum(g, taps, "MAXIMUM"))
+        opening, c = extremum(g, lows, "MAXIMUM")
+        closing, d = extremum(g, highs, "MINIMUM")
     rgb = g.mix(g.test(op, 2), low, high)
     rgb = g.mix(g.test(op, 3), rgb, opening)
     rgb = g.mix(g.test(op, 4), rgb, closing)
@@ -472,7 +502,8 @@ def stylize(g):
                 c, _ = g.sample(g.offset(x, y), repeat=1)
                 return g.scale(g.vec("SUBTRACT", c, g.color), 4)
 
-            dx, dy = adjacent(1, 0), adjacent(0, 1)
+            width = p("描边宽度", 1, 0, 50)
+            dx, dy = adjacent(width, 0), adjacent(0, width)
         else:
             taps = [c for c, _ in ring(g, width, width)][1:]
             dx, dy = grad(0), grad(2)
@@ -500,10 +531,19 @@ def build(obj, kind):
 
         scene = references.scene_of(obj) or bpy.context.scene
         row = scene.bae.layers.get(obj.get("bae_id", ""))
-        if kind == "EDGES":
+        if kind in {
+            "EDGES",
+            "MINIMAX",
+            "RADIAL_BLUR",
+            "GLOW",
+            "DIRECTIONAL",
+            "BLUR",
+            "LEGACY_BLUR",
+            "DESPECKLE",
+        }:
             from . import materials
 
-            g.procedural = any(n.get("kind") in {"NOISE", "FINE", "CLOUD"} for n in materials.effects(obj))
+            g.procedural = any(n.node_tree.get("bae_fractal") for n in materials.effects(obj))
         g.obj = obj
         g.fps = rate(scene)
         g.movie_fps = (

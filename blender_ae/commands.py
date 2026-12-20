@@ -861,6 +861,12 @@ def _run(ctx, cmd):
     elif op == "hide_waveform":
         row = p.layers[args[0]]
         row.expanded = row.expanded.replace("W", "")
+    elif op == "scale_link":
+        row = p.layers[args[0]]
+        if row.locked:
+            return UI
+        row.scale_linked = not row.scale_linked
+        return OK
     elif op == "flag":
         row = p.layers[args[0]]
         attr = args[1]

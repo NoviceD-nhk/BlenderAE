@@ -59,6 +59,7 @@ class BAELayer(bpy.types.PropertyGroup):
     solo: BoolProperty(default=False)
     locked: BoolProperty(default=False)
     selected: BoolProperty(default=False)
+    scale_linked: BoolProperty(name="等比缩放", default=True, options=set())
     expanded: StringProperty()
     open_groups: StringProperty()
     closed_groups: StringProperty()

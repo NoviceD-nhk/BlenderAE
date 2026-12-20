@@ -159,6 +159,13 @@ def shapes(np):
         | box(5, 9.3, 15, 10.7),
     )
     yield (
+        "UNCHAIN",
+        (ring(5.3, 10, 4.4, 1.5) & (x < 7.5))
+        | (ring(14.7, 10, 4.4, 1.5) & (x > 12.5))
+        | line((10, 3.5), (10, 6))
+        | line((10, 14), (10, 16.5)),
+    )
+    yield (
         "VISIBILITY",
         (
             polygon(

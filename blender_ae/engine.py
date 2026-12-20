@@ -770,6 +770,7 @@ def layer_state(row):
         "audio_switch",
         "frame_mix",
         "solo",
+        "scale_linked",
         "expanded",
         "vis_channels",
         "remap",

@@ -710,11 +710,16 @@ def draw_time(c, ctx):
                 from . import point_tools
 
                 width = min(width, max(86, left - 151))
+            elif tag == "S":
+                width = min(width, left - 129)
+            name_end = left - width - (25 if tag == "S" else 8)
             selected_prop = ui.key_selection.target == (r.name, tag)
             if is_pin and p.tool == "PIN" and point_tools.state.get("uid") == r.name:
                 selected_prop |= tag in point_tools.pin_selection(r)
             if selected_prop:
-                c.rect(69, y, left - width - 77, ROW - 1, ui.PICK)
+                c.rect(69, y, name_end - 69, ROW - 1, ui.PICK)
+            if is_pin:
+                name_end -= 17
             name_x = min(132, max(72, left - width - 80)) if groups.item_id(tag) else 72
             c.label(
                 name_x,
@@ -722,11 +727,23 @@ def draw_time(c, ctx):
                 ch.label,
                 "111111" if selected_prop else TEXT,
                 10.2,
-                left - width - name_x - (29 if is_pin else 12),
+                name_end - name_x - 4,
             )
             if ch.keyable:
-                c.hit(69, y, left - width - (94 if is_pin else 77), ROW, "property", r.name, tag)
-            if is_pin and not r.locked:
+                c.hit(69, y, name_end - 69, ROW, "property", r.name, tag)
+            if tag == "S":
+                c.iconbtn(
+                    name_end,
+                    y,
+                    17,
+                    ROW,
+                    "UI_CHAIN" if r.scale_linked else "UI_UNCHAIN",
+                    "scale_link",
+                    r.name,
+                    col=QUIET if r.locked else BLUE if r.scale_linked else DIM,
+                    size=15,
+                )
+            elif is_pin and not r.locked:
                 button = ("pin_remove", r.name, tag)
                 c.iconbtn(
                     left - width - 26,
@@ -842,6 +859,10 @@ def draw_time(c, ctx):
     msg = ui.status.get("text")
     if c.hover == ("frame_blending",):
         msg = "启用合成帧混合" if not p.frame_blending else "关闭合成帧混合，保留各图层设置"
+    elif c.hover[:1] == ("scale_link",) and (hovered := p.layers.get(c.hover[1])):
+        msg = "等比缩放 · 单击可分轴调整" if hovered.scale_linked else "分轴缩放 · 单击可按当前比例联动"
+        if hovered.locked:
+            msg = "图层已锁定"
     elif c.hover[:1] == ("frame_mix",) and (hovered := p.layers.get(c.hover[1])):
         from . import frame_mix
 

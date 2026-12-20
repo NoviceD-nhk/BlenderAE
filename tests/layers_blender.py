@@ -40,6 +40,7 @@ plate = engine.create(s, "SOLID", "手掌", color=(0.5, 0.2, 0.9, 1)).name
 engine.set_parent(rows[plate], rows[parent])
 engine.change_span(s, rows[plate], Span(12, 108, 6, 200))
 rows[plate].label = "手掌 · 左"
+rows[plate].scale_linked = False
 markers.write(s, plate, 24, "合拢", 12)
 deform.mask(rows[plate], [(-2, -2), (2, -2), (2, 2), (-2, 2)])
 pin = deform.add_pin(rows[plate], (0, 0), 12)
@@ -69,6 +70,7 @@ ids = layer_clip.paste(s)
 a, b, c = ids
 assert [r.name for r in rows][:3] == ids
 assert rows[b].title == "手掌 · 左" and rows[b].matte_id == a
+assert not rows[b].scale_linked and rows[a].scale_linked
 assert rows[b].obj.parent == rows[c].obj
 assert (
     rows[a].obj.active_material.node_tree.nodes["BA.Image"].image

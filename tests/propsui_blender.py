@@ -26,6 +26,56 @@ from blender_ae import (
 C = bpy.context
 
 
+def scale_controls(s):
+    row = engine.create(s, "CUBE", "缩放测试")
+    uid = row.name
+    model.select(s, row)
+    s.frame_set(10)
+    workspace.redraw()
+    yield from press("S", (yield from wait_hit(("select", uid))))
+    link = yield from wait_hit(("scale_link", uid))
+    ch = animation.resolve(row, "S")
+
+    def check(*expected):
+        assert all(abs(a - b) < 0.001 for a, b in zip(ch.values(), expected)), ch.values()
+
+    def enter(axis, *digits):
+        xy = hit(("value", uid, "S", axis))
+        yield from gesture(xy)
+        for key in (*digits, "RET"):
+            yield from press(key, xy)
+
+    assert row.scale_linked
+    yield from enter(0, "ONE", "FIVE", "ZERO")
+    check(150, 150, 150)
+    yield from gesture(link)
+    assert not row.scale_linked
+    yield from enter(1, "SEVEN", "FIVE")
+    check(150, 75, 150)
+    yield from gesture(link)
+    check(150, 75, 150)
+    assert row.scale_linked and not ch.times()
+    yield from gesture(hit(("axis", uid, "S", 1)))
+    s.frame_set(20)
+    yield from enter(2, "ONE", "ZERO", "ZERO")
+    check(100, 50, 100)
+    assert ch.times() == [10, 20] and [f.array_index for f in ch.fcurves()] == [1]
+    yield from gesture(hit(("axis", uid, "S", 1)))
+    yield from gesture(hit(("clock", uid, "S")))
+    s.frame_set(30)
+    xy = hit(("value", uid, "S", 1))
+    end = (xy[0] + 60, xy[1])
+    yield from gesture(xy, end, escape=True)
+    check(100, 50, 100)
+    assert ch.times() == [20]
+    yield from gesture(xy, end)
+    y = ch.values()[1]
+    assert y > 50 and len(ch.keys_at(30)) == 3
+    check(y * 2, y, y * 2)
+    s.frame_set(20)
+    check(100, 50, 100)
+
+
 def run():
     for _ in range(150):
         if workspace._ready:
@@ -217,6 +267,7 @@ def run():
     yield 0.3
 
     yield from press("ESC", clip())
+    yield from scale_controls(s)
     assert not paint.errors, paint.errors
 
     print("PROPSUI PASS", flush=True)

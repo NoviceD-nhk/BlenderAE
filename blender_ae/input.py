@@ -258,7 +258,14 @@ def start_drag(op, ctx, event, c, cmd, x, y):
             from . import toolbar
 
             ch = toolbar.setting(p, cmd[2])
-        op.val = ch.values()[ch.indices.index(cmd[3])]
+        values = ch.values()
+        op.val = values[ch.indices.index(cmd[3])]
+        op.scale_start = None
+        if cmd[1] and cmd[2] == "S" and row.scale_linked:
+            driven = {f.array_index for f in ch.drivers()}
+            editable = {i: v for i, v in zip(ch.indices, values) if i not in driven}
+            # A zero axis can recover without disturbing the remaining nonzero axes.
+            op.scale_start = {cmd[3]: 0.0} if not op.val and any(editable.values()) else editable
         op.step = ch.step
         if op.widget:
             if ch.drivers(cmd[3]):
@@ -266,7 +273,6 @@ def start_drag(op, ctx, event, c, cmd, x, y):
             op.origin_angle = ch.lower
             ui.drag["band"] = cmd[2]
         op.temp = op.val
-        op.animated = bool(ch.fcurves())
         op.oldkeys = {
             f.array_index: (pt.co.y, pt.interpolation, pt.handle_left.copy(), pt.handle_right.copy())
             for f, pt in ch.keys_at(op.start_frame)
@@ -401,6 +407,24 @@ def seek(ctx, c, x):
         s.frame_set(t)
 
 
+def write_linked_scale(op, ch, shown):
+    # Always use the press-time proportions, even when the drag crosses zero.
+    start = op.scale_start
+    ratio = None
+    if op.val:
+        limit = ch.upper / max(abs(v) for v in start.values())
+        ratio = max(-limit, min(limit, shown / op.val))
+    for axis, value in start.items():
+        ch.set(axis, shown if ratio is None else value * ratio)
+    # Key only armed axes, after all the new values have been applied.
+    if len(op.axes) == len(start) == len(ch.indices):
+        ch.insert(op.start_frame)
+    else:
+        for axis in op.axes:
+            if axis in start:
+                ch.insert(op.start_frame, axis)
+
+
 def write_value(op, ctx, shown):
     _, uid, tag, i = op.cmd
     if not uid:
@@ -411,8 +435,11 @@ def write_value(op, ctx, shown):
         return
     r = ctx.scene.bae.layers[uid]
     ch = animation.resolve(r, tag)
-    ch.set(i, shown)
-    ch.auto(op.start_frame, i)
+    if op.scale_start:
+        write_linked_scale(op, ch, shown)
+    else:
+        ch.set(i, shown)
+        ch.auto(op.start_frame, i)
     # Avoid a scene frame_set and media re-decode on every mouse move.
     ch.owner.update_tag()
     if r.obj and r.obj.get("bae_tracker") and tag.startswith("mod:"):
@@ -579,7 +606,7 @@ def cancel_drag(op, ctx):
             from . import toolbar
 
             ch = toolbar.setting(p, tag)
-        if op.animated:
+        if op.axes:
             for fc, pt in ch.keys_at(op.start_frame):
                 if fc.array_index not in op.oldkeys:
                     fc.keyframe_points.remove(pt)
@@ -587,7 +614,11 @@ def cancel_drag(op, ctx):
                     old = op.oldkeys[fc.array_index]
                     pt.co.y, pt.interpolation, pt.handle_left, pt.handle_right = old
                 fc.update()
-        ch.set(i, op.val)
+        if op.scale_start:
+            for axis, value in op.scale_start.items():
+                ch.set(axis, value)
+        else:
+            ch.set(i, op.val)
     elif kind == "mark" and op.moved:
         m = op.original_mark
         markers.write(s, op.cmd[1], m["time"], m["comment"], m["duration"], m["color"], m["id"])

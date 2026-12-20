@@ -1030,7 +1030,7 @@ class BAE_OT_input(bpy.types.Operator):
             or kind == "mask_ref"
             and (len(cmd) < 3 or not cmd[2])
             or cmd == ("viewer", "FORMS")
-            or kind in {"motion_color", "focus_motion"}
+            or kind in {"motion_color", "focus_motion", "motion_ease"}
             and cmd[1] in {"new", "rename", "hex", "import"}
         ):
             return start_drag(self, ctx, event, c, ("menu", cmd), x, y)
@@ -1055,6 +1055,8 @@ class BAE_OT_input(bpy.types.Operator):
             if (cmd[1] in motion_tools.DIALOGS or cmd[1] == "break") and not event.ctrl:
                 return start_drag(self, ctx, event, c, ("menu", cmd, operation), x, y)
             return commands.run(ctx, operation, self.report)
+        if cmd == ("curve", "user") and event.alt:
+            return commands.run(ctx, ("motion_page", "EASE"), self.report)
         if kind == "stagger" and (event.alt or event.shift):
             return start_drag(
                 self, ctx, event, c, ("menu", cmd, ("motion_tool", "stagger", event.alt)), x, y

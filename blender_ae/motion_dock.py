@@ -42,6 +42,10 @@ def header(c, ctx):
         from . import motion_color
 
         motion_color.draw(c, ctx.scene)
+    elif p.motion_page == "EASE":
+        from . import motion_easing
+
+        motion_easing.draw(c, p)
     elif p.motion_page == "MORE":
         more(c, ctx)
     else:
@@ -112,19 +116,35 @@ def more(c, ctx):
     p = ctx.scene.bae
     w = c.width
     c.rect(0, 27, w, c.height - 27, "292929")
-    y = 33
+    step = max(18, min(25, (c.height - 97) / 10))
+    y = 31
     for name, cmd in (
         ("返回动画控制", ("motion_page", "HOME")),
         ("收起动画控制" if c.role == "RIGHT" else "切换面板全屏", ("motion_panel",)),
         ("合成设置", ("settings",)),
+        ("缓动预设", ("motion_page", "EASE")),
         ("错开图层选项", ("motion_tool", "stagger")),
     ):
-        c.btn(6, y, w - 12, 25, name, *cmd, bg=None)
-        y += 25
-    c.rect(10, y + 4, w - 20, 1, ui.BORDER)
-    y += 10
+        c.btn(6, y, w - 12, step, name, *cmd, bg=None)
+        y += step
+    c.rect(10, y + 3, w - 20, 1, ui.BORDER)
+    y += 8
+    c.label(12, y + 10, "锚点范围", ui.DIM, 10.4)
+    dx = (w - 66) / 3
+    for i, (key, label) in enumerate((("LAYER", "图层"), ("GROUP", "选区"), ("COMP", "合成"))):
+        c.btn(
+            59 + dx * i,
+            y,
+            dx - 1,
+            20,
+            label,
+            "anchor_range",
+            key,
+            col=ui.BLUE if p.anchor_range == key else ui.TEXT,
+        )
+    y += 24
     c.label(13, y + 11, "首页显示", ui.DIM, 10.6)
-    y += 25
+    y += 21
     for field, name in (
         ("motion_graph", "曲线"),
         ("motion_anchor", "锚点"),
@@ -134,10 +154,10 @@ def more(c, ctx):
     ):
         cmd = ("motion_option", field)
         if c.hover == cmd:
-            c.rect(6, y, w - 12, 23, ui.HOVER)
+            c.rect(6, y, w - 12, step, ui.HOVER)
         c.label(30, y + 11, name, ui.TEXT, 10.6, w - 43)
         c.stroke(12, y + 6, 10, 10, ui.DIM)
         if getattr(p, field):
             c.polyline([(13.5, y + 10.8), (16, y + 13.4), (20.8, y + 8)], ui.BLUE, 1.5)
-        c.hit(6, y, w - 12, 23, *cmd)
-        y += 23
+        c.hit(6, y, w - 12, step, *cmd)
+        y += step

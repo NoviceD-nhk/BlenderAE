@@ -116,6 +116,11 @@ class BAEFootage(bpy.types.PropertyGroup):
     system: StringProperty()
 
 
+class BAEEasing(bpy.types.PropertyGroup):
+    influence: FloatVectorProperty(size=2, min=0, max=100)
+    heights: FloatVectorProperty(size=2)
+
+
 class BAEProject(bpy.types.PropertyGroup):
     assets: CollectionProperty(type=BAEFootage)
     project_selection: StringProperty(options={"SKIP_SAVE"})
@@ -184,6 +189,10 @@ class BAEProject(bpy.types.PropertyGroup):
     motion_shy: StringProperty()
     motion_hide: BoolProperty()
     motion_focus_start: IntProperty(min=0)
+    anchor_range: StringProperty(default="LAYER")
+    motion_eases: CollectionProperty(type=BAEEasing)
+    motion_ease_page: IntProperty(min=0)
+    ease_heights: FloatVectorProperty(size=2, default=(0.0, 0.0))
     anchor_pick: IntProperty(default=4, min=0, max=8)
     ease_in: FloatProperty(default=33, min=0, max=100)
     ease_out: FloatProperty(default=33, min=0, max=100)
@@ -318,7 +327,7 @@ def sync_view(scene):
 
 
 def classes():
-    return [BAELayer, BAEViewLink, BAEFootage, BAEProject]
+    return [BAELayer, BAEViewLink, BAEFootage, BAEEasing, BAEProject]
 
 
 def register():

@@ -67,6 +67,45 @@ def run():
         bpy.ops.screen.screenshot(filepath=str(WORK / (k + ".png")))
 
     snap("mthome")
+    from blender_ae import animation, keys
+
+    yield from click("motion_page", "MORE")
+    yield from click("anchor_range", "COMP")
+    assert p.motion_page == "HOME" and p.anchor_range == "COMP"
+    yield from click("snap", 0)
+    yield from click("motion_page", "MORE")
+    yield from click("anchor_range", "LAYER")
+    yield from click("snap", 4)
+    assert layer.obj.location.length < 1e-4
+    ch = animation.channels(layer)["P"]
+    ch.insert(0)
+    ch.set(1, 1.0)
+    ch.insert(30)
+    s.frame_set(0)
+    keys.highlight(s, {(uid, "P", 0), (uid, "P", 30)})
+    p.ease_in, p.ease_out = 38.0, 65.0
+    yield from click("curve", "user")
+    yield from click("motion_page", "MORE")
+    yield from click("motion_page", "EASE")
+    hit(("value", "", "ease_in", 0), role)
+    hit(("value", "", "ease_out", 0), role)
+    p.ease_in, p.ease_out = 10.0, 10.0
+    yield from click("motion_ease", "pick")
+    assert abs(p.ease_in - 38) < 0.01 and abs(p.ease_out - 65) < 0.01
+    yield from click("motion_ease", "new")
+    yield 0.2
+    yield from press("RET", hit(("motion_ease", "new"), role))
+    yield 0.22
+    assert len(p.motion_eases) == 1
+    yield from click("curve", "auto")
+    yield from click("motion_ease", "apply", 0)
+    assert ch.fcurves(1)[0].keyframe_points[0].handle_right_type == "FREE"
+    snap("mteases")
+    yield from click("motion_ease", "remove", 0)
+    assert not p.motion_eases
+    yield from click("motion_page", "HOME")
+    ch.disable()
+    model.select(s, layer)
     yield from click("motion_page", "TOOLS")
     snap("mttools")
     for t in tools.TOOLS:

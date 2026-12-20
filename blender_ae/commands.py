@@ -12,6 +12,7 @@ from . import (
     materials,
     model,
     motion_color,
+    motion_easing,
     motion_focus,
     motion_tools,
     property_groups,
@@ -107,6 +108,12 @@ def _run(ctx, cmd):
             point_tools.stop(s)
             return UI
         return OK if puppet_ui.start(ctx, *args) else UI
+    if op == "motion_ease":
+        return OK if motion_easing.action(ctx, *args) else UI
+    if op == "anchor_range":
+        p.anchor_range = args[0]
+        p.motion_page = "HOME"
+        return UI
     if op == "motion_color":
         return OK if motion_color.action(ctx, *args) else UI
     if op == "focus_motion":
@@ -1132,6 +1139,7 @@ class BAE_MT_layer(bpy.types.Menu):
 
 CLASSES = [
     motion_color.BAE_OT_palette,
+    motion_easing.BAE_OT_motion_ease,
     motion_focus.BAE_OT_motion_group,
     *motion_tools.CLASSES,
     BAE_OT_action,

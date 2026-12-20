@@ -3,12 +3,12 @@
 
 import bpy
 from bpy_extras.object_utils import world_to_camera_view
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
-from . import animation, engine, model, workspace
+from . import animation, model, workspace
 from . import canvas as ui
 from .timeline import num
-from .timing import Span, rate
+from .timing import rate
 
 
 def toggle(ctx):
@@ -26,34 +26,87 @@ def change_vector(ch, offset, frame):
     for index, delta in enumerate(offset):
         if abs(delta) > 1e-7:
             ch.set(index, was[index] + delta)
-    if ch.fcurves():
+    armed = {fc.array_index for fc in ch.fcurves()}
+    if armed and len(armed) == len(ch.indices):
         ch.insert(frame)
+    else:
+        for index in armed:
+            if abs(offset[index]) > 1e-7:
+                ch.insert(frame, index)
+
+
+def camera_anchor(scene, entries, mode, u, v):
+    camera = scene.camera
+    if not camera or camera.data.type not in {"PERSP", "ORTHO"}:
+        raise ValueError("请先设置合成摄像机")
+    if mode == "GROUP":
+        corners = [
+            world_to_camera_view(scene, camera, world @ Vector(pt))
+            for _, _, world, box in entries
+            for pt in box
+        ]
+        if any(p.z <= 0 for p in corners):
+            raise ValueError("选中图层位于摄像机后方")
+        xs, ys, _ = zip(*corners)
+        u = min(xs) + (max(xs) - min(xs)) * u
+        v = min(ys) + (max(ys) - min(ys)) * v
+    xs, ys, zs = zip(*camera.data.view_frame(scene=scene))
+    point = Vector((min(xs) + (max(xs) - min(xs)) * u, min(ys) + (max(ys) - min(ys)) * v, zs[0]))
+    matrix = camera.matrix_world.normalized()
+    start = matrix.translation if camera.data.type == "PERSP" else matrix @ Vector((point.x, point.y, 0))
+    return start, matrix @ point
 
 
 def snap(ctx, index):
-    objrows = model.selection(ctx.scene, unlocked=True)
-    targets = []
-    for row in objrows:
+    s = ctx.scene
+    mode = s.bae.anchor_range
+    entries = []
+    dg = ctx.evaluated_depsgraph_get()
+    for row in model.selection(s, unlocked=True):
         o = row.obj
         props = animation.channels(row)
         if not o or "A" not in props or "P" not in props:
             continue
-        evaluated = o.evaluated_get(ctx.evaluated_depsgraph_get())
-        xs, ys, zs = zip(*evaluated.bound_box)
-        shift = Vector(
-            (
-                min(xs) + (max(xs) - min(xs)) * (index % 3) * 0.5,
-                max(ys) - (max(ys) - min(ys)) * (index // 3) * 0.5,
-                0,
-            )
+        if props["A"].drivers() or props["P"].drivers():
+            raise ValueError("选中图层的锚点或位置已由控制器驱动")
+        evaluated = o.evaluated_get(dg)
+        entries.append(
+            (o, props, evaluated.matrix_world.copy(), tuple(tuple(p) for p in evaluated.bound_box))
         )
-        targets.append((o, props, shift))
-    if not targets:
+    if not entries:
         raise ValueError("请先选中带有独立锚点的画面图层")
+    u, v = index % 3 * 0.5, 1 - index // 3 * 0.5
+    if mode != "LAYER":
+        source, through = camera_anchor(s, entries, mode, u, v)
+    targets = []
+    for o, props, world, box in entries:
+        if mode == "LAYER":
+            xs, ys, _ = zip(*box)
+            shift = Vector((min(xs) + (max(xs) - min(xs)) * u, min(ys) + (max(ys) - min(ys)) * v, 0))
+        else:
+            # Project the chosen frame point onto each layer's own XY plane.
+            # Keeping local Z fixed also works for tilted or parented cards.
+            try:
+                inv = world.inverted()
+            except ValueError:
+                raise ValueError("图层缩放为零，无法定位锚点") from None
+            start = inv @ source
+            ray = inv @ through - start
+            if abs(ray.z) < 1e-8 or -start.z / ray.z <= 0:
+                raise ValueError("该点与图层平面没有可见的交点")
+            shift = start - ray * (start.z / ray.z)
+            shift.z = 0
+        targets.append((o, props, shift))
     for o, props, shift in targets:
-        change_vector(props["A"], shift, ctx.scene.frame_current)
-        change_vector(props["P"], o.matrix_basis.to_3x3() @ shift, ctx.scene.frame_current)
-    ctx.scene.bae.anchor_pick = index
+        if shift.length < 1e-7:
+            continue
+        change_vector(props["A"], shift, s.frame_current_final)
+        change_vector(props["P"], o.matrix_basis.to_3x3() @ shift, s.frame_current_final)
+        # Moving the origin must not move the children with it.
+        for child in o.children:
+            if child.parent_type == "OBJECT" and not child.library:
+                child.matrix_parent_inverse = Matrix.Translation(-shift) @ child.matrix_parent_inverse
+    s.bae.anchor_pick = index
 
 
 def align(ctx, index):
@@ -122,10 +175,11 @@ def shape_keys(s, mode):
         if not ch:
             continue
         animation.isolate(ch.owner)
-        if mode in {"linear", "hold"}:
-            ch.ease(t, "LINEAR" if mode == "linear" else "CONSTANT")
-            n += 1
+        if mode in {"linear", "hold", "auto"}:
+            n += len(ch.keys_at(t))
+            ch.ease(t, {"linear": "LINEAR", "hold": "CONSTANT", "auto": "BEZIER"}[mode])
             continue
+        lift, drop = s.bae.ease_heights if mode == "user" else (0.0, 0.0)
         left, right = {
             "ease": (0.333, 0.333),
             "slow": (0.58, 0.58),
@@ -143,9 +197,9 @@ def shape_keys(s, mode):
             pt.handle_left_type = pt.handle_right_type = "FREE"
             if before is not None:
                 before.interpolation = "BEZIER"
-                pt.handle_left = (x - (x - before.co.x) * left, y)
+                pt.handle_left = (x - (x - before.co.x) * left, y - (y - before.co.y) * drop)
             if after is not None:
-                pt.handle_right = (x + (after.co.x - x) * right, y)
+                pt.handle_right = (x + (after.co.x - x) * right, y + (after.co.y - y) * lift)
             fc.update()
             n += 1
         ch.owner.update_tag()
@@ -154,13 +208,9 @@ def shape_keys(s, mode):
 
 
 def stagger(s):
-    rows = model.selection(s, unlocked=True)
-    if len(rows) < 2:
-        raise ValueError("请至少选择两个图层")
-    first = rows[0].first
-    for i, row in enumerate(rows):
-        span = Span.read(row)
-        engine.change_span(s, row, span.shift(first + i * s.bae.stagger - row.first))
+    from . import motion_layers
+
+    motion_layers.stagger(s, s.bae.stagger)
 
 
 def align_panel(c, y):
@@ -192,7 +242,7 @@ def align_panel(c, y):
     c.label(11, y + 30, "分布图层", ui.QUIET, 9.7)
 
 
-def graph(c, x, y, w, h, mode, params=None):
+def graph(c, x, y, w, h, mode, params=None, *, heights=(0.0, 0.0), interactive=True):
     c.rect(x, y, w, h, "252525" if params else "151515")
     col = ui.BLUE
     if mode == "hold":
@@ -210,26 +260,32 @@ def graph(c, x, y, w, h, mode, params=None):
             "out": (0.62, 0),
         }[mode]
     )
-    pad = 6 if params else 2
-    steps = 64 if params else 22
+    lift, drop = heights
+    low, high = min(0, lift, 1 - drop), max(1, lift, 1 - drop)
+    pad = 6 if params and interactive else 2
+    steps = 64 if params and interactive else 22
+
+    def screen_y(value):
+        return y + h - pad - (h - pad * 2) * (value - low) / (high - low)
+
     points = []
     for i in range(steps + 1):
         t = i / steps
         u = t * t * t + 3 * t * (1 - t) * ((1 - t) * l + t * (1 - r))
-        v = t * t * (3 - 2 * t)
-        pt = (x + pad + (w - pad * 2) * u, y + h - pad - (h - pad * 2) * v)
+        v = t * t * t + 3 * t * (1 - t) * ((1 - t) * lift + t * (1 - drop))
+        pt = (x + pad + (w - pad * 2) * u, screen_y(v))
         points.append(pt)
     c.polyline(points, col, 1.25 if params else 1.05)
-    if params:
+    if params and interactive:
         first, last = x + pad, x + w - pad
-        for name, start, end, value, py in (
-            ("ease_out", first, last, l, y + h - pad),
-            ("ease_in", last, first, r, y + pad),
+        for name, start, end, value, py, base in (
+            ("ease_out", first, last, l, screen_y(lift), screen_y(0)),
+            ("ease_in", last, first, r, screen_y(1 - drop), screen_y(1)),
         ):
             px = start + (end - start) * value
             cmd = ("motion_value", name, start, end, 100, "tangent")
             tint = ui.BLUE if c.hover == cmd else ui.TEXT
-            c.line(start, py, px, py, tint, 0.9)
+            c.line(start, base, px, py, tint, 0.9)
             c.dot(px, py, 2.7, tint)
             c.hit(px - 6, py - 6, 12, 12, *cmd)
 
@@ -275,10 +331,21 @@ def draw(c, ctx):
             side,
             "user",
             (p.ease_out * 0.01, p.ease_in * 0.01),
+            heights=p.ease_heights,
         )
     ax, ex = x + side + 14, w - x - 8
     if not p.motion_graph:
         ax, ex = (w - side) * 0.5, (w + side) * 0.5
+    if p.motion_anchor and p.anchor_range != "LAYER":
+        c.label(
+            (ax + ex) * 0.5,
+            y + side + 6,
+            "合成" if p.anchor_range == "COMP" else "选区",
+            ui.DIM,
+            9.2,
+            ex - ax,
+            "CENTER",
+        )
     for i in range(9 if p.motion_anchor else 0):
         xx = ax + (ex - ax) * (i % 3) * 0.5
         yy = y + 9 + (side - 18) * (i // 3) * 0.5

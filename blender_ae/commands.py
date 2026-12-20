@@ -379,6 +379,11 @@ def _run(ctx, cmd):
         cineware.action(s, r, *args)
         finish(ctx)
         return OK
+    if op == "shading":
+        from . import preview
+
+        preview.set_shading(ctx, args[0])
+        return UI
     if op == "viewer":
         from . import toolbar
 

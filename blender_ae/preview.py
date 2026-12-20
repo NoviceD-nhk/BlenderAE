@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Camera matte and controls over the real, interactive viewport."""
 
+from math import cos, sin, tau
+
 import bpy
 import gpu
 from bpy_extras.view3d_utils import location_3d_to_region_2d
@@ -159,6 +161,74 @@ def capture(ctx, image):
         capturing = False
 
 
+SHADING = {
+    "XRAY": ("透视显示", ""),
+    "WIREFRAME": ("线框", ""),
+    "SOLID": ("实体", "SHADING_SOLID"),
+    "MATERIAL": ("材质预览", "SHADING_TEXTURE"),
+    "RENDERED": ("渲染", "SHADING_RENDERED"),
+    "OPTIONS": ("视图着色设置", ""),
+}
+
+
+def set_shading(ctx, choice):
+    sp = ctx.space_data
+    if sp.type != "VIEW_3D" or choice not in SHADING:
+        return
+    shading = sp.shading
+    if choice == "OPTIONS":
+        bpy.ops.wm.call_panel(name="VIEW3D_PT_shading", keep_open=True)
+    elif choice == "XRAY":
+        if shading.type == "WIREFRAME":
+            shading.show_xray_wireframe = not shading.show_xray_wireframe
+        elif shading.type == "SOLID":
+            shading.show_xray = not shading.show_xray
+        else:
+            # Native X-ray is meaningful in wireframe and solid only.
+            shading.type = "SOLID"
+            shading.show_xray = True
+    else:
+        shading.type = choice
+    ctx.area.tag_redraw()
+
+
+def shading_controls(c, ctx, edge):
+    shading = ctx.space_data.shading
+    left = edge - 122
+    xray = (
+        shading.show_xray_wireframe
+        if shading.type == "WIREFRAME"
+        else shading.type == "SOLID" and shading.show_xray
+    )
+    c.rounded(left - 1, 2, 21, 20, ui.LINE, 3)
+    c.rounded(left + 23, 2, 99, 20, ui.LINE, 3)
+    c.rounded(left + 24, 2.7, 97, 18.6, "1b1b1b", 2)
+    for i, (key, (title, icon)) in enumerate(SHADING.items()):
+        x = left + 9 + (5 if i else 0) + i * 19.55
+        cmd = ("shading", key)
+        on = shading.type == key or key == "XRAY" and xray
+        hot = c.hover == cmd
+        col = "f2f5fa" if hot or on else "b9b9b9"
+        if on or hot:
+            c.rounded(x - 9.6, 2.5, 19.2, 19, "406ca8" if on else ui.HOVER, 1.6)
+        if key == "XRAY":
+            c.stroke(x - 3.2, 5.7, 9.6, 9.6, col, 1.1)
+            c.stroke(x - 6.4, 9, 9.6, 9.6, col, 1.1)
+        elif key == "WIREFRAME":
+            for radius in (6.55, 3.5):
+                c.polyline(
+                    [(x + radius * cos(tau * j / 28), 12 + 6.55 * sin(tau * j / 28)) for j in range(29)],
+                    col,
+                    1.05,
+                )
+            c.line(x - 6.5, 12, x + 6.5, 12, col, 1.05)
+        elif key == "OPTIONS":
+            c.polyline([(x - 4, 10), (x, 14), (x + 4, 10)], col, 1.25)
+        else:
+            c.icon(x, 12, icon, col, 15.4)
+        c.hit(x - 9.77, 1, 19.54, 22, *cmd)
+
+
 def draw(c, ctx):
     from . import live_mix
 
@@ -207,15 +277,23 @@ def draw(c, ctx):
     c.hit(7, 0, n + 8, 24, "settings")
     c.menu(n + 23, 12, "settings")
     tools = any(workspace.role(a) == "TOOLS" for a in ctx.screen.areas)
-    if w > 380:
+    # Blender keeps the native header reveal arrow at the upper right.
+    right = w - (34 if w > 310 else 6)
+    if w > 380 and (editing or not tools):
+        c.btn(
+            right - 71, 1, 71, 22, "编辑材质", "material", col=ui.DIM, bg=None, size=10.7, icon="MATERIAL"
+        )
+        right -= 78
+    if right - n > 166:
+        shading_controls(c, ctx, right)
+        right -= 130
+    if right - n > 112:
         obj = model.active(s)
-        c.label(n + 65, 12, "图层" + ("    " + obj.title if obj else "（无）"), ui.QUIET, 11.3, w - n - 152)
+        c.label(
+            n + 65, 12, "图层" + ("    " + obj.title if obj else "（无）"), ui.QUIET, 11.3, right - n - 67
+        )
         if obj:
-            c.hit(n + 61, 0, w - n - 145, 24, "layer_settings", obj.name)
-        if editing or not tools:
-            c.btn(
-                w - 76, 1, 71, 22, "编辑材质", "material", col=ui.DIM, bg=None, size=10.7, icon="MATERIAL"
-            )
+            c.hit(n + 61, 0, right - n - 63, 24, "layer_settings", obj.name)
     if header > 26:
         tx = 12
         if p.nav_parent:
@@ -294,7 +372,13 @@ def draw(c, ctx):
         c.label(
             w - 12,
             y,
-            "EEVEE" if s.render.engine == "BLENDER_EEVEE" else "Cycles",
+            SHADING[c.hover[1]][0]
+            if c.hover[:1] == ("shading",)
+            else SHADING[ctx.space_data.shading.type][0]
+            if ctx.space_data.shading.type != "RENDERED"
+            else "EEVEE"
+            if s.render.engine == "BLENDER_EEVEE"
+            else "Cycles",
             ui.QUIET,
             9.6,
             66,

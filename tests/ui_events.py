@@ -12,7 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def panel(role):
-    area = next(a for a in C.screen.areas if workspace.role(a) == role)
+    area = next(
+        a
+        for a in C.screen.areas
+        if (a.type == "VIEW_3D" if role == "PREVIEW" else workspace.role(a) == role)
+    )
     return workspace.region(area), canvas.views[area.as_pointer()]
 
 
@@ -31,7 +35,14 @@ def wait_hit(cmd, role="TIME"):
     for _ in range(36):
         # Undo replaces the screen data and clears stale hits. Allow the
         # first redraw to repopulate this area's canvas before accessing it.
-        area = next((a for a in C.screen.areas if workspace.role(a) == role), None)
+        area = next(
+            (
+                a
+                for a in C.screen.areas
+                if (a.type == "VIEW_3D" if role == "PREVIEW" else workspace.role(a) == role)
+            ),
+            None,
+        )
         view = canvas.views.get(area.as_pointer()) if area else None
         if view and any(record[-1] == cmd for record in view.hits):
             return hit(cmd, role)

@@ -9,6 +9,7 @@ from . import materials
 from .deform import Graph, new_socket
 
 ALPHA = {
+    "MOTION_VIGNETTE",
     "LEVELS",
     "LEVELS_RGB",
     "CURVES",
@@ -62,6 +63,7 @@ WIPES = {
     "WIPE_BUBBLE",
 }
 GENERATE = {
+    "MOTION_VIGNETTE",
     "FOUR",
     "BEAM",
     "SWEEP",
@@ -584,7 +586,16 @@ def generate(g):
         a = p("起始颜色", (0.02, 0.06, 0.2))
         b = p("结束颜色", (0.92, 0.42, 0.18))
         return g.mix(p("混合", 1), src, g.mix(t, a, b))
-    if k in {"CIRCLE", "ELLIPSE", "WAVES", "FLARE", "SPOT", "VIGNETTE", "NOISY_VIGNETTE"}:
+    if k in {
+        "CIRCLE",
+        "ELLIPSE",
+        "WAVES",
+        "FLARE",
+        "SPOT",
+        "VIGNETTE",
+        "MOTION_VIGNETTE",
+        "NOISY_VIGNETTE",
+    }:
         x, y = center(0.72, 0.72) if k == "FLARE" else center()
         if k == "ELLIPSE":
             x = g.div(x, p("横半径", 0.36, 0.001, 3))
@@ -602,7 +613,7 @@ def generate(g):
             ring = g.mul(0.31, g.inv(g.feather(g.abs(g.minus(r, 1.75)), 0.031, 0.06)))
             light = g.mul(g.add(g.add(spot, ray), ring), p("亮度", 2.6, 0, 100))
             return g.vec("ADD", src, g.scale(p("光晕颜色", (1.0, 0.58, 0.26)), light))
-        if k in {"VIGNETTE", "NOISY_VIGNETTE", "SPOT"}:
+        if k in {"VIGNETTE", "MOTION_VIGNETTE", "NOISY_VIGNETTE", "SPOT"}:
             if k == "NOISY_VIGNETTE":
                 r = g.add(r, g.mul(g.minus(g.noise(g.uv, 25), 0.5), p("杂色量", 0.47)))
             weight = g.feather(r, p("半径", 0.42, 0, 2), p("羽化", 0.39, 0.001, 2))
@@ -613,6 +624,9 @@ def generate(g):
                     src,
                     g.vec("ADD", g.scale(p("光色", (1, 0.9, 0.66)), illumination), (0.16, 0.16, 0.16)),
                 )
+            if k == "MOTION_VIGNETTE":
+                g.opacity = g.mul(g.opacity, g.mul(weight, p("数量", 0.78)))
+                return p("暗角颜色", BLACK)
             return g.mix(g.mul(weight, p("数量", 0.78)), src, p("暗角颜色", BLACK))
         radius = 1 if k == "ELLIPSE" else p("半径", 0.32, 0.001, 2)
         feather = p("羽化", 0.003, 0.0001, 1)
@@ -869,6 +883,7 @@ def build(kind):
             "CROP": "裁剪边缘",
             "UNMULT": "亮度转透明度",
             "NOISY_VIGNETTE": "颗粒暗角",
+            "MOTION_VIGNETTE": "暗角",
             "CRACKS": "裂纹",
             "SILK": "丝绸",
             "RAYS": "放射线",

@@ -415,7 +415,20 @@ def disconnect(owner, fc):
     if not binding(fc):
         return
     prop = owner.path_resolve(fc.data_path)
-    owner.driver_remove(fc.data_path, fc.array_index if hasattr(prop, "__len__") else -1)
+    path, index = fc.data_path, fc.array_index
+    neutral = fc.driver.variables.get("bae_neutral")
+    value = neutral.targets[0].fallback_value if neutral else None
+    owner.driver_remove(path, index if hasattr(prop, "__len__") else -1)
+    if value is not None:
+        if hasattr(prop, "__len__"):
+            owner.path_resolve(path)[index] = value
+        elif path.startswith('["') and path.endswith('"]'):
+            owner[path[2:-2]] = value
+        elif "." in path:
+            parent, attr = path.rsplit(".", 1)
+            setattr(owner.path_resolve(parent), attr, value)
+        elif hasattr(owner, path):
+            setattr(owner, path, value)
     owner.update_tag()
 
 

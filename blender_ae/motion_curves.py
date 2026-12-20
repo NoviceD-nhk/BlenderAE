@@ -236,6 +236,7 @@ def control(scene, r, tool, title, initial=0.0, extras=()):
 
 
 def link(ch, i, obj, item):
+    initial = ch.values()[ch.indices.index(i)] / ch.factor
     f = ch.owner.driver_add(ch.path, i if ch.indexed else -1)
     d = f.driver
     d.type = "SCRIPTED"
@@ -246,6 +247,15 @@ def link(ch, i, obj, item):
     expressions.var(d, name, obj, path)
     for key, *_ in item.get("fields", []):
         expressions.var(d, "b_" + key, obj, path[:-2] + "_" + key + '"]')
+    # The target can have no keyframes to restore when detached. Keep the
+    # neutral value with that connection, even after saving or duplicating.
+    v = d.variables.new()
+    v.name = "bae_neutral"
+    v.type = "SINGLE_PROP"
+    v.targets[0].id = obj
+    v.targets[0].data_path = path
+    v.targets[0].use_fallback_value = True
+    v.targets[0].fallback_value = initial
     d.expression = name
     ch.owner.update_tag()
     return f, name
@@ -356,10 +366,6 @@ def trash(scene):
                         changed += 1
                         if not any(expressions.targets(scene, src, id_)):
                             controllers.update((r.name, id_) for r in scene.bae.layers if r.obj == src)
-                elif f.driver.variables and f.driver.variables[0].name.startswith("bae_pin_link"):
-                    prop = owner.path_resolve(f.data_path)
-                    owner.driver_remove(f.data_path, f.array_index if hasattr(prop, "__len__") else -1)
-                    changed += 1
             bucket = animation.bag(owner)
             if not bucket or not any(
                 m.name.startswith(PREFIX) for fc in bucket.fcurves for m in fc.modifiers

@@ -1,10 +1,10 @@
 # 用 Agent 制作可编辑的 Blender AE 工程
 
-当前源码版适用，仅支持 Blender 5.3.x。已发布的 v0.1.2 安装包没有本接口。
+从 [v0.1.2.1](https://github.com/NoviceD-nhk/BlenderAE/releases/tag/v0.1.2.1) 起，安装包和源码版均支持 AI 接口，仅适配 Blender 5.3.x。
 
 ## 首次连接
 
-1. 运行 [启动 Blender AE.cmd](../启动%20Blender%20AE.cmd)，在右上角点「帮助」。
+1. 安装扩展后，在 Blender 顶栏打开「Blender AE」，或使用源码版的[启动 Blender AE.cmd](../启动%20Blender%20AE.cmd)。进入工作区后点右上角「帮助」。
 2. 使用 Codex 时点「复制 Codex 配置」，把复制出的 `[mcp_servers.blender_ae]` 配置段加入 Codex 的 `config.toml`。如果已经有同名配置，更新原段即可。使用支持 MCP 标准输入输出的其他客户端时，点「复制 MCP 配置」，将其中的 `blender_ae` 项合并到客户端的 `mcpServers`。注意保留其他服务。
 3. 让客户端重新载入 MCP 配置或重新启动。使用源码版和扩展版时，配置会指向各自的脚本。换过安装目录后请重新复制。
 4. 在当前工程的「帮助」中点「开启 AI 接口」。顶栏会显示「帮助 · AI 已开」。也可以按 F3 搜索「开启或关闭 AI 接口」。每次打开其他工程都要重新开启。

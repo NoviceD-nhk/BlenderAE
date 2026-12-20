@@ -1,6 +1,7 @@
 schema_version = "1.0.0"
 id = "blender_ae"
-version = "0.1.2"
+# 公开版本 0.1.2.1 的第四段按 SemVer 写入构建信息。
+version = "0.1.2+1"
 name = "Blender AE"
 tagline = "在中文图层时间轴中一起编辑图像、视频、声音和三维物体"
 maintainer = "Blender AE Project"

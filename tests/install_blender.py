@@ -12,7 +12,8 @@ import tomllib
 
 with (ROOT / "blender_ae" / "blender_manifest.toml").open("rb") as f:
     manifest = tomllib.load(f)
-zipfile = ROOT / "dist" / f"blender_ae-{manifest['version']}.zip"
+version = manifest["version"].replace("+", ".")
+zipfile = ROOT / "dist" / f"blender_ae-{version}.zip"
 res = bpy.ops.extensions.package_install_files(
     filepath=str(zipfile), repo="user_default", enable_on_install=True, overwrite=True
 )
@@ -21,6 +22,9 @@ module = "bl_ext.user_default.blender_ae"
 assert module in sys.modules
 assert hasattr(bpy.types.Scene, "bae")
 addon = sys.modules[module]
+with Path(addon.__file__).with_name("blender_manifest.toml").open("rb") as f:
+    assert tomllib.load(f)["version"] == manifest["version"]
+assert "bae_custom_effect" in addon.agent_bridge.api.TOOLS
 from importlib import import_module
 
 nodes = import_module(module + ".nodes")

@@ -130,6 +130,7 @@ class BAEProject(bpy.types.PropertyGroup):
     picked: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
     width: FloatProperty(default=10, min=0.1)
     auto_camera: BoolProperty(default=True)
+    scene_profiles: BoolProperty(default=True)
     is_source: BoolProperty()
     nav_parent: StringProperty()
     nav_layer: StringProperty()

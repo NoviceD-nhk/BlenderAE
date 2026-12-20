@@ -39,6 +39,18 @@ def math_test():
     assert np.allclose(icc.convert(v, icc.read(matrix_file(2)), xyz), v**2, atol=0.0001)
     assert np.allclose(icc.convert(v, xyz, icc.read(matrix_file(2))), np.sqrt(v), atol=0.0001)
     assert np.allclose(icc.convert(v, icc.builtin("srgb"), xyz)[2], 0.2140411, atol=1e-6)
+    for code in (b"scoe", b"sape", b"fpce", b"rhoc"):
+        blob = file({b"A2B0": table4(True), b"ciis": b"sig " + bytes(4) + code})
+        assert icc.read(blob).scene == (code != b"rhoc")
+    gray = icc.read(file({b"kTRC": b"para" + bytes(8) + pack(">i", 2 * 65536)}).replace(b"RGB ", b"GRAY"))
+    expected = v @ np.array([0.2126, 0.7152, 0.0722])
+    assert np.allclose(icc.convert(v, gray, xyz), expected[:, None] ** 2, atol=0.0001)
+    assert np.allclose(icc.convert(v, xyz, gray), np.sqrt((v @ xyz.matrix.T)[:, 1:2]), atol=0.0001)
+    scene = icc.builtin("rec709")
+    assert scene.scene
+    graded = icc.convert(v, scene, xyz, lin_src=True, scene_compensation=True)
+    assert np.allclose(graded, v * ((v @ xyz.matrix.T)[:, 1:2] ** (2.2 / 1.9 - 1)))
+    assert np.allclose(icc.convert(graded, xyz, scene, lin_dst=True, scene_compensation=True), v)
     for key in icc.PRESETS:
         b = icc.builtin(key)
         assert np.allclose(icc.convert(v, b, b), v, atol=0.0001)
@@ -92,6 +104,34 @@ for adj in (False, True):
     check(color)
     icc_fx.update(n, {"lin_src": False, "dst": "p3", "intent": "absolute"})
     check(icc.convert(color, b, icc.builtin("p3"), "absolute"))
+    scene = icc.builtin("rec709")
+    assert icc_fx.project_compensation()
+    icc_fx.update(n, {"src": "rec709", "lin_src": False, "dst": "linear", "intent": "relative"})
+    adjusted = icc.convert(color, scene, a, scene_compensation=True)
+    plain = icc.convert(color, scene, a)
+    check(adjusted)
+    icc_fx.set_compensation(False)
+    check(plain)
+    icc_fx.update(n, {"scene_ref": "on"})
+    check(adjusted)
+    other = engine.new_scene("子合成", width=96, height=64)
+    assert not other.bae.scene_profiles
+    inner = engine.create(other, "SOLID")
+    sub = catalog.apply(other, inner, "E21.03")
+    icc_fx.update(sub, {"src": "rec709", "dst": "linear"})
+    from blender_ae import color_tables
+
+    def lut(sub):
+        return color_tables.taps_for(sub.node_tree, "")[0].image.session_uid
+
+    before, orig = lut(sub), lut(n)
+    icc_fx.set_compensation(True)
+    assert lut(sub) != before and lut(n) == orig and other.bae.scene_profiles
+    check(adjusted)
+    icc_fx.update(n, {"scene_ref": "off"})
+    check(plain)
+    bpy.data.scenes.remove(other)
+    icc_fx.reset(n)
     path = Path("C:/Windows/System32/spool/drivers/color/sRGB Color Space Profile.icm")
     if path.exists():
         icc_fx.update(

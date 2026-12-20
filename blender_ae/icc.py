@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Small RGB ICC reader used to bake tables, independent of OS color settings.
+"""Small ICC reader used to bake tables, independent of OS color settings.
 
 Matrix/TRC, LUT8/LUT16 and lutAToB/lutBToA per ICC.1:2022 sections 6, 7,
 9 and 10. Ignore vendor tags, programs, external paths and embedded previews.
@@ -22,7 +22,9 @@ PRESETS = {
     "srgb": "sRGB IEC61966-2.1",
     "p3": "Display P3",
     "adobe": "Adobe RGB (1998)",
-    "rec2020": "Rec. 2020",
+    "rec2020": "Rec. 2020（场景）",
+    "rec709": "Rec. 709（场景）",
+    "hd": "Rec. 709（显示，伽马 2.4）",
     "g22": "伽马 2.2",
     "g24": "伽马 2.4",
 }
@@ -220,8 +222,20 @@ class Profile:
     white: object
     tags: dict
     pcs_type: bytes = b"XYZ "
+    scene: bool = False
+    model: bytes = b"RGB "
 
     def apply(self, v, to_pcs, intent, linear):
+        if self.model == b"GRAY":
+            if to_pcs:
+                gray = v @ np.array([0.2126, 0.7152, 0.0722])
+                if not linear:
+                    gray = transfer(gray, self.curves[0])
+                return gray[:, None] * D50
+            luminance = v[:, 1:2]
+            if not linear:
+                luminance = map_curves(luminance, self.curves, True)
+            return np.repeat(luminance, 3, axis=1)
         suffix = {"perceptual": b"0", "relative": b"1", "saturation": b"2", "absolute": b"1"}[intent]
         prefix = b"A2B" if to_pcs else b"B2A"
         tag = self.tags.get(prefix + suffix) or self.tags.get(prefix + b"0")
@@ -260,7 +274,7 @@ def read_tags(blob, model=b"RGB "):
         or blob[20:24] not in (b"XYZ ", b"Lab ")
         or blob[12:16] not in (b"mntr", b"scnr", b"prtr", b"spac")
     ):
-        raise ValueError("需要 RGB 配置文件，不支持 CMYK、灰度或设备链接")
+        raise ValueError("颜色模式与配置文件不符或设备链接不受支持")
     n = ints(blob, 128, 1)[0]
     if n > 4096 or 132 + 12 * n > size:
         raise ValueError("ICC 标签目录无效")
@@ -281,7 +295,19 @@ def gray_curve(blob):
     return decode_curve(tags[b"kTRC"])[0]
 
 
+def scene_state(tags):
+    # ICC.1:2022 §9.2, colorimetricIntentImageStateTag. Output-referred
+    # profiles may omit ciis entirely, regardless of the device class.
+    state = tags.get(b"ciis", b"")
+    return state[:4] == b"sig " and bytes(state[8:12]) in {b"fpce", b"scoe", b"sape"}
+
+
 def read(blob):
+    if blob[16:20] == b"GRAY":
+        curve = gray_curve(blob)
+        tags = read_tags(blob, b"GRAY")
+        white = xyz(tags[b"wtpt"]) if b"wtpt" in tags else D50
+        return Profile(None, (curve,), white, tags, blob[20:24], scene_state(tags), b"GRAY")
     tags = read_tags(blob)
     white = xyz(tags[b"wtpt"]) if b"wtpt" in tags else D50
     if b"chad" in tags and tags[b"chad"][:4] == b"sf32":
@@ -303,7 +329,7 @@ def read(blob):
         curves = tuple(decode_curve(tags[k + b"TRC"])[0] for k in colors)
     if matrix is None and not any(k[:3] in {b"A2B", b"B2A"} for k in tags):
         raise ValueError("没有可读取的 RGB 矩阵或颜色表")
-    return Profile(matrix, curves, white, tags, blob[20:24])
+    return Profile(matrix, curves, white, tags, blob[20:24], scene_state(tags))
 
 
 def builtin(key):
@@ -324,10 +350,12 @@ def builtin(key):
         "linear": None,
         "g22": (2.2,),
         "g24": (2.4,),
+        "hd": (2.4,),
+        "rec709": (1 / 0.45, 1 / 1.099, 0.099 / 1.099, 1 / 4.5, 0.081),
         "adobe": (563 / 256,),
         "rec2020": (1 / 0.45, 1 / a, (a - 1) / a, 1 / 4.5, 4.5 * b),
     }.get(key, (2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045))
-    return Profile(matrix, (curve,) * 3, D65, {})
+    return Profile(matrix, (curve,) * 3, D65, {}, scene=key in {"rec709", "rec2020"})
 
 
 def convert(
@@ -339,6 +367,7 @@ def convert(
     lin_dst=False,
     compensate=False,
     clip=True,
+    scene_compensation=False,
 ):
     if intent not in INTENTS:
         raise ValueError("请选择渲染意图")
@@ -346,6 +375,11 @@ def convert(
     with np.errstate(over="raise", invalid="raise", divide="raise"):
         try:
             result = source.apply(pixels.reshape(-1, 3), True, intent, lin_src)
+            if scene_compensation and source.scene != destination.scene:
+                # Approximate the HDTV image state adjustment on the PCS
+                # luminance. Keep neutral colours neutral and preserve xy.
+                gamma = (2.2 / 1.9) if source.scene else (1.9 / 2.2)
+                result *= np.maximum(np.abs(result[:, 1:2]), 1e-10) ** (gamma - 1)
             if intent == "absolute":
                 result *= source.white / destination.white
             elif compensate:

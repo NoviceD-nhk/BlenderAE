@@ -61,6 +61,10 @@ def run():
     yield 0.4
     yield from gesture(key("compensate"))
     assert icc_fx.settings(n.node_tree)["compensate"]
+    assert key("scene_ref")
+    commands._run(C, ("icc", uid, "scene_ref|off"))
+    assert icc_fx.settings(n.node_tree)["scene_ref"] == "off"
+    yield 0.3
     bpy.ops.screen.screenshot(filepath=str(WORK / "profileui.png"))
     yield from gesture(key("src"))
     yield 0.3

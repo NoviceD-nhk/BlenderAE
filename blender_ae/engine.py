@@ -28,6 +28,9 @@ EXTS = ";".join(sorted(SOUND | MOVIES | STILLS | {".psd", ".psb", ".c4d"}))
 
 
 def configure(scene, *, width=1920, height=1080, fps=30, duration=300):
+    from . import icc_fx
+
+    scene.bae.scene_profiles = icc_fx.project_compensation()
     scene.bae.version = 1
     scene.frame_start, scene.frame_end = 0, duration - 1
     scene.render.fps, scene.render.fps_base = fps, 1.0

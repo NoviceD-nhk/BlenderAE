@@ -180,7 +180,9 @@
 
 在所选层上选择「实用工具 → 颜色配置文件转换器」，展开输入或输出配置文件，选择内置空间，或在菜单最后点「载入 ICC 配置文件」。本地配置文件和转换表会一起保存在工程里。支持分别线性化、选择意图和使用黑场补偿。输入和输出指效果所在位置的像素值，项目工作空间按默认线性 sRGB 处理。已由 Blender 转换的图片请留意重复转换。默认线性 sRGB 转 sRGB，使用现有线性光工作流时可将输出改为项目工作空间。
 
-参照 [Adobe 说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/utility-effects.html)和 [ICC.1 规范](https://www.color.org/specifications/ICC.1-2022-05.pdf)。读取 16 MB 以内的 v2/v4 RGB 文件，包括矩阵、色调曲线、8/16 位表和 AToB、BToA 表。自定义转换将 0 到 1 之间的输入映射到 64³ 采样，普通图层和调整图层共用同一套运算。查找表按意图选取，缺失时回退到默认表或可用矩阵。黑场补偿使用 XYZ 端点近似，绝对色度分析按白点换算。暂不支持 CMYK、灰度、设备链接、浮点多处理元素、场景参考补偿和非矩阵配置文件的单独线性化。
+参照 [Adobe 说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/utility-effects.html)和 [ICC.1 规范](https://www.color.org/specifications/ICC.1-2022-05.pdf)。读取 16 MB 以内的 v2/v4 RGB 或灰度文件，包括矩阵、色调曲线、8/16 位表和 AToB、BToA 表。自定义转换将 0 到 1 之间的输入映射到 64³ 采样，普通图层和调整图层共用同一套运算。查找表按意图选取，缺失时回退到默认表或可用矩阵。黑场补偿使用 XYZ 端点近似，绝对色度分析按白点换算。灰度输入取加权亮度，输出使用灰度响应曲线。效果控件不读 CMYK 设备配置文件、设备链接、浮点多处理元素，也不单独线性化只有查找表的配置文件。
+
+「场景参照补偿」可选开启、关闭或使用项目设置。合成设置里的同名开关对整个工程生效，默认为开。输入与输出分别属于场景和显示空间时，根据 [Adobe 的系统伽马说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/color-basics/color-basics.html) 在 XYZ 亮度上以 2.2 与 1.9 的比值近似补偿。内置 Rec. 709 场景、Rec. 2020 场景和带有相应 ciis 标签的 ICC 会被识别为场景参照。
 
 ## 颜色查找表与滤镜
 

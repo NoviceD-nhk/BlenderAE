@@ -369,6 +369,12 @@ class BAE_OT_dialog(bpy.types.Operator):
         name="渲染引擎", items=[("BLENDER_EEVEE", "EEVEE 实时渲染", ""), ("CYCLES", "Cycles 路径追踪", "")]
     )
     transparent: BoolProperty(name="透明背景", default=True)
+    scene_profiles: BoolProperty(
+        name="场景参照补偿",
+        default=True,
+        description="对项目中选择「使用项目设置」的颜色配置文件转换器生效",
+        options={"SKIP_SAVE"},
+    )
 
     def invoke(self, ctx, event):
         s = ctx.scene
@@ -379,6 +385,7 @@ class BAE_OT_dialog(bpy.types.Operator):
         self.fps = round(rate(s))
         self.duration = s.frame_end + 1 - s.frame_start
         self.transparent = s.render.film_transparent
+        self.scene_profiles = icc_fx.project_compensation()
         self.engine = s.render.engine if s.render.engine == "CYCLES" else "BLENDER_EEVEE"
         self.pos = s.frame_current
         if self.kind == "source_folder":
@@ -441,7 +448,16 @@ class BAE_OT_dialog(bpy.types.Operator):
             u.label(text=self.title, icon="QUESTION")
             u.label(text="磁盘上的文件保持不变。文件夹内未选中的项目会保留。")
         elif self.kind in {"settings", "new_comp"}:
-            for k in ("title", "width", "height", "fps", "duration", "engine", "transparent"):
+            for k in (
+                "title",
+                "width",
+                "height",
+                "fps",
+                "duration",
+                "engine",
+                "transparent",
+                "scene_profiles",
+            ):
                 u.prop(self, k)
             u.label(text=f"时长   {self.duration / self.fps:.3f} 秒")
             if self.kind == "settings":
@@ -574,6 +590,8 @@ class BAE_OT_dialog(bpy.types.Operator):
                 if s.render.engine != self.engine:
                     s.render.engine = self.engine
                 s.render.film_transparent = self.transparent
+                if self.properties.is_property_set("scene_profiles"):
+                    icc_fx.set_compensation(self.scene_profiles)
                 workspace.refresh_camera(ctx)
             elif self.kind in {"layer_settings", "stretch"} and r and r.obj:
                 if r.locked:

@@ -17,8 +17,11 @@ DEFAULT = {
     "lin_src": False,
     "lin_dst": False,
     "compensate": False,
+    "scene_ref": "project",
 }
 SIDES = ("src", "dst")
+SCENE = {"project": "使用项目设置", "on": "开启", "off": "关闭"}
+CHOICES = {"intent": icc.INTENTS, "scene_ref": SCENE}
 TAG = "bae_icc_"
 
 
@@ -75,6 +78,52 @@ def profile(tree, side, options, data):
     return icc.read(data[side][1])
 
 
+def project_compensation():
+    from . import project
+
+    return all(s.bae.scene_profiles for s in project.scenes())
+
+
+def set_compensation(enabled):
+    """The switch belongs to this .blend, including nested compositions."""
+    from . import project
+
+    if project_compensation() == enabled:
+        return
+    targets = {}
+    for scene in project.scenes():
+        for row in scene.bae.layers:
+            if row.obj:
+                for fx in materials.effects(row.obj):
+                    t = fx.node_tree
+                    if t and t.get("bae_icc") and settings(t)["scene_ref"] == "project":
+                        targets[t] = fx
+    # Check all embedded profiles and nodes before committing the switch.
+    tables_to_set = []
+    for t, fx in targets.items():
+        opts = settings(t)
+        src, dst = [profile(t, side, opts, {}) for side in SIDES]
+        if src.scene == dst.scene:
+            continue
+        if not tables.taps_for(t, "") or not t.nodes.get("BA.UseTable"):
+            raise ValueError("转换节点已被修改，无法更新项目颜色设置")
+        tables_to_set.append((fx, bake(src, dst, opts, enabled)))
+    for fx, pixels in tables_to_set:
+        tables.apply(fx, "ICC · 颜色转换", pixels)
+    for scene in project.scenes():
+        scene.bae.scene_profiles = enabled
+
+
+def bake(src, dst, opts, enabled):
+    return icc.bake(
+        tables.SIZE,
+        src,
+        dst,
+        scene_compensation=enabled,
+        **{k: v for k, v in opts.items() if k not in (*SIDES, "scene_ref")},
+    )
+
+
 def update(fx, options=None, data=None):
     t = fx.node_tree
     opts = {**settings(t), **(options or {})}
@@ -87,7 +136,10 @@ def update(fx, options=None, data=None):
         clear_table(fx)
     else:
         src, dst = [profile(t, key, opts, data) for key in SIDES]
-        output = icc.bake(tables.SIZE, src, dst, **{k: v for k, v in opts.items() if k not in SIDES})
+        mode = opts["scene_ref"]
+        if mode not in SCENE:
+            raise ValueError("请选择场景参照补偿模式")
+        output = bake(src, dst, opts, project_compensation() if mode == "project" else mode == "on")
         tables.apply(fx, "ICC · 颜色转换", output)
     for key in DEFAULT:
         t[TAG + key] = opts[key]
@@ -134,7 +186,7 @@ def find(row, key):
 
 class BAE_OT_profile(bpy.types.Operator):
     bl_idname = "bae.profile"
-    bl_label = "选择 RGB 配置文件"
+    bl_label = "选择 RGB 或灰度配置文件"
     bl_options = {"UNDO"}
     filepath: StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
     filter_glob: StringProperty(default="*.icc;*.icm", options={"HIDDEN", "SKIP_SAVE"})
@@ -171,7 +223,7 @@ class BAE_OT_profile(bpy.types.Operator):
 def title(tree, side, key):
     if key == "icc":
         return tree.get(TAG + "file_" + side, "嵌入配置文件")
-    return icc.PRESETS.get(key, icc.INTENTS.get(key, "未选择"))
+    return SCENE.get(key, icc.PRESETS.get(key, icc.INTENTS.get(key, "未选择")))
 
 
 def action(ctx, row, uid, choice):
@@ -181,8 +233,8 @@ def action(ctx, row, uid, choice):
     name, _, value = choice.partition("|")
     if name not in DEFAULT:
         raise ValueError("未知的颜色设置")
-    if name in SIDES or name == "intent":
-        names = dict(icc.INTENTS if name == "intent" else icc.PRESETS)
+    if name in SIDES or name in CHOICES:
+        names = dict(CHOICES.get(name, icc.PRESETS))
         if name in SIDES and t.get(TAG + "file_" + name):
             names["icc"] = "已嵌入 · " + title(t, name, "icc")
         if value:
@@ -203,7 +255,13 @@ def action(ctx, row, uid, choice):
                 op.uid, op.fx, op.side = row.name, uid, name
 
         ctx.window_manager.popup_menu(
-            draw, title={"src": "输入配置文件", "dst": "输出配置文件", "intent": "意图"}[name]
+            draw,
+            title={
+                "src": "输入配置文件",
+                "dst": "输出配置文件",
+                "intent": "意图",
+                "scene_ref": "场景参照补偿",
+            }[name],
         )
         return False
     update(n, {name: not current[name]})
@@ -222,12 +280,13 @@ def panel(c, y, n):
         ("lin_dst", "线性化输出配置文件"),
         ("intent", "意图"),
         ("compensate", "使用黑场补偿"),
+        ("scene_ref", "场景参照补偿"),
     )
     w = c.width
     for key, label in fields:
         value = opts[key]
         if c.top - 3 <= y < c.bottom - 8:
-            if key in SIDES or key == "intent":
+            if key in SIDES or key in CHOICES:
                 x = min(118, w * 0.445)
                 c.label(29, y + 10, label, ui.TEXT, 9.9, x - 32)
                 c.rect(x, y + 2, w - x - 14, 16, "171717")

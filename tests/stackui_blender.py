@@ -84,8 +84,15 @@ def run():
     yield from press("DEL", cap(chosen))
     assert entries() == [y, x]
     yield from press("V", cap(y), ctrl=True)
-    assert len(entries()) == 3
+    # Pasting into a single instance replaces it, duplicating appends.
+    assert len(entries()) == 2 and entries()[0] == y and entries()[1] != x
+    x = entries()[1]
     assert materials.effects(a.obj)[-1].get("bae_label") == "db7673"
+    yield from press("V", cap(y), ctrl=True)
+    assert len(entries()) == 2
+    x = entries()[1]
+    yield from press("D", cap(x), ctrl=True)
+    assert len(entries()) == 3
     bpy.ops.screen.screenshot(filepath=str(WORK / "fxstack.png"))
     yield from press("LEFTMOUSE", cap(y), ctrl=True)
     assert len(fx_stack.selected(p, a)) == 2

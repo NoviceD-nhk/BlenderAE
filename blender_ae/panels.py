@@ -224,6 +224,10 @@ def draw_right(c, ctx):
         default = not (area or adjusting or p.library_tab == "MODEL" or cat in {"常用", "快速动画 · 进入"})
         return default != (fold_key(cat) in folded)
 
+    c.library_order = [
+        key for cat, items in groups.items() if not area and not closed(cat) for key, _, _ in items
+    ]
+    selected = set(p.library_chosen.split("|")) & set(c.library_order)
     line = 17.8
     total = sum(18 + (0 if closed(cat) else line * len(items)) for cat, items in groups.items())
     maximum = max(0, total - (c.bottom - c.top))
@@ -253,8 +257,12 @@ def draw_right(c, ctx):
                 status = state.get(key, "")
                 disabled = status == "待实现"
                 cmd = ("node" if area else ("catalog_info" if disabled else "effect"), key)
+                if key in selected:
+                    c.rect(0, y, edge, line, "4a4a4a")
+                    c.rect(0, y, 1.8, line, BLUE)
                 if ui.drag.get("item") == key or c.hover == cmd:
-                    c.rect(0, y, edge, line, "424242" if not disabled else "303030")
+                    if key not in selected:
+                        c.rect(0, y, edge, line, "424242" if not disabled else "303030")
                     if key in catalog.RECORDS:
                         item_info = catalog.RECORDS[key]
                         footer = item_info.alias + " · " + status
@@ -284,7 +292,7 @@ def draw_right(c, ctx):
                     start,
                     cy,
                     name,
-                    QUIET if disabled else TEXT,
+                    QUIET if disabled else "ffffff" if key in selected else TEXT,
                     10.45,
                     edge - start - ((59 if len(mark) > 3 else 36) if mark else 6),
                 )
@@ -307,6 +315,8 @@ def draw_right(c, ctx):
     c.rect(0, base, w, 0.7, "181818")
     if area:
         c.label(10, base + 9.5, "单击或拖入节点编辑器", DIM, 9.9, w - 16)
+    elif len(selected) > 1:
+        c.label(9, base + 9.5, f"已选 {len(selected)} 项    双击应用到选中图层", DIM, 9.7, w - 16)
     elif adjusting or p.library_tab == "MODEL":
         c.label(10, base + 9.5, "双击添加，或拖到图层", DIM, 9.9, w - 16)
     else:

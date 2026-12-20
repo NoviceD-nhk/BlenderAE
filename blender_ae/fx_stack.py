@@ -288,7 +288,7 @@ def run(ctx, action, option=""):
     elif action == "reset":
         reconnect = False
         for n in chosen:
-            reconnect |= fx_clip.reset(n)
+            reconnect |= fx_clip.reset(n, row.obj)
         if reconnect:
             materials.rewire(row.obj, materials.effects(row.obj))
     elif action == "move":

@@ -214,8 +214,9 @@ def register():
 
 
 def unregister():
-    from . import dynamics, film, fx_clip, waveworld
+    from . import dynamics, film, fx_apply, fx_clip, waveworld
 
+    fx_apply.recent.clear()
     fx_clip.clear()
 
     tracking.cancel_all()

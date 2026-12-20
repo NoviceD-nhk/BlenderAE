@@ -157,6 +157,8 @@ class BAEProject(bpy.types.PropertyGroup):
     ease_in: FloatProperty(default=33, min=0, max=100)
     ease_out: FloatProperty(default=33, min=0, max=100)
     stagger: IntProperty(default=3, min=0, max=10000)
+    library_chosen: StringProperty(options={"SKIP_SAVE"})
+    library_anchor: StringProperty(options={"SKIP_SAVE"})
     library_tab: StringProperty(default="EFFECT")
     library_filter: StringProperty(default="")
     folded: StringProperty()

@@ -146,7 +146,7 @@ def parameters(n):
             yield socket, port, ch
 
 
-def reset(n):
+def reset(n, obj=None):
     """Reset exposed properties. Keep the user's edited graph and linked inputs."""
     if n.node_tree.get("bae_curves"):
         from . import tonality
@@ -164,6 +164,16 @@ def reset(n):
         n.node_tree["bae_data_key"] = ""
         if "bae_grain_ready" in n:
             del n["bae_grain_ready"]
+    if n.node_tree.get("bae_table"):
+        from . import color_tables
+
+        color_tables.reset(n)
+    if obj and n.node_tree.get("bae_inputs"):
+        from . import references
+
+        scene = references.scene_of(obj)
+        for i in range(len(references.slots(n))):
+            references.choose(scene, obj, n, i, references.fallback(n, i), force=True)
     for socket, port, ch in parameters(n):
         if ch.drivers():
             continue
@@ -328,6 +338,22 @@ def prepare(row, trees):
     return target
 
 
+def pasted_order(previous, built):
+    """Replace an unambiguous single instance in place. Independently
+    authored custom groups must never displace one another."""
+    swaps = {}
+    removals = []
+    for old in previous:
+        kind = old.get("kind")
+        if not kind or kind == "CUSTOM" or sum(n.get("kind") == kind for n in previous) != 1:
+            continue
+        clone = next((n for n in built if n.get("kind") == kind), None)
+        if clone:
+            swaps[old] = clone
+            removals.append(old["bae_fx"])
+    return ([swaps.get(n, n) for n in previous] + [n for n in built if n not in swaps.values()], removals)
+
+
 def insert(scene, targets, records, *, duplicate=False):
     from . import deform, fx_mix, paths
 
@@ -338,6 +364,7 @@ def insert(scene, targets, records, *, duplicate=False):
     first = None if duplicate else min((t for rec in records for t in rec.times()), default=None)
     created = []
     result = {}
+    removals = []
     try:
         for row, target in plans:
             previous = materials.effects(row.obj)
@@ -351,7 +378,8 @@ def insert(scene, targets, records, *, duplicate=False):
                         if rec.tree == n.node_tree.name and clone not in order:
                             order.append(clone)
             else:
-                order = previous + built
+                order, replace = pasted_order(previous, built)
+                removals.extend((row, uid) for uid in replace)
             for i, n in enumerate(order):
                 n["order"] = i
             mask = deform.mask_node(row.obj)
@@ -366,4 +394,8 @@ def insert(scene, targets, records, *, duplicate=False):
         for row, key in reversed(created):
             materials.change(row.obj, key, "delete")
         raise
+    # Keep the originals intact until all destinations have accepted
+    # every incoming graph, link, mask and parameter.
+    for row, uid in removals:
+        materials.change(row.obj, uid, "delete")
     return result

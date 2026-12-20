@@ -73,6 +73,25 @@ def apply(fx, name, table):
     t.update_tag()
 
 
+def reset(fx):
+    t = fx.node_tree
+    toggle = t.nodes.get("BA.UseTable")
+    if not toggle:
+        return
+    toggle.outputs[0].default_value = 0
+    unused = set()
+    for n in t.nodes:
+        if n.get("bae_table_tap") and n.image and n.image.get("bae_table"):
+            unused.add(n.image)
+            n.image = None
+    for image in unused:
+        if not image.users:
+            bpy.data.images.remove(image)
+    if "bae_filename" in fx:
+        del fx["bae_filename"]
+    t.update_tag()
+
+
 def encode(g, value, decode=False):
     v = g.maximum(0, value)
     if decode:

@@ -2,7 +2,17 @@
 import bpy
 from bpy.props import StringProperty
 
-from . import animation, canvas, catalog, engine, fx_stack, materials, model, workspace
+from . import (
+    animation,
+    canvas,
+    catalog,
+    engine,
+    fx_apply,
+    fx_stack,
+    materials,
+    model,
+    workspace,
+)
 from .dialogs import finish
 from .timing import Span
 
@@ -574,12 +584,14 @@ def _run(ctx, cmd):
             p.query = ""
             p.library_scroll = 0
     elif op == "library":
+        fx_apply.clear(p)
         p.library_tab = args[0]
         p.library_filter = ""
         p.library_scroll = 0
         p.query = ""
     elif op == "catalog_filter":
         if args:
+            fx_apply.clear(p)
             p.library_filter = "" if args[0] == "全部" else args[0]
             p.library_scroll = 0
         else:
@@ -805,28 +817,18 @@ def _run(ctx, cmd):
     elif op == "select_none":
         model.select(s, None)
         canvas.key_selection.clear()
-    elif op in {"add", "custom", "fxop", "nodes", "material", "remap"}:
-        if op == "add" and args[0] == "E05.00":
-            if r and r.source and r.kind == "COMP":
-                catalog.apply(s, r, args[0])
-                p.tab = "FX"
-                p.inspector_scroll = 0
-                finish(ctx)
-                return OK
-            bpy.ops.bae.load("INVOKE_DEFAULT", filter_glob="*.c4d")
-            return UI
-        if op == "add" and args[0] in catalog.VECTORS:
-            catalog.apply(s, r, args[0])
-            p.tab = "FX"
-            p.inspector_scroll = 0
-            canvas.key_selection.clear()
-            finish(ctx)
-            return OK
+    elif op == "remove_effects":
+        return OK if fx_apply.remove_all(ctx) else UI
+    elif op == "repeat":
+        return OK if fx_apply.repeat(ctx, args[0]) else UI
+    elif op in {"add", "custom"}:
+        codes = ("CUSTOM",) if op == "custom" else (args[0],) if isinstance(args[0], str) else args[0]
+        before = args[1] if len(args) > 1 else ""
+        single = op == "custom" or (len(args) > 2 and args[2])
+        return OK if fx_apply.apply(ctx, codes, single=single, before=before) else UI
+    elif op in {"fxop", "nodes", "material", "remap"}:
         if not r or not r.obj or r.locked:
             raise ValueError("请先选择一个未锁定的图层")
-        if op == "add" and catalog.FX.get(args[0]) in {"AMP", "LUT"}:
-            bpy.ops.bae.color_table("INVOKE_DEFAULT", uid=r.name, kind=catalog.FX[args[0]])
-            return UI
         if op == "remap":
             engine.remap(s, r)
             finish(ctx)
@@ -875,38 +877,6 @@ def _run(ctx, cmd):
             p.library_scroll = 0
             p.query = ""
             return UI
-        else:
-            kind = "CUSTOM" if op == "custom" else args[0]
-            item = catalog.apply(s, r, kind) if kind in catalog.RECORDS else materials.add(r.obj, kind)
-            if kind in catalog.CONTROLLERS and kind != "P04.08":
-                canvas.status["text"] = "右键单击要控制的参数或秒表，选择关联控件"
-            if kind in catalog.ANIM:
-                canvas.key_selection.clear()
-                p.scroll = max(0, (p.layers.find(r.name) - 2) * 19)
-                canvas.status["text"] = f"{catalog.RECORDS[kind].label} · 已写入 {item} 个关键帧"
-            else:
-                p.tab = "FX"
-            if isinstance(item, bpy.types.Node) and item.get("bae_fx"):
-                if len(args) > 1 and args[1]:
-                    fx_stack.move(r.obj, [item], args[1])
-                fx_stack.focus(p, r, [item["bae_fx"]])
-                fx_stack.reveal(ctx, item["bae_fx"], remeasure=True)
-            else:
-                p.inspector_scroll = 0
-            from . import layerfx
-
-            if catalog.FX.get(kind, kind) in layerfx.CORNERS | {"PATH_TEXT"} and r.kind != "ADJUST":
-                from . import point_tools
-
-                point_tools.activate(s, "CORNER", item.name)
-            if kind in catalog.TRACK and catalog.TRACK[kind] in {"STABILIZE", "CAMERA_TRACK"}:
-                from . import tracking
-
-                tracking.action(ctx, r, item.name, "analyze")
-            if kind in {"CUSTOM", "NODES"}:
-                workspace.show_nodes(ctx, item.node_tree if kind == "CUSTOM" else item.node_group, r.obj)
-                p.library_scroll = 0
-                p.query = ""
         finish(ctx)
         return OK
     return UI

@@ -87,13 +87,17 @@ def keyboard(ctx, event):
         return ("key_nudge", (-1 if k == "LEFT_ARROW" else 1) * (10 if event.shift else 1))
     if k in {"J", "K"} and not event.ctrl and not event.alt:
         return ("key_jump", 1 if k == "K" else -1)
-    if k == "F3" and event.shift and not event.ctrl and not event.alt:
-        return ("graph",)
+    if k == "F3" and not event.ctrl and not event.alt:
+        return ("graph",) if event.shift else ("tab", "PROJECT" if ctx.scene.bae.tab == "FX" else "FX")
     if k == "F9" and event.shift:
         return ("ease_out" if event.ctrl else "ease_in",)
     if k == "ACCENT_GRAVE":
         return ("full",)
     if event.ctrl:
+        if event.shift and event.alt and k in {"E", "F"}:
+            return ("repeat", "E" if k == "E" else "P")
+        if event.shift and k == "E":
+            return ("remove_effects",)
         if k in {"UP_ARROW", "DOWN_ARROW"}:
             return (
                 "layer_reorder" if event.alt else "layer_select",
@@ -658,7 +662,7 @@ def release(op, ctx, event):
 
             where = fx_stack.insertion(ctx, event)
             ui.drag.clear()
-        return commands.run(ctx, ("add", args[0], where), op.report)
+        return commands.run(ctx, ("add", op.library_items, where, op.moved), op.report)
     if kind == "select" and op.target is not None and model.reorder(s, before=op.target):
         engine.refresh(s)
         finish(ctx)
@@ -836,6 +840,12 @@ class BAE_OT_input(bpy.types.Operator):
                 else:
                     ui.key_selection.clear()
             return commands.run(ctx, ("context",), self.report)
+        if c.role == "RIGHT" and p.library_chosen and (ty == "ESC" or ty == "LEFTMOUSE" and not cmd):
+            from . import fx_apply
+
+            fx_apply.clear(p)
+            workspace.redraw(ctx)
+            return UI
         if ty != "LEFTMOUSE":
             key = keyboard(ctx, event)
             if key:
@@ -874,6 +884,14 @@ class BAE_OT_input(bpy.types.Operator):
             or cmd == ("viewer", "FORMS")
         ):
             return start_drag(self, ctx, event, c, ("menu", cmd), x, y)
+        if kind == "effect":
+            from . import fx_apply
+
+            self.library_items = fx_apply.select(p, c, cmd[1], event.ctrl, event.shift)
+            if event.shift or event.ctrl:
+                previous.pop("hit", None)
+                workspace.redraw(ctx)
+                return UI
         if kind == "flag" and cmd[2] == "solo" and event.alt:
             return commands.run(ctx, ("solo_only", cmd[1]), self.report)
         if kind == "property":
@@ -1014,7 +1032,8 @@ def register():
         ("Object Mode", "EMPTY", "bae.view_key"),
     ]:
         km = kc.keymaps.new(name=name, space_type=space, region_type="WINDOW")
-        maps.append((km, km.keymap_items.new(op, "F3", "PRESS", shift=True, head=True)))
+        maps.append((km, km.keymap_items.new(op, "F3", "PRESS", any=True, head=True)))
+        maps.append((km, km.keymap_items.new(op, "F", "PRESS", ctrl=True, alt=True, shift=True, head=True)))
         common = [
             "A",
             "P",

@@ -807,6 +807,8 @@ class BAE_OT_color_table(bpy.types.Operator):
     uid: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
     fx: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
     kind: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    targets: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    before: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
 
     def find(self, ctx):
         row = ctx.scene.bae.layers.get(self.uid)
@@ -841,6 +843,14 @@ class BAE_OT_color_table(bpy.types.Operator):
         try:
             row, fx = self.find(ctx)
             name, data = color_tables.read(self.filepath, self.kind)
+            if self.targets and not fx:
+                from . import fx_apply
+
+                code = "E06.28" if self.kind == "AMP" else "E21.00"
+                fx_apply.apply(
+                    ctx, (code,), targets=self.targets.split("|"), table=(name, data), before=self.before
+                )
+                return {"FINISHED"}
             if not fx:
                 new = fx = materials.add(row.obj, self.kind)
             color_tables.apply(fx, name, data)

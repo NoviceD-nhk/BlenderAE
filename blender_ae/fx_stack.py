@@ -326,6 +326,10 @@ def run(ctx, action, option=""):
         focus(p, row, result[row.name])
     else:
         return False
+    if action in {"duplicate", "paste"} and "E" in row.expanded:
+        from . import property_groups
+
+        property_groups.reveal(row, p.fx_focus)
     if action in {"duplicate", "paste"} and p.tool == "CORNER":
         from . import layerfx, point_tools
 

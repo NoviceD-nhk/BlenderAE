@@ -2,8 +2,9 @@
 from dataclasses import dataclass
 from math import floor
 
-from . import animation, icons, levels, markers, materials, model, waveforms, workspace
 from . import canvas as ui
+from . import icons, levels, markers, materials, model, waveforms, workspace
+from . import property_groups as groups
 from .canvas import (
     BG,
     BLUE,
@@ -116,24 +117,7 @@ def color_field(c, x, y, w, row, tag, ch):
 
 
 def property_rows(r):
-    if not r.expanded or not r.obj:
-        return []
-    props = list(animation.channels(r).items())
-    if "E" in r.expanded or "U" in r.expanded:
-        props += list(materials.controls(r.obj, shown="U" not in r.expanded))
-    if "U" in r.expanded:
-        return [(k, v) for k, v in props if v.fcurves()]
-
-    def visible(k):
-        if k.startswith("pin:"):
-            return "I" in r.expanded
-        if k.startswith("mask:"):
-            from . import deform, paths
-
-            return "V" in r.expanded and paths.visible(deform.mask_node(r.obj), k)
-        return k in r.expanded or (len(k) > 1 and "E" in r.expanded)
-
-    return [(k, v) for k, v in props if visible(k)]
+    return [item for item in groups.display(r) if isinstance(item, tuple)]
 
 
 # AE-style labels identify a layer type in the table and on its exposure bar.
@@ -503,7 +487,11 @@ def reveal(ctx, uid, *, top=False):
     for _, row in listing(p):
         if row.name == uid:
             break
-        y += ROW * (1 + len(property_rows(row)) + (3 if "W" in row.expanded and levels.present(row) else 0))
+        y += ROW * (
+            1
+            + sum(1 for _ in groups.display(row))
+            + (3 if "W" in row.expanded and levels.present(row) else 0)
+        )
     else:
         return
     if top or y < p.scroll:
@@ -561,7 +549,7 @@ def draw_time(c, ctx):
     rows = []
     for i, r in listing(p):
         rows.append((i, r, None))
-        rows.extend((i, r, ch) for ch in property_rows(r))
+        rows.extend((i, r, ch) for ch in groups.display(r))
         if "W" in r.expanded and levels.present(r):
             rows.extend(((i, r, "wave"), (i, r, "skip"), (i, r, "skip")))
     bottom = h - FOOT
@@ -600,6 +588,8 @@ def draw_time(c, ctx):
         c.row_hits.append((y, y + ROW, r.name))
         if prop is None:
             layer_row(c, p, r, i, y, left, tr, bg)
+        elif isinstance(prop, groups.Group):
+            groups.draw(c, r, prop, y, left, tr, graphing)
         else:
             tag, ch = prop
             from . import keys
@@ -662,7 +652,15 @@ def draw_time(c, ctx):
             selected_prop = ui.key_selection.target == (r.name, tag)
             if selected_prop:
                 c.rect(69, y, left - width - 77, ROW - 1, ui.PICK)
-            c.label(72, center, ch.label, "111111" if selected_prop else TEXT, 10.2, left - width - 84)
+            name_x = min(132, max(72, left - width - 80)) if groups.item_id(tag) else 72
+            c.label(
+                name_x,
+                center,
+                ch.label,
+                "111111" if selected_prop else TEXT,
+                10.2,
+                left - width - name_x - 12,
+            )
             if ch.keyable:
                 c.hit(69, y, left - width - 77, ROW, "property", r.name, tag)
             cell = width / len(ch.indices)

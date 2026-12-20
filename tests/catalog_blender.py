@@ -9,7 +9,22 @@ import bpy
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import blender_ae as ba
-from blender_ae import animation, catalog, engine, materials
+from blender_ae import animation, catalog, engine, materials, property_groups
+
+
+def check_timeline(row, code):
+    property_groups.expand(row)
+    tags = {
+        item[0]
+        for item in property_groups.display(row)
+        if isinstance(item, tuple) and property_groups.item_id(item[0])
+    }
+    expected = {tag for tag, ch in materials.controls(row.obj, shown=True)}
+    assert tags == expected, (code, expected - tags, tags - expected)
+    for mode in "QXU":
+        row.expanded = mode
+        list(property_groups.display(row))
+
 
 ba.register()
 s = engine.new_scene(width=96, height=64, duration=72)
@@ -26,6 +41,7 @@ for code in catalog.ANIM:
         s.frame_set(35)
         assert abs(row.obj.color[3] - 1) < 0.001
         assert min(animation.channels(row)["T"].times()) == 10
+    check_timeline(row, code)
     engine.delete(s, row)
 print("ANIM", len(catalog.ANIM), flush=True)
 sys.path.insert(0, str(ROOT / "tests"))
@@ -62,6 +78,7 @@ for code, kind in catalog.FX.items():
         tree = n.node_tree
     assert all(link.is_valid for link in tree.links), code
     assert not s.compositor_effects, code
+    check_timeline(r, code)
     engine.delete(s, r)
 for code in [*catalog.TRANSITIONS, *catalog.SHADER_PRESETS]:
     r = engine.create(s, "TEXT" if 15 <= int(code[1:3]) <= 32 else "SOLID")
@@ -80,6 +97,7 @@ for code in [*catalog.TRANSITIONS, *catalog.SHADER_PRESETS]:
         assert abs(socket.default_value - 100) < 0.01, code
         s.frame_set(50)
         assert abs(socket.default_value) < 0.01, code
+    check_timeline(r, code)
     engine.delete(s, r)
 print("LOOKS", len(catalog.SHADER_PRESETS), len(catalog.TRANSITIONS), flush=True)
 print("CATALOG PASS", flush=True)

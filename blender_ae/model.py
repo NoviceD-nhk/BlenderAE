@@ -59,6 +59,10 @@ class BAELayer(bpy.types.PropertyGroup):
     locked: BoolProperty(default=False)
     selected: BoolProperty(default=False)
     expanded: StringProperty()
+    open_groups: StringProperty()
+    closed_groups: StringProperty()
+    hidden_props: StringProperty()
+    solo_props: StringProperty()
     managed: BoolProperty(default=True)
     # Mirror visibility only for properties which are not already animated.
     vis_channels: StringProperty()

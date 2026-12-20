@@ -11,6 +11,7 @@ from . import (
     fx_stack,
     materials,
     model,
+    property_groups,
     workspace,
 )
 from .dialogs import finish
@@ -59,8 +60,11 @@ def show_props(s, key, append=False, previous=None):
                 r.expanded = previous[r.name]
     opened = any(key in r.expanded for r in rows)
     for r in rows:
+        r.hidden_props = ""
+        if key in property_groups.FILTERS:
+            r.closed_groups = ""
         if append:
-            r.expanded = r.expanded.replace("U", "").replace(key, "") + ("" if opened else key)
+            r.expanded = r.expanded.replace(key, "") + ("" if opened else key)
         else:
             r.expanded = "" if r.expanded == key else key
     s.bae.scroll = 0
@@ -680,9 +684,29 @@ def _run(ctx, cmd):
         point_tools.stop(s)
         finish(ctx)
         return OK
-    elif op == "expand":
-        row = p.layers[args[0]]
-        row.expanded = "" if row.expanded else "APRSTIVLD" + ("M" if row.remap else "")
+    elif op in {"expand", "expand_all"}:
+        if op == "expand_all":
+            rows = model.selection(s) or list(p.layers)
+            collapse = any(row.expanded for row in rows)
+        else:
+            rows = [p.layers[args[0]]]
+            collapse = bool(rows[0].expanded)
+        for row in rows:
+            if collapse:
+                row.expanded = ""
+            else:
+                property_groups.expand(row, deep=op == "expand_all" or (len(args) > 1 and args[1]))
+    elif op == "branch":
+        property_groups.toggle(p.layers[args[0]], *args[1:])
+    elif op == "hide_prop":
+        property_groups.hide(p.layers[args[0]], args[1])
+        canvas.key_selection.clear()
+    elif op == "prop_solo":
+        property_groups.solo(s, *args)
+    elif op == "prop_key":
+        if property_groups.key_toggle(s, *args):
+            finish(ctx, sync=False)
+            return OK
     elif op == "step":
         s.frame_set(t + args[0])
     elif op in {"first", "last"}:
@@ -707,6 +731,10 @@ def _run(ctx, cmd):
         bpy.ops.screen.screen_full_area(use_hide_panels=True)
     elif op == "props":
         show_props(s, *args)
+        if r and ctx.screen:
+            from . import timeline
+
+            timeline.reveal(ctx, r.name, top=True)
     elif op == "hide_waveform":
         row = p.layers[args[0]]
         row.expanded = row.expanded.replace("W", "")
@@ -773,6 +801,9 @@ def _run(ctx, cmd):
             canvas.key_selection.clear()
         finish(ctx)
         return OK
+    elif op == "delete" and canvas.key_selection.target:
+        canvas.key_selection.clear()
+        return UI
     elif op in {"duplicate", "split", "delete"}:
         ids = [row.name for row in model.selection(s, unlocked=True)]
         if op == "split" and not ids:

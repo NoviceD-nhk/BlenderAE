@@ -65,6 +65,7 @@ try {
         Invoke-BlenderAECheck -Name 'curvesui' -Expected 'CURVESUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'hueui' -Expected 'HUEUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'multiui' -Expected 'MULTIUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'propsui' -Expected 'PROPSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'geomui' -Expected 'GEOMUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'stackui' -Expected 'STACKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'profileui' -Expected 'PROFILEUI PASS' -Interactive
@@ -79,6 +80,7 @@ try {
             Copy-Item -LiteralPath "$work\start.png" -Destination "$root\docs\空白合成.png" -Force
             Copy-Item -LiteralPath "$work\nodes.png" -Destination "$root\docs\节点编辑.png" -Force
             Copy-Item -LiteralPath "$work\edited.png" -Destination "$root\docs\效果控件.png" -Force
+            Copy-Item -LiteralPath "$work\branches.png" -Destination "$root\docs\时间轴效果.png" -Force
             Copy-Item -LiteralPath "$work\corner.png" -Destination "$root\docs\边角定位.png" -Force
             Copy-Item -LiteralPath "$work\grid.png" -Destination "$root\docs\网格变形.png" -Force
             Copy-Item -LiteralPath "$work\shadow.png" -Destination "$root\docs\投影.png" -Force

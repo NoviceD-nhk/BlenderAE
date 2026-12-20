@@ -74,6 +74,11 @@ def activate(scene, tool, modifier=""):
     scene.bae.pointer = "SELECT"
     scene.bae.tool = tool
     r.expanded = {"PIN": "I", "CORNER": "E", "PEN": "V", "POINT": "E"}[tool]
+    r.hidden_props = ""
+    if r.expanded == "E":
+        from . import property_groups as groups
+
+        groups.reveal(r, "m:" + modifier if tool == "CORNER" else groups.item_id(modifier))
     scene.bae.scroll = scene.bae.layers.find(r.name) * 22
     canvas.status["text"] = {
         "PIN": "单击添加，拖动变形，Esc 退出",

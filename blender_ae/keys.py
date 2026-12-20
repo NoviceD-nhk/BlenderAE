@@ -390,6 +390,10 @@ def paste(scene, reverse=False):
         )
         if branch not in row.expanded and "U" not in row.expanded:
             row.expanded += branch
+        if branch == "E":
+            from . import property_groups as groups
+
+            groups.reveal(row, groups.item_id(tag))
     highlight(scene, selection)
     return len(selection)
 

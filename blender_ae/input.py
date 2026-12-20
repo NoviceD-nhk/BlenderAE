@@ -65,8 +65,9 @@ def keyboard(ctx, event):
     k = event.type
     from . import toolbar
 
-    if k != "L":
-        previous.pop("audio", None)
+    last = previous.pop("property", None)
+    if event.alt and event.shift and not event.ctrl and k in {"A", "P", "S", "R", "T", "M", "L", "F"}:
+        return ("prop_key", {"M": "H", "L": "D"}.get(k, k))
     if k in {"SLASH", "NUMPAD_SLASH"} and event.ctrl:
         return ("source_place",)
     if k == "H" and event.ctrl and event.shift:
@@ -92,7 +93,7 @@ def keyboard(ctx, event):
     if k == "F9" and event.shift:
         return ("ease_out" if event.ctrl else "ease_in",)
     if k == "ACCENT_GRAVE":
-        return ("full",)
+        return ("expand_all" if event.ctrl else "full",)
     if event.ctrl:
         if event.shift and event.alt and k in {"E", "F"}:
             return ("repeat", "E" if k == "E" else "P")
@@ -155,16 +156,26 @@ def keyboard(ctx, event):
         return ("blend_step", 1 if k == "EQUAL" else -1)
     if event.alt and k in {"HOME", "END"}:
         return ("align_start" if k == "HOME" else "align_end",)
-    if k == "L" and not event.alt:
+    if k in {"A", "P", "S", "R", "T", "U", "E", "M", "L", "F"} and not event.alt:
         now = time.monotonic()
-        last = previous.pop("audio", None)
-        if last and last[0] == ctx.scene.session_uid and now - last[1] < 0.5:
-            return ("props", "W", event.shift, last[2])
-        rows = model.selection(ctx.scene) or ctx.scene.bae.layers
-        previous["audio"] = (ctx.scene.session_uid, now, {r.name: r.expanded for r in rows})
-        return ("props", "D", event.shift)
-    if k in {"A", "P", "S", "R", "T", "U", "E", "M"} and not event.alt:
-        return ("props", "V" if k == "M" else k, event.shift)
+        scene = ctx.scene
+        doubles = {"U": "Q", "E": "X", "L": "W", "T": "O", "R": "M", "P": "I", "M": "V", "S": "z"}
+        if k in doubles:
+            from . import property_groups
+
+            if last and last[:2] == (scene.session_uid, k) and now - last[2] < 0.5:
+                if k == "S":
+                    return ("prop_solo", last[4], last[3])
+                return ("props", doubles[k], event.shift, last[3])
+            rows = model.selection(scene) or scene.bae.layers
+            previous["property"] = (
+                scene.session_uid,
+                k,
+                now,
+                {r.name: r.expanded for r in rows},
+                property_groups.choices(scene) if k == "S" else {},
+            )
+        return ("props", {"L": "D", "M": "H"}.get(k, k), event.shift)
     if k in {"LEFT_BRACKET", "RIGHT_BRACKET"}:
         side = "in" if k == "LEFT_BRACKET" else "out"
         return (side if event.alt else "align_" + side,)
@@ -765,6 +776,61 @@ class BAE_OT_input(bpy.types.Operator):
             return UI
         if ty == "MIDDLEMOUSE":
             return start_drag(self, ctx, event, c, ("pan",), x, y)
+        if ty in {"LEFTMOUSE", "RIGHTMOUSE"}:
+            previous.pop("property", None)
+            previous.pop("time_fx", None)
+        if c.role == "TIME":
+            from . import fx_stack
+
+            if ty in {"LEFTMOUSE", "RIGHTMOUSE"} and cmd:
+                if (
+                    ty == "LEFTMOUSE"
+                    and event.alt
+                    and event.shift
+                    and cmd[0] in {"property", "time_fx", "branch"}
+                ):
+                    return commands.run(ctx, ("hide_prop", *cmd[1:3]), self.report)
+                if ty == "LEFTMOUSE" and cmd[0] in {"branch", "expand"}:
+                    return commands.run(ctx, (*cmd, event.ctrl), self.report)
+                if cmd[0] in {"time_fx", "time_toggle"}:
+                    row = p.layers.get(cmd[1])
+                    if not row or not row.obj or row.locked:
+                        return UI
+                    if p.focus != row.name or not row.selected:
+                        model.select(ctx.scene, row)
+                    uid = cmd[2]
+                    if cmd[0] == "time_toggle":
+                        return (
+                            commands.run(ctx, ("fxop", uid, "toggle"), self.report)
+                            if ty == "LEFTMOUSE"
+                            else UI
+                        )
+                    if ty == "RIGHTMOUSE":
+                        previous["time_fx"] = (ctx.scene.session_uid, p.focus)
+                        return commands.run(ctx, ("fx_popup", uid), self.report)
+                    fx_stack.select(ctx.scene, row, uid, event.shift, event.ctrl)
+                    if not event.shift and not event.ctrl:
+                        fx_stack.focus(p, row, [uid])
+                    if fx_stack.selected(p, row):
+                        previous["time_fx"] = (ctx.scene.session_uid, p.focus)
+                    now = time.monotonic()
+                    if previous.get("hit") == (c.id, cmd) and now - previous.get("time", 0) < 0.4:
+                        p.tab = "FX"
+                        fx_stack.reveal(ctx, uid, remeasure=True)
+                        previous.pop("hit", None)
+                    else:
+                        previous.update(hit=(c.id, cmd), time=now)
+                    workspace.redraw(ctx)
+                    return UI
+            elif previous.get("time_fx") == (ctx.scene.session_uid, p.focus) and not ui.key_selection:
+                row = model.active(ctx.scene)
+                if row and fx_stack.selected(p, row):
+                    if action := fx_stack.key(event, p, row):
+                        return commands.run(ctx, action, self.report)
+                if ty in {"DEL", "BACK_SPACE"}:
+                    return UI
+                if ty not in {"SPACE", "PAGE_UP", "PAGE_DOWN", "LEFT_ARROW", "RIGHT_ARROW"}:
+                    previous.pop("time_fx", None)
         if c.role == "LEFT" and p.tab == "FX":
             from . import fx_stack
 
@@ -979,6 +1045,8 @@ class BAE_OT_view_key(bpy.types.Operator):
             if not c or c.role != "PREVIEW":
                 return {"PASS_THROUGH"}
             if event.type == "LEFTMOUSE":
+                previous.pop("time_fx", None)
+                previous.pop("property", None)
                 ui.active_panel = c.id
             cmd = c.find(*point(ctx, event, c))
             if event.type == "MOUSEMOVE":
@@ -1033,7 +1101,6 @@ def register():
     ]:
         km = kc.keymaps.new(name=name, space_type=space, region_type="WINDOW")
         maps.append((km, km.keymap_items.new(op, "F3", "PRESS", any=True, head=True)))
-        maps.append((km, km.keymap_items.new(op, "F", "PRESS", ctrl=True, alt=True, shift=True, head=True)))
         common = [
             "A",
             "P",
@@ -1044,6 +1111,7 @@ def register():
             "E",
             "L",
             "M",
+            "F",
             "SPACE",
             "PAGE_UP",
             "PAGE_DOWN",
@@ -1103,7 +1171,7 @@ def register():
             # The active tool consumes left press before Image Generic in Blender 5.3.
             tool = kc.keymaps.new(name="Image Editor Tool: Sample", space_type=space, region_type="WINDOW")
             maps.append((tool, tool.keymap_items.new(op, "LEFTMOUSE", "PRESS", any=True, head=True)))
-        for code in ("D", "I", "F", "X", "SLASH", "NUMPAD_SLASH"):
+        for code in ("D", "I", "X", "SLASH", "NUMPAD_SLASH"):
             item = km.keymap_items.new(op, code, "PRESS", ctrl=True, head=True)
             maps.append((km, item))
             if code == "D":

@@ -100,7 +100,11 @@ def action(ctx, t, alt=False, op=None):
     elif t == "parent":
         layers.parent(s, alt)
     elif t == "null":
-        layers.null(s)
+        from . import viewer
+
+        selection = model.picked(s)
+        row = layers.null(s, selection=selection)
+        viewer.prepare_null(ctx, row, place=not selection)
     elif t == "sort":
         layers.sort_project(s, alt)
     elif t == "stare":

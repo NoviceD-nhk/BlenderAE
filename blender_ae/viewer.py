@@ -13,6 +13,7 @@ from bpy_extras.view3d_utils import (
     region_2d_to_vector_3d,
 )
 from mathutils import Quaternion, Vector
+from mathutils.geometry import intersect_point_line, intersect_point_quad_2d
 
 from . import (
     animation,
@@ -48,18 +49,52 @@ def at(ctx, xy, origin):
     return region_2d_to_location_3d(ctx.region, ctx.region_data, xy, origin)
 
 
-def under(ctx, xy, matrix, plane=0.0):
+def under(ctx, xy, matrix, plane=0.0, normal=2):
     base = region_2d_to_origin_3d(ctx.region, ctx.region_data, xy)
     ray = region_2d_to_vector_3d(ctx.region, ctx.region_data, xy)
     o = matrix @ base
     d = matrix.to_3x3() @ ray
-    if abs(d.z) < 1.0e-7:
+    if abs(d[normal]) < 1.0e-7:
         return None
-    return o - ((o.z - plane) / d.z) * d
+    return o - ((o[normal] - plane) / d[normal]) * d
 
 
 def pixels(event):
     return Vector((event.mouse_region_x, event.mouse_region_y))
+
+
+def prepare_null(ctx, row, *, place):
+    """Return to selection after explicit creation. Leave parenting pivots alone."""
+    ctx.scene.bae.show_handles = True
+    toolbar.choose(ctx, "SELECT")
+    if not place or not ctx.screen:
+        return
+    area = next((a for a in ctx.screen.areas if a.type == "VIEW_3D"), None)
+    c = canvas.views.get(area.as_pointer()) if area else None
+    if not c or c.role != "PREVIEW":
+        return
+    from . import preview
+
+    # Existing Blender shots may look away from the world origin. Only move
+    # a fresh, unparented null if the default location is outside the preview.
+    with ctx.temp_override(area=area, region=workspace.region(area)):
+        rect = preview.frame(ctx, c)
+        x, y, right, bottom = rect or (0, 0, c.width, c.height)
+        x, y = max(0, x), max(preview.HEAD, y)
+        right, bottom = min(c.width, right), min(c.height - preview.BOTTOM, bottom)
+        if x >= right or y >= bottom:
+            return
+        point = screen(ctx, row.obj.location)
+        if point is not None:
+            u, v = c.coords(*point)
+            if x <= u <= right and y <= v <= bottom:
+                return
+        center = ((x + right) * c.scale / 2, c.px_height - (y + bottom) * c.scale / 2)
+        rv = ctx.region_data
+        reference = rv.view_location
+        if rect:
+            reference = rv.view_matrix.inverted_safe() @ Vector((0, 0, -ctx.scene.bae.width))
+        row.obj.location = at(ctx, center, reference)
 
 
 def depth(ctx, row):
@@ -78,10 +113,28 @@ def depth(ctx, row):
     return (max(zs), min(zs)) if facing >= 0 else (min(zs), max(zs))
 
 
+def null_axes(ctx, world):
+    # A horizontal camera can see the local XY plane exactly edge-on.
+    # Use the same alternate plane for the outline and its scale handles.
+    view = (ctx.region_data.view_matrix @ world).to_3x3().normalized().inverted_safe().col[2]
+    if abs(view.z) >= 0.2 * view.length:
+        return (0, 1), 2
+    return ((0, 2), 1) if abs(view.y) >= abs(view.x) else ((1, 2), 0)
+
+
 def bounds(ctx, row, *, back=False):
     obj = row.obj
     ev = obj.evaluated_get(ctx.evaluated_depsgraph_get())
     world = ev.matrix_world
+    if row.kind == "NULL":
+        size = ev.empty_display_size
+        (a, b), _ = null_axes(ctx, world)
+        points = []
+        for dx, dy in SIDE:
+            local = Vector((0, 0, 0))
+            local[a], local[b] = (2 * dx - 1) * size, (2 * dy - 1) * size
+            points.append(screen(ctx, world @ local))
+        return points if all(p is not None for p in points) else []
     if row.native_parts:
         corners = [row.native_bounds[:3], row.native_bounds[3:]]
     elif row.kind == "COMP":
@@ -117,6 +170,10 @@ def bounds(ctx, row, *, back=False):
 
 
 def visible(ctx, r):
+    # Imported hierarchies may have many internal empties. Show those only
+    # on selection and never let invisible outlines intercept the mouse.
+    if r.kind == "NULL" and not (ctx.scene.bae.show_handles and (r.managed or r.layout_added or r.selected)):
+        return False
     f = ctx.scene.frame_current
     return (
         r.obj
@@ -178,12 +235,14 @@ def draw(c, ctx):
     focus = None
     if p.show_handles:
         for row in p.layers:
-            if not row.selected or not visible(ctx, row):
+            if not (row.selected or row.kind == "NULL") or not visible(ctx, row):
                 continue
             center = screen(ctx, row.obj.matrix_world.translation)
             if center is None:
                 continue
             col = COLOR if row.name == active and not row.locked else "93acc9"
+            if row.kind == "NULL":
+                col = "ed7774" if row.selected else "ed7774bd"
             extent = bounds(ctx, row)
             if extent and depth(ctx, row):
                 rear = bounds(ctx, row, back=True)
@@ -198,12 +257,12 @@ def draw(c, ctx):
                 if row.name == active and not row.locked and not p.tool:
                     for q in extent:
                         tick(c, q, 3.2, col)
-            if row.kind in {"NULL", "FIELD", "LIGHT"}:
+            if row.kind == "NULL" and (not extent or collapsed(extent)):
                 x, y = c.coords(*center)
-                if row.kind == "NULL":
-                    c.stroke(x - 8, y - 8, 16, 16, "ed7774", 1.0)
-                else:
-                    c.icon(x, y, "LIGHT" if row.kind == "LIGHT" else "FORCE_FORCE", col, 18)
+                c.stroke(x - 10, y - 10, 20, 20, col, 1.0)
+            elif row.kind in {"FIELD", "LIGHT"}:
+                x, y = c.coords(*center)
+                c.icon(x, y, "LIGHT" if row.kind == "LIGHT" else "FORCE_FORCE", col, 18)
             if row.name == active and not p.tool:
                 cross(c, center, col)
                 if not row.locked and p.pointer in {"SELECT", "SPIN"}:
@@ -264,6 +323,22 @@ def handle(ctx, xy, r):
     return -1
 
 
+def null_hit(ctx, row, xy):
+    box = bounds(ctx, row)
+    unit = ctx.preferences.system.ui_scale
+    if not box or collapsed(box):
+        center = screen(ctx, row.obj.matrix_world.translation)
+        return center is not None and max(map(abs, xy - center)) <= 11 * unit
+    if intersect_point_quad_2d(xy, *box[::2]):
+        return True
+    # Include the drawn edge even if the mouse lands a few pixels outside it.
+    for a, b in zip(box[::2], box[2::2] + box[:1]):
+        pt, t = intersect_point_line(xy, a, b)
+        if 0 <= t <= 1 and (pt - xy).length <= 3 * unit:
+            return True
+    return False
+
+
 def hit(ctx, xy):
     s = ctx.scene
     rows = s.bae.layers
@@ -277,13 +352,14 @@ def hit(ctx, xy):
         and not current.locked
         and visible(ctx, current)
     ):
-        from mathutils.geometry import intersect_point_quad_2d
-
         box = bounds(ctx, current)
         if box and intersect_point_quad_2d(xy, *box[::2]):
             return current
     for r in rows:
-        if r.kind in {"NULL", "LIGHT", "FIELD"} and not r.locked and visible(ctx, r):
+        if r.kind == "NULL" and not r.locked and visible(ctx, r):
+            if null_hit(ctx, r, xy):
+                return r
+        elif r.kind in {"LIGHT", "FIELD"} and not r.locked and visible(ctx, r):
             location = screen(ctx, r.obj.matrix_world.translation)
             if location is not None and (xy - location).length < 9.0 * ctx.preferences.system.ui_scale:
                 return r
@@ -419,7 +495,8 @@ def begin(op, ctx, event):
     op.add = event.shift or event.ctrl
     grip = gizmo.pick(c, op.xy)
     op.index = 2
-    if mode == "SELECT":
+    # The Z arrow can lie directly over the lower-left grip on a small null.
+    if mode == "SELECT" and not (r and r.kind == "NULL" and grip and grip[2] == r.name):
         op.handle = handle(ctx, op.xy, r)
     if op.handle >= 0:
         mode = "SCALE"
@@ -451,11 +528,11 @@ def begin(op, ctx, event):
             center = screen(ctx, r.obj.matrix_world.translation)
             if center is not None and (op.xy - center).length < 8 * c.scale:
                 target = r
+            elif r.kind == "NULL" and not op.add and null_hit(ctx, r, op.xy):
+                target = r
         if not target:
             target = hit(ctx, op.xy)
         if not target and r and visible(ctx, r) and not r.locked and p.show_handles and not op.add:
-            from mathutils.geometry import intersect_point_quad_2d
-
             box = bounds(ctx, r)
             if box and intersect_point_quad_2d(op.xy, *box[::2]):
                 target = r
@@ -509,7 +586,8 @@ def begin(op, ctx, event):
             return CANCEL
         if mode == "SCALE":
             op.plane = (depth(ctx, r) or (0,))[0]
-            op.local = under(ctx, op.xy, op.transforms[0].inv, op.plane)
+            op.axes, op.normal = null_axes(ctx, op.transforms[0].mw) if r.kind == "NULL" else ((0, 1), 2)
+            op.local = under(ctx, op.xy, op.transforms[0].inv, op.plane, op.normal)
             if op.local is None:
                 return CANCEL
         elif mode == "SPIN":
@@ -631,12 +709,12 @@ def update(op, ctx, event):
     elif mode == "SCALE":
         r = p.layers.get(op.target)
         start = op.transforms[0]
-        active = under(ctx, xy, start.inv, op.plane)
+        active = under(ctx, xy, start.inv, op.plane, op.normal)
         if r and active is not None:
             scale = start.values["S"].copy()
             ratios = []
-            for axis in (0, 1):
-                if SIDE[op.handle][axis] == 0.5 or abs(op.local[axis]) < 1.0e-5:
+            for side, axis in enumerate(op.axes):
+                if SIDE[op.handle][side] == 0.5 or abs(op.local[axis]) < 1.0e-5:
                     continue
                 ratio = active[axis] / op.local[axis]
                 if event.ctrl:

@@ -587,9 +587,8 @@ def _run(ctx, cmd):
         elif op == "curve":
             motion.shape_keys(s, args[0])
         elif op == "null":
-            from . import motion_layers
-
-            motion_layers.null(s)
+            motion_tools.action(ctx, "null")
+            return OK
         else:
             motion.stagger(s)
         finish(ctx)

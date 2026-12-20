@@ -91,6 +91,7 @@ try {
         Invoke-BlenderAECheck -Name 'nativegroupsui' -Expected 'NATIVEGROUPSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'parentwire' -Expected 'PARENTWIRE PASS' -Interactive
         Invoke-BlenderAECheck -Name 'axisview' -Expected 'AXISVIEW PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'nullview' -Expected 'NULLVIEW PASS' -Interactive
         Invoke-BlenderAECheck -Name 'viewshading' -Expected 'VIEWSHADING PASS' -Interactive
         Invoke-BlenderAECheck -Name 'lightui' -Expected 'LIGHTUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'pinrig' -Expected 'PINRIG PASS' -Interactive

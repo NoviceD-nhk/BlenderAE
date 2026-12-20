@@ -280,6 +280,10 @@ class BAE_OT_create(lighting.LightFields, bpy.types.Operator):
         ctx.scene.bae.scroll = 0
         if self.form == "CAMERA":
             workspace.refresh_camera(ctx)
+        elif self.form == "NULL":
+            from . import viewer
+
+            viewer.prepare_null(ctx, row, place=not self.place_at)
         finish(ctx)
         return {"FINISHED"}
 

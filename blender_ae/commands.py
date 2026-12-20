@@ -11,6 +11,9 @@ from . import (
     fx_stack,
     materials,
     model,
+    motion_color,
+    motion_focus,
+    motion_tools,
     property_groups,
     workspace,
 )
@@ -104,6 +107,22 @@ def _run(ctx, cmd):
             point_tools.stop(s)
             return UI
         return OK if puppet_ui.start(ctx, *args) else UI
+    if op == "motion_color":
+        return OK if motion_color.action(ctx, *args) else UI
+    if op == "focus_motion":
+        return OK if motion_focus.action(ctx, *args) else UI
+    if op == "motion_tool":
+        return OK if motion_tools.start(ctx, *args) else UI
+    if op == "motion_option" and args[0] in {
+        "motion_graph",
+        "motion_anchor",
+        "motion_sliders",
+        "motion_shortcuts",
+        "motion_strip",
+    }:
+        field = args[0]
+        setattr(p, field, not getattr(p, field))
+        return OK
     if op == "motion_page":
         p.motion_page = args[0]
         return UI
@@ -526,7 +545,9 @@ def _run(ctx, cmd):
         elif op == "curve":
             motion.shape_keys(s, args[0])
         elif op == "null":
-            engine.create(s, "NULL")
+            from . import motion_layers
+
+            motion_layers.null(s)
         else:
             motion.stagger(s)
         finish(ctx)
@@ -1109,4 +1130,11 @@ class BAE_MT_layer(bpy.types.Menu):
         l.operator("bae.action", text=label).action = "delete"
 
 
-CLASSES = [BAE_OT_action, BAE_MT_layer, fx_stack.BAE_OT_effect_name]
+CLASSES = [
+    motion_color.BAE_OT_palette,
+    motion_focus.BAE_OT_motion_group,
+    *motion_tools.CLASSES,
+    BAE_OT_action,
+    BAE_MT_layer,
+    fx_stack.BAE_OT_effect_name,
+]

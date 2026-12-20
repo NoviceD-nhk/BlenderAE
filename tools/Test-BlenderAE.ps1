@@ -66,7 +66,7 @@ try {
     & "$PSScriptRoot\Build-BlenderAE.ps1" -Executable $blender
     python -B -m unittest discover -s tests -p 'test_*.py' -v
     if ($LASTEXITCODE -ne 0) { throw '时间换算未通过' }
-    foreach ($name in @('core','nesting','media','depth','cmyk','psdpath','arms','pen','precision','folders','psdupdate','deform','puppet','dock','motionvalues','motionlinks','motionpaths','motionart','blending','modes','clipping','matte','native','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','optical','artmotion','framemix','colorfx','pixels','photometry','artstats','immersive','generators','flowfx','wipes','paths','maskfx','smear','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','drivers','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','borders','rolling','objective','camera','cineware','projected','collapsed','multistage','audiotime','retime','mapclock','project','levels','keys','layers','effectmask','adfx','graph','basic_color','tonal','curves','lumetri','grade','secondary','multi','geomclip','cliptest','profiles','keylight','keymasks','spill','refine','denoise','adjustgrain')) {
+    foreach ($name in @('core','nesting','media','depth','cmyk','psdpath','arms','pen','precision','folders','psdupdate','deform','puppet','dock','motionvalues','motionlinks','motionpaths','motionart','dockfocus','dockcolor','blending','modes','clipping','matte','native','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','optical','artmotion','framemix','colorfx','pixels','photometry','artstats','immersive','generators','flowfx','wipes','paths','maskfx','smear','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','drivers','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','borders','rolling','objective','camera','cineware','projected','collapsed','multistage','audiotime','retime','mapclock','project','levels','keys','layers','effectmask','adfx','graph','basic_color','tonal','curves','lumetri','grade','secondary','multi','geomclip','cliptest','profiles','keylight','keymasks','spill','refine','denoise','adjustgrain')) {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
@@ -76,6 +76,7 @@ try {
         Invoke-BlenderAECheck -Name 'viewer' -Expected 'VIEWER PASS' -Interactive
         Invoke-BlenderAECheck -Name 'mixui' -Expected 'MIXUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'projectui' -Expected 'PROJECTUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'dockui' -Expected 'DOCKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'puppetui' -Expected 'PUPPETUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'penui' -Expected 'PENUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'smearui' -Expected 'SMEARUI PASS' -Interactive
@@ -115,6 +116,8 @@ try {
             Copy-Item -LiteralPath "$work\listenfx.png" -Destination "$root\docs\音频试听.png" -Force
             Copy-Item -LiteralPath "$work\presetfx.png" -Destination "$root\docs\预设预览.png" -Force
             Copy-Item -LiteralPath "$work\vectors.png" -Destination "$root\docs\形状预设.png" -Force
+            Copy-Item -LiteralPath "$work\mttools.png" -Destination "$root\docs\动画工具.png" -Force
+            Copy-Item -LiteralPath "$work\mtcolor.png" -Destination "$root\docs\动画配色.png" -Force
             Copy-Item -LiteralPath "$work\levelsw.png" -Destination "$root\docs\色阶.png" -Force
             Copy-Item -LiteralPath "$work\wheels.png" -Destination "$root\docs\三色轮.png" -Force
             Copy-Item -LiteralPath "$work\hsldemo.png" -Destination "$root\docs\辅助选色.png" -Force

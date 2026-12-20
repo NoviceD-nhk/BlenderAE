@@ -355,6 +355,10 @@ def channels(row):
 
 
 def resolve(row, tag):
+    if tag == "motion_fill":
+        return Channel(
+            row.obj, "color", "填充颜色", (0, 1, 2, 3), lower=0, upper=1, indexed=True, is_color=True
+        )
     if tag.startswith("warp:"):
         from . import warp
 

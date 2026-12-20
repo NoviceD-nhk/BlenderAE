@@ -353,6 +353,15 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         seek(ctx, c, x)
     elif k == "zoom_slider":
         set_zoom_slider(ctx, c, x)
+    elif k == "motion_color_drag":
+        from . import motion_color
+
+        try:
+            op.motion_drag = motion_color.Drag(ctx.scene, cmd)
+            op.motion_drag.move(ctx.scene, x, y)
+        except ValueError as exc:
+            op.report({"WARNING"}, str(exc))
+            return UI
     elif k == "motion_value":
         op.initial = getattr(p, cmd[1])
         if len(cmd) == 5:
@@ -468,6 +477,8 @@ def move(op, ctx, event, x, y):
         p.split = op.start_split + dx / c.width
     elif kind == "zoom_slider":
         set_zoom_slider(ctx, c, x)
+    elif kind == "motion_color_drag":
+        op.motion_drag.move(s, x, y)
     elif kind == "motion_value":
         set_motion(p, op.cmd, x)
     elif kind == "motion_seek":
@@ -591,6 +602,8 @@ def cancel_drag(op, ctx):
         p.split = op.start_split
     elif kind in {"navigator", "zoom_slider"}:
         p.zoom, p.view_start = op.start_zoom, op.start_view
+    elif kind == "motion_color_drag":
+        op.motion_drag.restore(s)
     elif kind == "motion_value":
         setattr(p, op.cmd[1], op.initial)
     elif kind == "work":
@@ -640,11 +653,17 @@ def release(op, ctx, event):
     kind, *args = op.cmd
     s = ctx.scene
     p = s.bae
+    if kind == "motion_color_drag":
+        op.motion_drag.finish(s)
+        finish(ctx, sync=False)
+        return OK
     if kind == "menu":
         # Opening on press lets Blender consume the same release as a click
         # on the first entry. A normal click must leave the menu open.
         x, y = op.c.coords(event.mouse_x - op.origin_x, event.mouse_y - op.origin_y)
-        return commands.run(ctx, args[0], op.report) if op.c.find(x, y) == args[0] else UI
+        if op.c.find(x, y) != args[0]:
+            return UI
+        return commands.run(ctx, args[1] if len(args) > 1 else args[0], op.report)
     if kind == "fx_header":
         from . import fx_stack
 
@@ -1011,6 +1030,8 @@ class BAE_OT_input(bpy.types.Operator):
             or kind == "mask_ref"
             and (len(cmd) < 3 or not cmd[2])
             or cmd == ("viewer", "FORMS")
+            or kind in {"motion_color", "focus_motion"}
+            and cmd[1] in {"new", "rename", "hex", "import"}
         ):
             return start_drag(self, ctx, event, c, ("menu", cmd), x, y)
         if kind == "sample_seek":
@@ -1025,6 +1046,19 @@ class BAE_OT_input(bpy.types.Operator):
                 previous.pop("hit", None)
                 workspace.redraw(ctx)
                 return UI
+        if kind == "motion_color" and cmd[1] == "swatch" and event.alt:
+            return commands.run(ctx, ("motion_color", "remove", cmd[2]), self.report)
+        if kind == "motion_tool":
+            from . import motion_tools
+
+            operation = (*cmd, event.alt, event.ctrl)
+            if cmd[1] in motion_tools.DIALOGS and not event.ctrl:
+                return start_drag(self, ctx, event, c, ("menu", cmd, operation), x, y)
+            return commands.run(ctx, operation, self.report)
+        if kind == "stagger" and (event.alt or event.shift):
+            return start_drag(
+                self, ctx, event, c, ("menu", cmd, ("motion_tool", "stagger", event.alt)), x, y
+            )
         if kind == "flag" and cmd[2] == "solo" and event.alt:
             return commands.run(ctx, ("solo_only", cmd[1]), self.report)
         if kind == "property":
@@ -1066,6 +1100,7 @@ class BAE_OT_input(bpy.types.Operator):
             "scrub",
             "zoom_slider",
             "motion_value",
+            "motion_color_drag",
             "motion_seek",
             "navigator",
             "key",

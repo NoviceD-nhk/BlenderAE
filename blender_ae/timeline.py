@@ -231,7 +231,11 @@ def ruler(c, ctx, left, tr):
     c.label(47, 37, clock(t, fps), BLUE, 13.1, 89, "CENTER")
     c.label(47, 50, f"{t:05}   ({fps:.2f} 帧/秒)", BLUE, 8.9, 92, "CENTER")
     c.hit(2, 27, 91, 29, "goto")
-    c.search(102, 32, max(0, left - 228), p.layer_filter, "layer_search")
+    isolated = bool(p.motion_focus or p.motion_solo or p.motion_hide)
+    gap = 60 if isolated else 0
+    if isolated:
+        c.btn(102, 32, 57, 18, "退出聚焦", "focus_motion", "reset", col=BLUE, bg=FIELD, size=10)
+    c.search(102 + gap, 32, max(0, left - 228 - gap), p.layer_filter, "layer_search")
     for i, (glyph, op) in enumerate(
         (
             ("UI_COLUMNS", "columns"),
@@ -490,7 +494,11 @@ def layer_row(c, p, r, i, y, left, tr, bg):
 
 def listing(p):
     query = p.layer_filter.casefold()
+    focus = set(p.motion_focus.split("|")) if p.motion_focus else set()
+    shy = set(p.motion_shy.split()) if p.motion_hide else set()
     for i, r in enumerate(p.layers):
+        if (focus and r.name not in focus) or r.name in shy:
+            continue
         if (
             not query
             or query in (r.title + " " + model.LABELS.get(r.kind, model.LABELS["OBJECT"])[0]).casefold()

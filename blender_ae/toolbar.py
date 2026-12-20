@@ -41,11 +41,11 @@ OPTIONS = SimpleNamespace(name="", locked=False)
 def setting(p, tag):
     from .animation import Channel
 
-    if tag in {"fill_ink", "brush_ink"}:
+    if tag in {"fill_ink", "brush_ink", "motion_ink"}:
         return Channel(
             p,
             tag,
-            "填充颜色" if tag == "fill_ink" else "画笔颜色",
+            "填充颜色" if tag == "fill_ink" else ("描边颜色" if tag == "motion_ink" else "画笔颜色"),
             (0, 1, 2, 3),
             indexed=True,
             is_color=True,

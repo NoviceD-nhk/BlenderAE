@@ -240,17 +240,15 @@ def draw(c, ctx):
     w, h = c.width, c.height
     bg = "373737"
     c.rect(0, 0, w, h, bg)
-    c.rect(0, 0, w, 27, ui.PANEL)
-    c.tab(10, 0, 49, "动画控制", p.motion_page == "HOME", "motion_page", "HOME")
-    c.tab(73, 0, 27, "绑定", p.motion_page == "BIND", "motion_page", "BIND")
-    c.menu(w - 21, 12, "motion_panel")
-    if p.motion_page == "BIND":
-        from . import puppet_ui
+    from . import motion_dock, motion_ink
 
-        puppet_ui.page(c, ctx, w, 28)
+    if motion_dock.header(c, ctx):
         return
     c.rect(0, 27, w, 46, "272727")
-    c.rect(12, 39, 20, 20, "090909")
+    from .timeline import display_hex
+
+    fill = motion_ink.active(s, False)[2]
+    c.rect(12, 39, 20, 20, display_hex(fill.values()))
     c.stroke(12, 39, 20, 20, ui.DIM, 0.8)
     c.label(43, 40, s.name, ui.TEXT, 13, w - 54)
     c.label(
@@ -262,12 +260,26 @@ def draw(c, ctx):
         w - 48,
     )
     c.hit(0, 28, w, 44, "settings")
-    side = max(54, min((w - 30) * 0.48, (h - 190) * 0.48, 150))
+    c.hit(8, 34, 28, 29, "motion_page", "COLOR")
+    fav_h = 28 if p.motion_shortcuts and p.motion_fast else 0
+    room = h - fav_h
+    side = max(54, min((w - 30) * 0.48, (room - 190) * 0.48, 150))
     x = min(12, w * 0.032)
     y = 83
-    graph(c, x, y, side, side, "user", (p.ease_out * 0.01, p.ease_in * 0.01))
+    if p.motion_graph:
+        graph(
+            c,
+            x if p.motion_anchor else (w - side) * 0.5,
+            y,
+            side,
+            side,
+            "user",
+            (p.ease_out * 0.01, p.ease_in * 0.01),
+        )
     ax, ex = x + side + 14, w - x - 8
-    for i in range(9):
+    if not p.motion_graph:
+        ax, ex = (w - side) * 0.5, (w + side) * 0.5
+    for i in range(9 if p.motion_anchor else 0):
         xx = ax + (ex - ax) * (i % 3) * 0.5
         yy = y + 9 + (side - 18) * (i // 3) * 0.5
         cmd = ("snap", i)
@@ -276,12 +288,14 @@ def draw(c, ctx):
         if i == p.anchor_pick:
             c.dot(xx, yy, min(3.4, rx * 0.4), "aaaeb0")
         c.hit(xx - rx, yy - ry, 2 * rx, 2 * ry, *cmd)
-    y += side + 22
+    y += (side + 22) if p.motion_graph or p.motion_anchor else 12
     for name, label, limit in [
         ("ease_in", "缓入", 100),
         ("ease_out", "缓出", 100),
         ("stagger", "间隔", 60),
     ]:
+        if not p.motion_sliders:
+            break
         val = getattr(p, name)
         c.label(13, y, label, ui.TEXT, 10.8)
         left = 50
@@ -298,7 +312,8 @@ def draw(c, ctx):
 
         ch = toolbar.setting(p, name)
         value_field(c, w - 49, y, 44, toolbar.OPTIONS, name, ch, 0, val, bg)
-        y += min(42, max(23, (h - y - 95) / 3))
+        y += min(42, max(23, (room - y - 95) / 3))
+    y += motion_dock.favorites(c, p, y - 5)
     controls = [
         ("UI_NULL", "空对象", "null"),
         ("UI_STAGGER", "错开图层", "stagger"),
@@ -320,7 +335,7 @@ def draw(c, ctx):
             "CENTER",
         )
         c.hit(w * i / 3, y - 2, w / 3, 45 if tall else 21, *cmd)
-    if y + 111 < h:
+    if p.motion_strip and y + 111 < h:
         strip = h - 76
         start, end = s.frame_start, s.frame_end + 1
         if s.use_preview_range:

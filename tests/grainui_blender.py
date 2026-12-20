@@ -94,10 +94,16 @@ def run():
         print("NOISE", frame, value, block.mean(), block.std(), paint.errors, flush=True)
         return block
 
+    # The viewport can already show grain while EEVEE still accumulates the
+    # updated image. Compare treatments only after the source has settled.
+    previous = 0.0
     for i in range(20):
         a = yield from find(i, 1)
-        if a.mean() > 0.5 and a.std() > 0.012:
+        if a.mean() > 0.5 and a.std() > 0.012 and abs(a.mean() - previous) < 0.006:
             break
+        previous = a.mean()
+    else:
+        raise AssertionError("EEVEE 预览未稳定")
     print("READY", i, flush=True)
     b = yield from find(22, 0.1)
     c = yield from find(23, 1)

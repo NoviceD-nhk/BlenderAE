@@ -169,6 +169,9 @@ def after_load(*args):
     if not bpy.app.background:
         from . import live_mix
 
+        # Loading a file cancels the window's old layout timers. Drop their
+        # references too, including a partial launch interrupted by Ctrl+O.
+        workspace.stop()
         canvas.init_font(reload=True)
         live_mix.reload_layers()
         workspace.later(workspace.restore_view, 0.12)

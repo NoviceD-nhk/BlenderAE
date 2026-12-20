@@ -45,24 +45,31 @@ def chinese():
             ws.name = translations[ws.name]
 
 
-def start_workspace():
+def launch_when_ready(func):
+    def run():
+        ctx = bpy.context
+        if not ctx.window or not ctx.screen or not ctx.screen.areas:
+            return 0.08
+        try:
+            func(ctx)
+        except Exception as exc:
+            workspace.startup_error(exc)
+
+    bpy.app.timers.register(run, first_interval=0.1)
+
+
+def start_workspace(ctx):
     # Reading a .blend replaces the active window and screen. The new context
     # becomes available on the next event-loop iteration.
-    ctx = bpy.context
-    if not ctx.window or not ctx.screen:
-        return 0.08
     if ctx.scene and ctx.scene.bae.version:
         chinese()
         workspace.start(ctx)
 
 
-def start():
-    ctx = bpy.context
-    if not ctx.window or not ctx.screen:
-        return 0.08
+def start(ctx):
     if ARGS and ARGS[0].lower().endswith(".blend"):
         bpy.ops.wm.open_mainfile(filepath=str(Path(ARGS[0]).resolve()), use_scripts=False)
-        bpy.app.timers.register(start_workspace, first_interval=0.1)
+        launch_when_ready(start_workspace)
         return
     else:
         if "--demo" not in ARGS:
@@ -80,4 +87,4 @@ def start():
 
 
 chinese()
-bpy.app.timers.register(start, first_interval=0.15)
+launch_when_ready(start)

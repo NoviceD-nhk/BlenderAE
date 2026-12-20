@@ -23,6 +23,10 @@ def main():
             break
         yield 0.15
     assert workspace.here(C) and not paint.errors, paint.errors
+    assert C.preferences.view.language == "zh_HANS"
+    assert len(C.scene.objects) == 1 and C.scene.camera
+    assert C.scene.bae.layers[0].kind == "CAMERA"
+    assert not any(a.type in {"OUTLINER", "PROPERTIES", "DOPESHEET_EDITOR"} for a in C.screen.areas)
     roles = {workspace.role(a) for a in C.screen.areas}
     assert {"TOOLS", "TIME", "LEFT", "RIGHT"} <= roles, roles
     timeline = next(a for a in C.screen.areas if workspace.role(a) == "TIME")
@@ -48,7 +52,7 @@ def main():
         if C.window and C.screen and workspace.here(C) and live_mix._sessions:
             break
         yield 0.15
-    assert workspace.here(C) and not paint.errors
+    assert workspace._ready and workspace.here(C) and not paint.errors
     assert any(a.type == "VIEW_3D" and a.spaces.active.shading.type == "RENDERED" for a in C.screen.areas)
     assert live_mix._sessions and live_mix.ready(C)
     assert canvas.text_width("图层", 16) > 15

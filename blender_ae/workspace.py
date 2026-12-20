@@ -223,14 +223,32 @@ def build_layout(win, previous):
     redraw()
 
 
+def startup_error(exc):
+    """Blender timer exceptions otherwise only appear in the system console."""
+    traceback.print_exception(exc)
+    ctx = bpy.context
+    if bpy.app.background or not ctx.window or not ctx.screen:
+        return
+    detail = " ".join(str(exc).split()) or type(exc).__name__
+
+    def message(menu, context):
+        menu.layout.label(text=detail[:105])
+        if context.scene and context.scene.bae.version:
+            menu.layout.operator("bae.start", text="重新打开 Blender AE", icon="FILE_REFRESH")
+        else:
+            menu.layout.label(text="请检查工程文件，或从顶栏打开 Blender AE")
+
+    ctx.window_manager.popup_menu(message, title="Blender AE 启动未完成", icon="ERROR")
+
+
 def step():
     global _build, _starting
     try:
         return next(_build)
     except StopIteration:
         pass
-    except Exception:
-        traceback.print_exc()
+    except Exception as exc:
+        startup_error(exc)
     _build = None
     _starting = False
     return None
@@ -263,6 +281,7 @@ def start(ctx):
 
 
 def restore_view():
+    global _ready
     # Blender restores saved rendered areas in solid shading. Only change
     # the dedicated composition viewport, never a native modeling workspace.
     ctx = bpy.context
@@ -271,6 +290,7 @@ def restore_view():
     from . import live_mix
 
     live_mix.prepare(ctx)
+    _ready = True
     for area in ctx.screen.areas:
         if area.type != "VIEW_3D":
             continue

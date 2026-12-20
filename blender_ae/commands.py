@@ -464,6 +464,23 @@ def _run(ctx, cmd):
             b.action, b.uid = "add", code
 
         ctx.window_manager.popup_menu(draw, title=info.label, icon="INFO")
+    elif op in {"compose", "mask_ref"}:
+        from . import fx_mix
+
+        if not r or not r.obj or r.locked:
+            return UI
+        fx = next((f for f in materials.effects(r.obj) if f["bae_fx"] == args[0]), None)
+        if not fx:
+            return UI
+        if op == "compose":
+            fx_mix.prepare(fx)
+            materials.rewire(r.obj, materials.effects(r.obj))
+            key = "params:" + args[0] + ":" + fx_mix.HEADING
+            p.folded = "|".join(sorted(set(p.folded.split("|")) | {key}))
+        elif not fx_mix.toggle(ctx, r, fx, args[1] if len(args) > 1 and args[1] != "" else None):
+            return UI
+        finish(ctx)
+        return OK
     elif op in {"fold", "stack_fold"}:
         parts = set(p.folded.split("|"))
         parts.symmetric_difference_update(args)

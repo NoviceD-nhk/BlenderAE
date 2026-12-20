@@ -83,6 +83,14 @@
 
 [实测报告](docs/图层效果实测.html)包括两套程序输出的八组原始 PNG、差值、参数以及测试条件。可下载或从本地直接打开。AE 23.6 安装目录里的 `Corner_Pin.aex` 和 `Drop_Shadow.aex` 是已编译文件。项目使用普通图层的 API 观测结果、原始测试画面和 [Adobe 的扭曲效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)、[透视效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/perspective-effects.html)、[模糊和锐化说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/blur-sharpen-effects.html)做独立实现。运行插件、构建和回归测试都不启动 AE。
 
+## 在效果里引用蒙版
+
+用钢笔在图层上画一个闭合蒙版，再给图层添加「反相」或「投影」。在左侧的「效果控件」里展开这一个效果的「合成选项」，点「蒙版引用」旁的加号，选刚才的蒙版。反相只改变圈内的颜色，投影只在圈内显示阴影。点击减号取消引用。
+
+- 按 [Adobe 的蒙版引用规则](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/track-mask/mask-reference.html)，引用必须来自当前图层。一个效果可引用多个蒙版，同一蒙版也可用于多个效果。引用期间它只控制效果。最后一个引用解除时，它重新裁切图层。需要同时裁切图层时，请单独再画一个蒙版。
+- 蒙版模式、羽化、不透明度与动画都能改变作用范围。调「效果不透明度」只混合这个效果的处理前后画面，可以左右拖数值、点击输入或按秒表打帧。
+- 这里适用于材质节点中的图像效果。颜色和透明度按覆盖比例混合，坐标扭曲按比例改变采样位置。几何修改器、音频和调整图层的效果栈暂未接入这组控件。
+
 ## 颜色查找表与滤镜
 
 双击「应用颜色 LUT」会打开文件选择器。支持 .cube、.3dl、.look 和 .csp。重新选择时点效果控件里的「选择 LUT」。使用 Blender 5.3 自带的 OpenColorIO 读取文件，在 0 到 1 的区间生成 64³ 个浮点采样并打包进 .blend。可以选 sRGB 或线性取样，超范围输入和突变曲线可能与原始查找表有差别。「PS 任意映射」读取 1、3、4 通道的 8 位 .amp，支持相位和 Alpha。Cineon 采用 [10 位对数转换](https://colour.readthedocs.io/en/latest/generated/colour.models.log_encoding_Cineon.html)，默认黑场 95，白场 685。

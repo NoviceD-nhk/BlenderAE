@@ -211,7 +211,23 @@ def guide(g, label, default):
 
 
 def rebuild(obj, n):
+    from . import fx_mix
+
     t = n.node_tree
+    targets = fx_mix.prune(obj, tuple(i for i in indices(n) if is_closed(n, i)))
+    used_by_fx = {i for ids in targets.values() for i in ids}
+    for port in list(t.interface.items_tree):
+        if (
+            port.item_type == "SOCKET"
+            and port.in_out == "OUTPUT"
+            and port.name.startswith(fx_mix.PREFIX)
+            and port.name not in targets
+        ):
+            t.interface.remove(port)
+    for key in targets:
+        if not n.outputs.get(key):
+            d.new_socket(t, key, "NodeSocketFloat", True)
+    areas = dict.fromkeys(targets, (0, 0))
     if n.get("bae_guide"):
         for i in indices(n):
             for j in range(CAGE):
@@ -243,7 +259,14 @@ def rebuild(obj, n):
             single = g.mix(choose, single, local)
             combined = g.mix(choose, combined, order)
         if is_closed(n, i):
-            previous, used = combine_mask(g, i, signed, previous, used)
+            if i in used_by_fx:
+                for key, ids in targets.items():
+                    if i in ids:
+                        areas[key] = combine_mask(g, i, signed, *areas[key])
+            else:
+                previous, used = combine_mask(g, i, signed, previous, used)
+    for key, (area, enabled) in areas.items():
+        g.wire(g.choose(enabled, 1, area), out.inputs[key])
     g.wire(g.choose(used, 1, previous), out.inputs[0])
     g.wire(single, out.inputs[ALL])
     g.wire(g.vec("ADD", combined, g.combine(0, 0, total)), out.inputs[SEQUENCE])
@@ -368,6 +391,11 @@ def remove(row, all_paths=False):
         if prod.inputs[0].links and prod.outputs[0].links:
             nt.links.new(prod.inputs[0].links[0].from_socket, prod.outputs[0].links[0].to_socket)
         nt.nodes.remove(prod)
+    from . import fx_mix
+
+    fx_mix.prune(obj, ())
+    if mapped := nt.nodes.get(fx_mix.LAYER_MASK):
+        nt.nodes.remove(mapped)
     nt.nodes.remove(n)
     materials.rewire(obj, materials.effects(obj))
     if not group.users:

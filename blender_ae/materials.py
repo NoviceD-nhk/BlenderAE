@@ -288,12 +288,17 @@ def rewire(obj, stack):
     from . import distortions
 
     distortions.route(t, src, stack)
+    from . import fx_mix
+
+    master = t.nodes.get("BA.Mask")
+    mapped = t.nodes.get(fx_mix.LAYER_MASK) or master
     for i, n in enumerate(stack):
+        fx_mix.connect(t, n, master if n.node_tree.get("bae_mapping") else mapped)
         n["order"] = i
         if n.node_tree.get("bae_paths"):
             from . import paths
 
-            paths.bind(t, n, t.nodes.get("BA.Mask"))
+            paths.bind(t, n, mapped)
         if n.node_tree.get("bae_mapping"):
             continue
         n.location = (-210 - (len(stack) - i - 1) * 230, 40)
@@ -554,6 +559,10 @@ def fx_controls(n):
                 temporal.control(n, ch)
             yield f"fx:{uid}:{socket.identifier}", ch
     yield from node_controls.extra(n.node_tree, f"fx:{uid}")
+    from . import fx_mix
+
+    if control := fx_mix.channel(n):
+        yield control
 
 
 def modifiers(obj):
@@ -831,6 +840,9 @@ def change(obj, uid, action):
                 warp.release(helper)
             layerfx.adjust_mesh(obj)
             return
+        from . import fx_mix
+
+        referenced = bool(fx_mix.refs(n))
         stack.remove(n)
         old_tree = n.node_tree
         if old_tree.get("bae_temporal"):
@@ -868,6 +880,11 @@ def change(obj, uid, action):
                 bpy.data.images.remove(data_image)
             if table and not table.users and table.get("bae_table"):
                 bpy.data.images.remove(table)
+        if referenced and (mask := tree_for(obj).nodes.get("BA.Mask")):
+            from . import paths
+
+            paths.rebuild(obj, mask)
+            return
             if img and not img.users and img.get("bae_samples"):
                 bpy.data.images.remove(img)
     else:

@@ -315,11 +315,18 @@ def card(t, g, r, canvas, i):
     stack = materials.effects(obj)
     coords = {}
     source_uv = uv
+    from . import fx_mix
+
+    linked = {}
+    mask = deform.mask_node(obj)
+    alternate = original.nodes.get(fx_mix.LAYER_MASK)
+    if mask and alternate:
+        map_group(t, mask, uv, None, -790, y - 210, linked=linked, row=r)
     for j, n in enumerate(reversed(stack)):
         if n.mute:
             continue
         if n.node_tree.get("bae_mapping"):
-            source_uv = map_group(t, n, source_uv, source_uv, -560 + j * 220, y + 220)
+            source_uv = map_group(t, n, source_uv, source_uv, -560 + j * 220, y + 220, linked=linked)
         else:
             coords[n["bae_fx"]] = source_uv
     image = original.nodes.get("BA.Image")
@@ -327,7 +334,6 @@ def card(t, g, r, canvas, i):
     amount = scalar.outputs[0]
     amount.default_value = obj.color[3]
     transfer(ch["T"], amount, False)
-    linked = {}
     if image:
         texture = materials.node(t, "ShaderNodeTexImage", -80, y)
         texture.image = image.image
@@ -350,9 +356,10 @@ def card(t, g, r, canvas, i):
     # Source bounds and masks precede the effect stack. Opacity and time
     # visibility belong after it, including for alpha-generating effects.
     alpha = g.op("MULTIPLY", alpha, bounds.clipping(t, uv))
-    mask = deform.mask_node(obj)
     if mask:
         coverage = map_group(t, mask, source_uv, None, 210, y - 210, linked=linked, row=r)
+        if alternate:
+            linked[alternate] = linked[mask]
         alpha = g.op("MULTIPLY", alpha, coverage)
     for j, n in enumerate(stack):
         if not n.mute and not n.node_tree.get("bae_mapping"):

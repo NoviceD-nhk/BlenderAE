@@ -248,8 +248,6 @@ def route(t, src, stack):
         socket = expose(src)
         if socket is not None:
             t.links.new(current, socket)
-    mask = t.nodes.get("BA.Mask")
-    if mask:
-        socket = expose(mask)
-        if socket is not None:
-            t.links.new(current, socket)
+    from . import fx_mix
+
+    fx_mix.mapped(t, t.nodes.get("BA.Mask"), stack, current, uv.outputs["UV"])

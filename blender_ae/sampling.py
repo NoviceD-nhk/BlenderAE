@@ -149,7 +149,10 @@ class Source(Shader):
             if (
                 sock.is_linked
                 or not hasattr(sock, "default_value")
-                or (sock.hide_value and sock.name not in {"图层时间（秒）", "距标记（秒）", "重叠进度"})
+                or (
+                    sock.hide_value
+                    and sock.name not in {"图层时间（秒）", "距标记（秒）", "重叠进度", "效果不透明度"}
+                )
             ):
                 continue
             out = connect_parameter(node, sock)
@@ -168,10 +171,18 @@ class Source(Shader):
     def build(self, prefix, *, mask_enabled=True, clip=False):
         prefix = [n for n in prefix if not n.mute]
         uv = self.coord
+        from . import fx_mix
+
+        mask = self.mat.nodes.get("BA.Mask")
+        local_mask = None
+        if mask and any(node.node_tree.get("bae_mapping") and fx_mix.refs(node) for node in prefix):
+            local_mask = self.instance(mask, uv)
         coords = {}
         for node in reversed(prefix):
             if node.node_tree.get("bae_mapping"):
-                uv = self.instance(node, uv).outputs[0]
+                mapped = self.instance(node, uv)
+                fx_mix.connect(self.t, mapped, local_mask, node)
+                uv = mapped.outputs[0]
             else:
                 coords[node] = uv
         color, alpha = self.base(), 1.0
@@ -199,17 +210,31 @@ class Source(Shader):
             from . import bounds
 
             alpha = self.mul(alpha, bounds.clipping(self.t, self.coord))
-        mask = self.mat.nodes.get("BA.Mask")
-        if mask and mask_enabled:
-            alpha = self.mul(alpha, self.instance(mask, uv).outputs[0])
+        applied_mask = None
+        if mask:
+            if local_mask:
+                applied_mask = self.make("Group")
+                applied_mask.node_tree = mask.node_tree
+                for a, b in zip(local_mask.inputs, applied_mask.inputs):
+                    if b.name == "效果坐标":
+                        self.wire(uv, b)
+                    elif a.is_linked:
+                        self.wire(a.links[0].from_socket, b)
+                    elif hasattr(a, "default_value"):
+                        b.default_value = a.default_value
+            else:
+                applied_mask = self.instance(mask, uv)
+            if mask_enabled:
+                alpha = self.mul(alpha, applied_mask.outputs[0])
         for node in prefix:
             if node.node_tree.get("bae_mapping"):
                 continue
             local = self.instance(node, coords[node])
+            fx_mix.connect(self.t, local, applied_mask, node)
             if node.node_tree.get("bae_paths"):
                 from . import paths
 
-                paths.bind(self.t, local, self.instance(mask, uv) if mask else None, node)
+                paths.bind(self.t, local, applied_mask, node)
             self.wire(color, local.inputs[0])
             color = local.outputs[0]
             if node.node_tree.get("bae_alpha"):

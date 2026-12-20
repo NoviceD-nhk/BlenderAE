@@ -655,7 +655,7 @@ def copy_object(src):
 
             text_motion.sync(clone, drivers=True)
         stack = materials.effects(clone)
-        if any(n.node_tree.get("bae_filter") for n in stack):
+        if any(n.node_tree.get("bae_filter") or n.get("bae_mask_refs") for n in stack):
             materials.rewire(clone, stack)
     if src.get("bae_controllers"):
         from . import expressions

@@ -402,7 +402,12 @@ def inspector(c, ctx, r):
                 list(materials.mod_controls(m)),
             )
         )
+    from . import fx_mix
+
+    composite_effects = {}
     for n in materials.effects(obj):
+        if fx_mix.supported(n):
+            composite_effects[n["bae_fx"]] = n
         if n.get("kind", "").startswith("MARK_"):
             marker_fx.add(n["bae_fx"])
         if n.get("kind") == "EXR_CRYPTO":
@@ -627,6 +632,8 @@ def inspector(c, ctx, r):
                     for i, val in zip(ch.indices, ch.values()):
                         value_field(c, 15 + i * span, y + 9, span - 2, r, tag, ch, i, val, CARD, axis=True)
                 y += 19
+        if uid in composite_effects:
+            y = fx_mix.panel(c, r, composite_effects[uid], y, w, p.folded.split("|"))
         y += 7
     c.top, c.bottom = 0, h
     c.scrollbar(w - 6, 55, h - 83, p.inspector_scroll, y + p.inspector_scroll - h + 30)

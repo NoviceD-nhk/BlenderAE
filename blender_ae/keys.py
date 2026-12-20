@@ -255,6 +255,11 @@ def destination(row, group, target):
     options = [n for n in materials.effects(row.obj) if n["kind"] == kind]
     if index >= len(options):
         return group.tag
+    if port == "weight":
+        from . import fx_mix
+
+        fx_mix.prepare(options[index])
+        materials.rewire(row.obj, materials.effects(row.obj))
     return f"fx:{options[index]['bae_fx']}:{port}"
 
 

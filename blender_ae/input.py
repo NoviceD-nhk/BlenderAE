@@ -67,7 +67,7 @@ def keyboard(ctx, event):
 
     if k != "L":
         previous.pop("audio", None)
-    if event.ctrl and k in {"SLASH", "NUMPAD_SLASH"}:
+    if k in {"SLASH", "NUMPAD_SLASH"} and event.ctrl:
         return ("source_place",)
     if k == "H" and event.ctrl and event.shift:
         return ("viewer", "BOUNDS")

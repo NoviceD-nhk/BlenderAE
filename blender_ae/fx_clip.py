@@ -98,12 +98,11 @@ class Parameter:
                 continue
             points = [keys.Point.read(fc.array_index, pt) for pt in fc.keyframe_points]
             frames.append((fc.array_index, fc.extrapolation, points))
-        return cls(
-            socket.identifier, value(socket.default_value), frames, [Driver.read(fc) for fc in ch.drivers()]
-        )
+        raw = ch.holder[ch.attr] if ch.custom else socket.default_value
+        return cls(socket.identifier, value(raw), frames, [Driver.read(fc) for fc in ch.drivers()])
 
     def apply(self, socket, ch, scale, offset):
-        socket.default_value = self.initial
+        assign(socket, ch, self.initial)
         for axis, extend, samples in self.curves:
             ch.insert(samples[0].t * scale + offset, axis)
             fc = ch.fcurves(axis)[0]
@@ -117,8 +116,16 @@ class Parameter:
                 ui.status["text"] = "控件来源已被删除，保留复制时的数值"
 
 
+def assign(socket, ch, raw):
+    if ch.custom:
+        ch.holder[ch.attr] = raw
+        ch.owner.update_tag()
+    else:
+        socket.default_value = raw
+
+
 def parameters(n):
-    from . import fx_mix
+    from . import fx_mix, temporal
 
     ports = {i.identifier: i for i in n.node_tree.interface.items_tree if i.item_type == "SOCKET"}
     for socket in n.inputs:
@@ -129,6 +136,10 @@ def parameters(n):
             continue
         ch = materials.make_control(socket, "default_value", socket.name, socket.type, port)
         if ch:
+            # The input on a scheduled effect is itself driven by an animated
+            # property on the material. Copy the control, not the relay driver.
+            if n.node_tree.get("bae_temporal"):
+                temporal.control(n, ch)
             yield socket, port, ch
 
 
@@ -142,8 +153,12 @@ def reset(n):
         if ch.drivers():
             continue
         ch.disable()
-        socket.default_value = value(port.default_value)
+        assign(socket, ch, value(port.default_value))
+    paths = [key for key in n.keys() if key.startswith("bae_target_")]
+    for key in paths:
+        del n[key]
     n.id_data.update_tag()
+    return bool(paths)
 
 
 @dataclass
@@ -228,6 +243,10 @@ class Record:
                         src = keys.Point.read(fc.array_index, key)
                         src.write(key, src.t * scale + offset, scale, 1.0, src)
                     fc.update()
+        if tree.get("bae_temporal"):
+            from . import temporal
+
+            temporal.init(row.obj.active_material, n)
         params = {param.key: param for param in self.ports}
         for socket, port, ch in parameters(n):
             if param := params.get(socket.identifier):

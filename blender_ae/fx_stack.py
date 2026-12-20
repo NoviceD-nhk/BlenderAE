@@ -286,8 +286,11 @@ def run(ctx, action, option=""):
         reveal(ctx, nxt)
         return False
     elif action == "reset":
+        reconnect = False
         for n in chosen:
-            fx_clip.reset(n)
+            reconnect |= fx_clip.reset(n)
+        if reconnect:
+            materials.rewire(row.obj, materials.effects(row.obj))
     elif action == "move":
         move(row.obj, chosen, option)
     elif action in {"cut", "copy", "delete"}:

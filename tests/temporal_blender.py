@@ -9,7 +9,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from frame_probe import WORK, FrameProbe
 
-from blender_ae import animation, catalog, compositions, engine, materials
+from blender_ae import animation, catalog, compositions, engine, fx_clip, materials
 from blender_ae.dialogs import finish
 from blender_ae.timing import Span
 
@@ -113,6 +113,22 @@ for frame, value in ((0, 0), (5, -5 / 12)):
 assert delay.times() == [0, 5]
 require(center(3), (base[3] + base[0]) / 2)
 engine.change_span(s, p.row, Span.read(p.row).retime(200))
+assert fields()["残影时间"].times() == [0, 10]
+require(center(10), (base[5] + base[0]) / 2)
+# Clipboard copies the animated control and creates fresh local time drivers.
+fx_clip.copy(s, p.row, [p.fx])
+src = p.fx
+s.frame_set(2)
+fx_clip.insert(s, [p.row], fx_clip.clipboard)
+fx_clip.clear()
+p.fx = materials.effects(p.row.obj)[-1]
+moved = fields()["残影时间"]
+assert moved.times() == [2, 12] and moved.attr != delay.attr
+assert not moved.drivers() and len(moved.fcurves()) == 1
+fx_clip.reset(p.fx)
+assert not moved.times() and abs(moved.values()[0] + 1 / 12) < 0.00001
+materials.change(p.row.obj, p.fx["bae_fx"], "delete")
+p.fx = src
 assert fields()["残影时间"].times() == [0, 10]
 require(center(10), (base[5] + base[0]) / 2)
 clone = engine.duplicate(s, p.row)

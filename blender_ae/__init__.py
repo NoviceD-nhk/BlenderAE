@@ -114,7 +114,7 @@ def invalidate(*_):
     viewer.state.clear()
     picking.pixels.clear()
     node_controls.reset()
-    point_tools.state.clear()
+    point_tools.recover(bpy.context.scene)
     dynamics.clear()
     waveworld.clear()
     film.clear()
@@ -139,6 +139,7 @@ def follow_selection():
         _previous = None
         return 0.28
     s = ctx.scene
+    point_tools.reconcile(s)
     if ctx.screen and ctx.screen.is_animation_playing:
         for area in ctx.screen.areas:
             if workspace.role(area) in {"TIME", "LEFT"}:

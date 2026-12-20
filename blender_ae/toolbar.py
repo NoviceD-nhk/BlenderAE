@@ -187,6 +187,12 @@ def draw(c, ctx):
         tips[cmd] = "移动时吸附边缘、中心和其他图层"
         x += 56
         divider()
+    if t == "PIN" and w - x > 126:
+        c.btn(x, y + 1, 69, h0 - 2, "删除图钉", "pin_remove", bg=None, size=10.6)
+        x += 72
+        c.btn(x, y + 1, 42, h0 - 2, "完成", "viewer", "SELECT", bg=None, size=10.6)
+        x += 46
+        divider()
     right = w - 9
     reserve = 272 if t == "BRUSH" else 115 if t in FORMS else 80
     for title, cmd, span in (

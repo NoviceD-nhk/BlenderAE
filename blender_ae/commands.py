@@ -101,6 +101,17 @@ def _run(ctx, cmd):
     p = s.bae
     r = model.active(s)
     t = s.frame_current
+    if op == "pin_remove":
+        from . import point_tools
+
+        if args:
+            row = p.layers.get(args[0])
+            tags = [args[1]]
+        else:
+            row = r
+            tags = point_tools.pin_selection(r) if r and point_tools.state.get("uid") == r.name else []
+        point_tools.remove_selected(ctx, row, tags)
+        return OK
     if op == "puppet":
         from . import point_tools, puppet_ui
 
@@ -290,6 +301,10 @@ def _run(ctx, cmd):
         if op == "property_click":
             p.graph_focus = ""
             p.graph_span = 0
+            if args[1].startswith("pin:") and not args[2]:
+                from . import point_tools
+
+                point_tools.focus_pin(s, p.layers[args[0]], args[1])
             keys.property_click(s, *args)
             return UI
         if op == "key_adjacent":

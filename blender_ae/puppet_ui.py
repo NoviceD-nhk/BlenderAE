@@ -6,7 +6,7 @@ import math
 from mathutils import Vector
 
 from . import canvas as ui
-from . import layerfx, model, point_tools, puppet, sway, workspace
+from . import deform, layerfx, model, point_tools, puppet, sway, workspace
 from .dialogs import finish
 
 TOOL = "PUPPET"
@@ -19,7 +19,19 @@ def active_modifier(r):
     return m if m and layerfx.kind_of(m) in LABELS else None
 
 
-def start(ctx, kind, modifier=""):
+def pin_chain(scene, r):
+    pins = list(deform.pin_channels(r.obj))
+    chosen = (
+        point_tools.pin_selection(r)
+        if scene.bae.tool == "PIN" and state.get("uid") == r.name
+        else {tag for uid, tag, _ in ui.key_selection if uid == r.name and tag.startswith("pin:")}
+    )
+    if len(chosen) == 3:
+        pins = [(tag, ch) for tag, ch in pins if tag in chosen]
+    return [ch.values() for _, ch in pins] if len(pins) == 3 else []
+
+
+def start(ctx, kind, modifier="", manual=False):
     scene = ctx.scene
     p = scene.bae
     r = model.active(scene)
@@ -31,10 +43,13 @@ def start(ctx, kind, modifier=""):
         kind = layerfx.kind_of(mod)
     elif kind in puppet.JOINTS:
         mod = next((m for m in obj.modifiers if layerfx.kind_of(m) in puppet.JOINTS), None)
-        if mod:
-            kind = layerfx.kind_of(mod)
+        if mod and layerfx.kind_of(mod) != kind:
+            raise ValueError(f"当前图层已有{LABELS[layerfx.kind_of(mod)]}，请在绑定列表移除后再换类型")
     created = False
-    if kind in {"FROM_PINS", "CLOTH"}:
+    if not mod and not manual and kind in puppet.JOINTS and (points := pin_chain(scene, r)):
+        mod = puppet.bind(scene, r, kind, points)
+        created = True
+    elif kind in {"FROM_PINS", "CLOTH"}:
         selected = point_tools.pin_selection(r) if p.tool == "PIN" and state.get("uid") == r.name else set()
         mod = sway.from_pins(
             scene, r, selected if len(selected) >= 2 else (), "STRAND" if kind == "FROM_PINS" else "CLOTH"
@@ -229,12 +244,29 @@ def page(c, ctx, w, y):
     c.rect(0, y, w, 29, ui.PANEL)
     c.label(x, y + 14, r.title if r else "选择一个人物图层", ui.TEXT, 11.5, w - 24)
     y += 36
+    picking = state.get("rig") if ctx.scene.bae.tool == TOOL and not state.get("modifier") else None
+    instructions = ""
+    if picking in LABELS:
+        steps = puppet.JOINTS.get(picking, ("发根", "发梢"))
+        index = min(len(steps) - 1, len(state.get("points", [])))
+        instructions = f"{index + 1}/{len(steps)}   在画面点{steps[index]}"
+    elif (
+        r
+        and r.obj
+        and not r.locked
+        and pin_chain(ctx.scene, r)
+        and not any(layerfx.kind_of(m) in puppet.JOINTS for m in r.obj.modifiers)
+    ):
+        instructions = "按图钉顺序绑定   Shift 重新点选"
     for name, options in [
         ("三点绑定", [("ARM", "手臂"), ("BODY", "身体"), ("LEG", "腿脚")]),
         ("自动摇摆", [("STRAND", "发丝"), ("FROM_PINS", "沿图钉"), ("SWAY", "整层")]),
     ]:
         c.label(x, y + 8, name, ui.DIM, 10.7)
-        c.rect(66, y + 8, w - 78, 1, "242424")
+        if instructions and name == ("自动摇摆" if picking in sway.NAMES else "三点绑定"):
+            c.label(68, y + 8, instructions, ui.BLUE, 9.25, w - 73)
+        else:
+            c.rect(66, y + 8, w - 78, 1, "242424")
         y += 24
         for i, (kind, label) in enumerate(options):
             ww = (w - 12) / 3

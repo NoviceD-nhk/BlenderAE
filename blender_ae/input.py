@@ -853,6 +853,18 @@ class BAE_OT_input(bpy.types.Operator):
         if ty in {"LEFTMOUSE", "RIGHTMOUSE"}:
             previous.pop("property", None)
             previous.pop("time_fx", None)
+        if (
+            ty in {"DEL", "BACK_SPACE"}
+            and p.tool == "PIN"
+            and (
+                not ui.key_selection
+                or ui.key_selection.target
+                and ui.key_selection.target[1].startswith("pin:")
+            )
+        ):
+            from . import point_tools
+
+            return point_tools.delete_pins(ctx, event)
         if c.role == "TIME":
             from . import fx_stack
 
@@ -1048,6 +1060,8 @@ class BAE_OT_input(bpy.types.Operator):
                 return UI
         if kind == "motion_color" and cmd[1] == "swatch" and event.alt:
             return commands.run(ctx, ("motion_color", "remove", cmd[2]), self.report)
+        if kind == "puppet" and cmd[1] in {"ARM", "BODY", "LEG"} and event.shift:
+            return commands.run(ctx, (*cmd, "", True), self.report)
         if kind == "motion_tool":
             from . import motion_tools
 
@@ -1078,7 +1092,7 @@ class BAE_OT_input(bpy.types.Operator):
             row = p.layers[cmd[1]]
             if row.locked:
                 return UI
-            if p.tool and p.focus != row.name:
+            if p.tool and (p.focus != row.name or p.tool in {"PIN", "PUPPET"}):
                 from . import point_tools
 
                 point_tools.stop(ctx.scene)

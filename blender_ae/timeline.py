@@ -675,7 +675,14 @@ def draw_time(c, ctx):
                     size=14,
                 )
             width = min(209, max(132, left - 129)) if len(ch.indices) > 1 and not ch.is_color else 83
+            is_pin = tag.startswith("pin:")
+            if is_pin:
+                from . import point_tools
+
+                width = min(width, max(86, left - 151))
             selected_prop = ui.key_selection.target == (r.name, tag)
+            if is_pin and p.tool == "PIN" and point_tools.state.get("uid") == r.name:
+                selected_prop |= tag in point_tools.pin_selection(r)
             if selected_prop:
                 c.rect(69, y, left - width - 77, ROW - 1, ui.PICK)
             name_x = min(132, max(72, left - width - 80)) if groups.item_id(tag) else 72
@@ -685,10 +692,22 @@ def draw_time(c, ctx):
                 ch.label,
                 "111111" if selected_prop else TEXT,
                 10.2,
-                left - width - name_x - 12,
+                left - width - name_x - (29 if is_pin else 12),
             )
             if ch.keyable:
-                c.hit(69, y, left - width - 77, ROW, "property", r.name, tag)
+                c.hit(69, y, left - width - (94 if is_pin else 77), ROW, "property", r.name, tag)
+            if is_pin and not r.locked:
+                button = ("pin_remove", r.name, tag)
+                c.iconbtn(
+                    left - width - 26,
+                    y,
+                    16,
+                    ROW,
+                    "TRASH",
+                    *button,
+                    col="ff8b7c" if c.hover == button else "262626" if selected_prop else DIM,
+                    size=12,
+                )
             cell = width / len(ch.indices)
             if ch.is_color:
                 color_field(c, left - 75, center, 57, r, tag, ch)

@@ -38,6 +38,78 @@ def stop(scene):
     workspace.redraw()
 
 
+def recover(scene):
+    """Undo restores the tool string but cannot restore Python or GPU state."""
+    previous = dict(state)
+    state.clear()
+    if not scene or not hasattr(scene, "bae") or not scene.bae.tool:
+        return
+    p = scene.bae
+    row = model.active(scene)
+    if row and row.obj and not row.locked:
+        if p.tool == "PIN" and row.obj.type == "MESH" and row.kind in deform.SUPPORTED:
+            selected = previous.get("selected", ()) if previous.get("uid") == row.name else ()
+            state.update(
+                uid=row.name,
+                points=[],
+                modifier="",
+                selected=set(selected).intersection(dict(deform.pin_channels(row.obj))),
+            )
+            return
+        if p.tool == "PUPPET":
+            from . import puppet_ui
+
+            mods = [m for m in row.obj.modifiers if layerfx.kind_of(m) in puppet_ui.LABELS]
+            if mods:
+                chosen = next((m for m in mods if m.name == previous.get("modifier")), mods[-1])
+                state.update(uid=row.name, points=[], rig=layerfx.kind_of(chosen), modifier=chosen.name)
+                return
+    # A half-drawn path / missing controller is never an invisible modal tool.
+    p.tool = ""
+
+
+def reconcile(scene):
+    if not scene.bae.tool:
+        return
+    row = model.active(scene)
+    if not row or not row.obj or row.locked or state.get("uid") != row.name:
+        stop(scene)
+        return
+    if (
+        scene.bae.tool in {"CORNER", "PUPPET"}
+        and state.get("modifier")
+        and not row.obj.modifiers.get(state["modifier"])
+    ):
+        stop(scene)
+
+
+def remove_selected(ctx, r, tags):
+    if not r or r.locked or not r.obj:
+        raise ValueError("请选择未锁定的图层")
+    if not tags or not deform.remove_pins(r, tags):
+        raise ValueError("请先选中要删除的图钉")
+    if state.get("uid") == r.name:
+        state["selected"] = set(state.get("selected", ())) - set(tags)
+    canvas.key_selection.clear()
+    finish(ctx, sync=False)
+
+
+def focus_pin(scene, r, tag):
+    if r.locked or not r.obj or tag not in dict(deform.pin_channels(r.obj)):
+        return
+    if scene.bae.focus != r.name:
+        model.select(scene, r)
+    if scene.bae.tool != "PIN" or state.get("uid") != r.name:
+        previous = r.expanded
+        previous_scroll = scene.bae.scroll
+        hidden = r.hidden_props
+        activate(scene, "PIN")
+        r.expanded = previous
+        r.hidden_props = hidden
+        scene.bae.scroll = previous_scroll
+    state["selected"] = {tag}
+
+
 def activate(scene, tool, modifier=""):
     r = model.active(scene)
     if (
@@ -369,8 +441,15 @@ def select_pin(r, tag, shift):
 
 def delete_pins(ctx, event):
     # A pin tool keystroke must never fall through to deleting the whole layer.
-    r = current(ctx)
-    if not r or ctx.scene.bae.tool != "PIN" or event.is_repeat:
+    r = model.active(ctx.scene)
+    if (
+        not r
+        or not r.obj
+        or r.locked
+        or state.get("uid") != r.name
+        or ctx.scene.bae.tool != "PIN"
+        or event.is_repeat
+    ):
         return {"CANCELLED"}
     channels = dict(deform.pin_channels(r.obj))
     chosen = pin_selection(r).intersection(channels)
@@ -378,7 +457,7 @@ def delete_pins(ctx, event):
         return {"CANCELLED"}
     time = ctx.scene.frame_current_final
     keys = canvas.key_selection
-    only_key = len(keys) == 1 and len(chosen) == 1
+    only_key = len(keys) == 1 and len(chosen) == 1 and not keys.target
     tag = next(iter(chosen))
     if only_key and abs(next(iter(keys))[2] - time) < animation.EPSILON and len(channels[tag].times()) > 1:
         channels[tag].delete(time)
@@ -386,12 +465,12 @@ def delete_pins(ctx, event):
         ctx.scene.frame_set(ctx.scene.frame_current, subframe=ctx.scene.frame_subframe)
     else:
         try:
-            deform.remove_pins(r, chosen)
+            remove_selected(ctx, r, chosen)
         except ValueError as exc:
             canvas.status["text"] = str(exc)
             workspace.redraw(ctx)
             return {"CANCELLED"}
-        state["selected"] = set()
+        return {"FINISHED"}
     keys.clear()
     finish(ctx, sync=False)
     return {"FINISHED"}
@@ -760,8 +839,8 @@ def draw():
     elif corner:
         message = "拖动四角  ·  回车完成  ·  Esc 退出"
     else:
-        message = "单击放置  ·  拖动打帧  ·  Shift 多选  ·  Delete 删除  ·  Esc 退出"
-    width = min(350 if pen or pin else 254, ctx.region.width / c.scale - 24)
+        message = "单击放置  ·  拖动打帧  ·  Shift 多选  ·  Ctrl 单击删除  ·  Esc 退出"
+    width = min(389 if pin else 350 if pen else 254, ctx.region.width / c.scale - 24)
     c.rect(12, 48, width, 22, "151515d8")
     c.label(22, 59, message, canvas.TEXT, 10.8, width - 18)
     c.finish()
@@ -920,6 +999,9 @@ class BAE_OT_points(bpy.types.Operator):
                 if surface:
                     begin_surface_edit(self, surface, self.tag, pos, event.shift)
                 else:
+                    if event.ctrl or event.oskey:
+                        remove_selected(ctx, r, [self.tag])
+                        return {"FINISHED"}
                     self.single_pin = None if event.shift else self.tag
                     chosen = select_pin(r, self.tag, event.shift)
                     begin_drag(self, r, chosen if self.tag in chosen else (), pos)

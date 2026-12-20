@@ -45,6 +45,7 @@ class BAELayer(bpy.types.PropertyGroup):
     kind: StringProperty(default="OBJECT")
     path: StringProperty(subtype="FILE_PATH")
     label: StringProperty()
+    strip_color: StringProperty(name="标签颜色")
     sound: StringProperty()
     media_length: FloatProperty(default=0)
     media_fps: FloatProperty(default=0)
@@ -143,6 +144,7 @@ class BAEProject(bpy.types.PropertyGroup):
     project_filter: StringProperty()
     layer_filter: StringProperty()
     column_mode: BoolProperty(default=True)
+    column_parent: BoolProperty(default=True)
     graph_open: BoolProperty(default=False)
     graph_kind: StringProperty(default="AUTO")
     graph_focus: StringProperty(default="")
@@ -234,6 +236,34 @@ def select(scene, row, *, toggle=False, extend=False, sync=True):
     p.inspector_scroll = 0
     if sync:
         sync_view(scene)
+
+
+def reorder(scene, *, before=None, direction=0, edge=False):
+    """Move complete selected layers, preserving stack order and stable IDs."""
+    rows = scene.bae.layers
+    group = [r.name for r in selection(scene, unlocked=True)]
+    if not group:
+        return False
+    moving = set(group)
+    initial = [r.name for r in rows]
+    if before is not None or edge:
+        if before is None:
+            before = len(rows) if direction > 0 else 0
+        slot = sum(key not in moving for key in initial[:before])
+        target = [key for key in initial if key not in moving]
+        target[slot:slot] = group
+    else:
+        target = initial.copy()
+        walk = range(1, len(target)) if direction < 0 else range(len(target) - 2, -1, -1)
+        for i in walk:
+            if target[i] in moving and target[i + direction] not in moving:
+                target[i], target[i + direction] = target[i + direction], target[i]
+    if target == initial:
+        return False
+    for i, key in enumerate(target):
+        if rows[i].name != key:
+            rows.move(rows.find(key), i)
+    return True
 
 
 def sync_view(scene):

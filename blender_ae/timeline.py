@@ -156,6 +156,23 @@ STRIPS = {
 }
 
 
+COLORS = (
+    ("红色", "db7673"),
+    ("橙色", "dc9468"),
+    ("黄色", "dfbe64"),
+    ("绿色", "95b87e"),
+    ("蓝色", "75b8de"),
+    ("紫色", "b39adf"),
+    ("桃红", "d48ca7"),
+    ("棕色", "c59f81"),
+    ("灰色", "aaaaaa"),
+)
+
+
+def strip_color(r):
+    return r.strip_color or STRIPS.get(r.kind, "aca99c")
+
+
 def toolbar(c, ctx):
     s = ctx.scene
     p = s.bae
@@ -213,8 +230,8 @@ def columns(p, left):
     # Hide the widest columns first when the splitter approaches a narrow panel.
     links = p.column_mode and left >= 424
     width = min(110, max(61, int(left * 0.145)))
-    matte = left - width if links else left
-    mode = matte - width if links and left >= 548 else matte
+    matte = left - width if links and p.column_parent else left
+    mode = matte - width if links and left >= (548 if p.column_parent else 468) else matte
     stretch = mode - (69 if mode < matte else 0)
     flags = stretch - 49
     return flags, stretch, mode, matte
@@ -324,7 +341,7 @@ def strip(c, r, y, tr):
     if l >= u:
         return
     hot = c.hover[:2] == ("bar", r.name)
-    color = STRIPS.get(r.kind, "aca99c") if r.enabled else "686868"
+    color = strip_color(r) if r.enabled else "686868"
     base = "a5a5a5" if hot else "191919"
     c.rect(l, y, u - l, ROW, base)
     c.rect(l + 0.65, y + 0.9, u - l - 1.3, ROW - 1.8, color)
@@ -375,7 +392,8 @@ def layer_row(c, p, r, i, y, left, tr, bg):
             c.hit(1, y, 25, ROW, "flag", r.name, key)
     c.arrow(60, cy, bool(r.expanded), DIM)
     c.hit(54, y, 13, ROW, "expand", r.name)
-    c.rect(68, cy - 4.5, 9, 9, STRIPS.get(r.kind, "aca99c"))
+    c.rect(68, cy - 4.5, 9, 9, strip_color(r))
+    c.hit(67, y, 12, ROW, "strip_label", r.name)
     c.label(96, cy, str(i + 1), DIM, 10.1, 17, "RIGHT")
     if r.selected:
         c.rect(104, y, flags - 131, ROW - 0.7, ui.PICK)
@@ -464,8 +482,62 @@ def layer_row(c, p, r, i, y, left, tr, bg):
         strip(c, r, y, tr)
     if ui.drag.get("replace") == r.name:
         c.stroke(1, y, c.width - 12, ROW, BLUE, 1.15)
-    if ui.drag.get("reorder") == r.name:
-        c.rect(0, y, c.width, 1.4, BLUE)
+
+
+def listing(p):
+    query = p.layer_filter.casefold()
+    for i, r in enumerate(p.layers):
+        if (
+            not query
+            or query in (r.title + " " + model.LABELS.get(r.kind, model.LABELS["OBJECT"])[0]).casefold()
+        ):
+            yield i, r
+
+
+def reveal(ctx, uid, *, top=False):
+    """Scroll past expanded properties and waveforms, counting real rows."""
+    p = ctx.scene.bae
+    y = 0
+    for _, row in listing(p):
+        if row.name == uid:
+            break
+        y += ROW * (1 + len(property_rows(row)) + (3 if "W" in row.expanded and levels.present(row) else 0))
+    else:
+        return
+    if top or y < p.scroll:
+        p.scroll = round(y)
+        return
+    area = next((a for a in ctx.screen.areas if workspace.role(a) == "TIME"), None) if ctx.screen else None
+    c = ui.views.get(area.as_pointer()) if area else None
+    if c and y + ROW - p.scroll > c.height - FOOT - HEAD:
+        p.scroll = max(0, round(y + ROW - c.height + FOOT + HEAD))
+
+
+def arrange(ctx, direction, extend):
+    s = ctx.scene
+    rows = [r for _, r in listing(s.bae) if not r.locked]
+    if not rows:
+        return
+    selected = [i for i, r in enumerate(rows) if r.selected]
+    if selected:
+        i = (max(selected) if direction > 0 else min(selected)) + direction
+        if not 0 <= i < len(rows):
+            return
+    else:
+        i = 0 if direction > 0 else -1
+    row = rows[i]
+    model.select(s, row, toggle=bool(extend and selected))
+    ui.key_selection.clear()
+    reveal(ctx, row.name)
+
+
+def insert_index(c, rows, y):
+    for t, b, uid in c.row_hits:
+        if t <= y < b:
+            return rows.find(uid) + int(y >= (t + b) * 0.5)
+    if c.row_hits and y < c.row_hits[0][0]:
+        return rows.find(c.row_hits[0][-1])
+    return 0 if y < HEAD else len(rows)
 
 
 def draw_time(c, ctx):
@@ -485,14 +557,7 @@ def draw_time(c, ctx):
     toolbar(c, ctx)
     major, wa, wb = ruler(c, ctx, left, tr)
     rows = []
-    query = p.layer_filter.casefold()
-    for i, r in enumerate(p.layers):
-        if (
-            query
-            and query
-            not in (r.title + " " + model.LABELS.get(r.kind, model.LABELS["OBJECT"])[0]).casefold()
-        ):
-            continue
+    for i, r in listing(p):
         rows.append((i, r, None))
         rows.extend((i, r, ch) for ch in property_rows(r))
         if "W" in r.expanded and levels.present(r):

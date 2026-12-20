@@ -77,6 +77,8 @@ def keyboard(ctx, event):
         return ("viewer", toolbar.KEYS[k])
     if k == "ESC" and (ctx.scene.bae.pointer != "SELECT" or ctx.scene.bae.tool):
         return ("viewer", "SELECT")
+    if k == "F4" and not event.ctrl and not event.alt:
+        return ("parent_column" if event.shift else "columns",)
     if k == "F2" and not event.ctrl and not event.alt:
         return ("clear_parts" if event.shift else "select_none",)
     if k == "NUMPAD_ASTERIX":
@@ -92,6 +94,18 @@ def keyboard(ctx, event):
     if k == "ACCENT_GRAVE":
         return ("full",)
     if event.ctrl:
+        if k in {"UP_ARROW", "DOWN_ARROW"}:
+            return (
+                "layer_reorder" if event.alt else "layer_select",
+                -1 if k == "UP_ARROW" else 1,
+                event.shift,
+            )
+        if k == "L" and not event.alt:
+            return ("unlock_all" if event.shift else "lock_layers",)
+        if k == "V" and event.shift and event.alt:
+            return ("layer_eyes",)
+        if k == "T" and event.shift and not event.alt:
+            return ("tab", "FX")
         if k in {"C", "X"} and not event.shift and not event.alt:
             if ui.key_selection:
                 return ("key_cut" if k == "X" else "key_copy",)
@@ -113,6 +127,8 @@ def keyboard(ctx, event):
         if k == "C" and event.shift:
             return ("nest",)
         if k == "Y":
+            if event.shift:
+                return ("null" if event.alt else "layer_settings",)
             return ("adjust" if event.alt else "solid",)
         if k == "I":
             return ("load",)
@@ -120,15 +136,21 @@ def keyboard(ctx, event):
             return ("select_none" if event.shift else "all",)
         if k == "K":
             return ("settings",)
-        if k == "M" and event.alt:
+        if k in {"M", "T"} and event.alt:
             return ("remap",)
         if k == "F":
-            return ("search",)
+            return ("layer_search" if workspace.role(ctx.area) == "TIME" else "search",)
         if k == "LEFT_ARROW":
             return ("step", -1)
         if k == "RIGHT_ARROW":
             return ("step", 1)
         return None
+    if k == "X" and not event.alt and not event.shift:
+        return ("layer_reveal",)
+    if k in {"EQUAL", "MINUS"} and event.shift and not event.alt:
+        return ("blend_step", 1 if k == "EQUAL" else -1)
+    if event.alt and k in {"HOME", "END"}:
+        return ("align_start" if k == "HOME" else "align_end",)
     if k == "L" and not event.alt:
         now = time.monotonic()
         last = previous.pop("audio", None)
@@ -417,8 +439,12 @@ def move(op, ctx, event, x, y):
     elif kind == "work":
         commands.set_work(s, op.cmd[1], c.track.frame(x) - (op.cmd[1] == "out"))
     elif kind == "select":
-        op.target = next((uid for t, b, uid in c.row_hits if t <= y < b), None)
-        ui.drag["reorder"] = op.target
+        from . import timeline
+
+        op.target = timeline.insert_index(c, p.layers, y)
+        ui.drag["insert_row"] = op.target
+        if y < timeline.HEAD or y > c.height - timeline.FOOT:
+            do_scroll(p, c, get_scroll(p, c) + (-1 if y < timeline.HEAD else 1) * timeline.ROW)
     elif kind in {"bar", "trim"}:
         ui.drag["timing"] = True
         delta = nearest(dx / c.track.px)
@@ -615,11 +641,12 @@ def release(op, ctx, event):
             where = fx_stack.insertion(ctx, event)
             ui.drag.clear()
         return commands.run(ctx, ("add", args[0], where), op.report)
-    if kind == "select" and op.target and op.target != args[0]:
-        p.layers.move(p.layers.find(args[0]), p.layers.find(op.target))
+    if kind == "select" and op.target is not None and model.reorder(s, before=op.target):
         engine.refresh(s)
         finish(ctx)
         return OK
+    if kind in {"bar", "select"} and not op.moved and len(model.selection(s)) > 1:
+        model.select(s, p.layers[args[0]])
     if kind == "mark" and not op.moved:
         s.frame_set(nearest(op.original_mark["time"]))
     if op.moved and kind in {"value", "key", "graph_key", "graph_handle", "bar", "trim", "work", "mark"}:
@@ -813,6 +840,7 @@ class BAE_OT_input(bpy.types.Operator):
                 "pick_parent",
                 "pick_matte",
                 "pick_blend",
+                "strip_label",
                 "fx_color",
                 "sample_color",
                 "catalog_filter",
@@ -826,6 +854,8 @@ class BAE_OT_input(bpy.types.Operator):
             or cmd == ("viewer", "FORMS")
         ):
             return start_drag(self, ctx, event, c, ("menu", cmd), x, y)
+        if kind == "flag" and cmd[2] == "solo" and event.alt:
+            return commands.run(ctx, ("solo_only", cmd[1]), self.report)
         if kind == "property":
             return commands.run(ctx, ("property_click", *cmd[1:], event.shift), self.report)
         if kind == "source":
@@ -846,7 +876,7 @@ class BAE_OT_input(bpy.types.Operator):
 
                 point_tools.stop(ctx.scene)
             ui.key_selection.clear()
-            if kind != "bar" or not row.selected or event.ctrl or event.shift:
+            if kind == "trim" or not row.selected or event.ctrl or event.shift or self.double:
                 model.select(ctx.scene, row, toggle=event.ctrl, extend=event.shift)
             if self.double and not event.ctrl and not event.shift:
                 if row.source:
@@ -950,7 +980,9 @@ def register():
             (frame_map, frame_map.keymap_items.new("bae.source_transport", code, "PRESS", head=True))
         )
     for code in ("UP_ARROW", "DOWN_ARROW"):
-        maps.append((frame_map, frame_map.keymap_items.new("bae.input", code, "PRESS", head=True)))
+        maps.append(
+            (frame_map, frame_map.keymap_items.new("bae.input", code, "PRESS", any=True, head=True))
+        )
     # Keep Blender's view navigation and editing keys outside these two areas intact.
     for name, space, op in [
         ("Image Generic", "IMAGE_EDITOR", "bae.input"),
@@ -983,6 +1015,9 @@ def register():
             "K",
             "F9",
             "F2",
+            "F4",
+            "UP_ARROW",
+            "DOWN_ARROW",
             "B",
             "N",
             "DEL",
@@ -1012,6 +1047,7 @@ def register():
                 "WHEELDOWNMOUSE",
                 "HOME",
                 "END",
+                "X",
                 "BACK_SPACE",
                 "RET",
                 "NUMPAD_ENTER",

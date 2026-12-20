@@ -92,6 +92,108 @@ def _run(ctx, cmd):
                 fx_stack.focus(p, r, [args[0]])
             args = [{"fx_reset": "reset", "fx_color": "labels", "fx_popup": "menu"}[op]]
         return OK if fx_stack.run(ctx, *args) else UI
+    if op in {"strip_label", "strip_color"}:
+        from . import timeline
+
+        row = p.layers.get(args[0])
+        if not row or row.locked:
+            return UI
+        if op == "strip_label":
+            if not row.selected:
+                model.select(s, row)
+
+            def labels(menu, context):
+                def button(title, value, icon="NONE"):
+                    b = menu.layout.operator("bae.action", text=title, icon=icon)
+                    b.action, b.uid, b.option = "strip_color", row.name, value
+
+                button("选择标签组", "SELECT", "RESTRICT_SELECT_OFF")
+                menu.layout.separator()
+                button("按图层类型", "", "FILE_REFRESH")
+                for i, (title, color) in enumerate(timeline.COLORS, 1):
+                    button(
+                        title + ("  ✓" if color == row.strip_color else ""), color, f"STRIP_COLOR_{i:02d}"
+                    )
+
+            ctx.window_manager.popup_menu(labels, title="标签颜色")
+            return UI
+        if args[1] == "SELECT":
+            model.select_ids(
+                s,
+                [r.name for r in p.layers if timeline.strip_color(r) == timeline.strip_color(row)],
+                focus=row.name,
+            )
+            canvas.key_selection.clear()
+            return UI
+        if not args[1] or args[1] in {v for _, v in timeline.COLORS}:
+            for target in model.selection(s, unlocked=True) if row.selected else [row]:
+                target.strip_color = args[1]
+            return OK
+        return UI
+    if op in {"layer_select", "layer_reorder", "layer_reveal", "select_children", "invert_layers"}:
+        from . import timeline
+
+        if op == "layer_select":
+            timeline.arrange(ctx, *args)
+        elif op == "layer_reorder":
+            if model.reorder(s, direction=args[0], edge=args[1]):
+                engine.refresh(s)
+                selected = model.selection(s)
+                timeline.reveal(ctx, selected[0 if args[0] < 0 else -1].name)
+                finish(ctx)
+                return OK
+        elif op == "layer_reveal":
+            first = next((r for _, r in timeline.listing(p) if r.selected), None)
+            if first:
+                timeline.reveal(ctx, first.name, top=True)
+        else:
+            parents = {r.obj for r in model.selection(s) if r.obj}
+            model.select_ids(
+                s,
+                [
+                    row.name
+                    for row in p.layers
+                    if not row.locked
+                    and (
+                        not row.selected
+                        if op == "invert_layers"
+                        else row.selected or row.obj and row.obj.parent in parents
+                    )
+                ],
+            )
+            canvas.key_selection.clear()
+        return UI
+    if op in {"lock_layers", "unlock_all", "layer_eyes", "solo_only", "blend_step"}:
+        from . import blending, levels
+
+        selected = model.selection(s, unlocked=True)
+        if op == "unlock_all":
+            for row in p.layers:
+                row.locked = False
+        elif op == "lock_layers":
+            for row in selected:
+                row.locked = True
+            model.select(s, None, sync=False)
+            canvas.key_selection.clear()
+        elif op == "solo_only":
+            target = p.layers[args[0]]
+            if target.locked:
+                return UI
+            active = not target.solo or any(row.solo and row.name != target.name for row in p.layers)
+            for row in p.layers:
+                row.solo = active and row.name == target.name
+        elif op == "blend_step":
+            modes = [key for key, _, _ in blending.MODES]
+            for row in selected:
+                if blending.visual(row) and row.kind != "COMP" and row.blend in modes:
+                    blending.set_blend(row.obj, modes[(modes.index(row.blend) + args[0]) % len(modes)])
+        else:
+            for row in selected:
+                if row.kind != "SOUND":
+                    levels.toggle(row, "enabled")
+        engine.refresh(s)
+        finish(ctx)
+        return OK
     if op == "clear_parts":
         canvas.key_selection.clear()
         fx_stack.focus(p, r, [])
@@ -386,6 +488,8 @@ def _run(ctx, cmd):
         canvas.status["text"] = "已选择当前画面作为项目缩略图"
     elif op == "columns":
         p.column_mode = not p.column_mode
+    elif op == "parent_column":
+        p.column_parent = not p.column_parent
     elif op == "graph":
         from . import graph
 
@@ -589,11 +693,21 @@ def _run(ctx, cmd):
             return UI
         from . import levels
 
-        levels.toggle(row, attr)
-        if attr == "locked" and row.locked:
-            row.selected = False
-            if p.focus == row.name:
-                p.focus = ""
+        on = levels.enabled(row) if attr == "audio_switch" else getattr(row, attr)
+        for target in model.selection(s, unlocked=True) if row.selected else [row]:
+            if attr == "audio_switch" and (not levels.present(target) or target.kind == "SOUND"):
+                continue
+            if attr == "enabled" and (row.kind == "SOUND") != (target.kind == "SOUND"):
+                continue
+            active = levels.enabled(target) if attr == "audio_switch" else getattr(target, attr)
+            if active == on:
+                levels.toggle(target, attr)
+            if attr == "locked" and target.locked:
+                target.selected = False
+                if p.focus == target.name:
+                    p.focus = ""
+        if attr == "locked" and not on:
+            canvas.key_selection.clear()
         engine.refresh(s)
         finish(ctx)
         return OK
@@ -661,11 +775,12 @@ def _run(ctx, cmd):
             engine.refresh(s)
         finish(ctx)
         return OK
-    elif op in {"in", "out", "align_in", "align_out"}:
+    elif op in {"in", "out", "align_in", "align_out", "align_start", "align_end"}:
         for row in model.selection(s, unlocked=True):
             span = Span.read(row)
             if op.startswith("align"):
-                new = span.shift(t - (row.first if op == "align_in" else row.end - 1))
+                frame = s.frame_start if op == "align_start" else s.frame_end if op == "align_end" else t
+                new = span.shift(frame - (row.first if op in {"align_in", "align_start"} else row.end - 1))
             else:
                 bounds = None if row.remap else span.bounds(row.media_length)
                 new = span.trim(op, t if op == "in" else t + 1, bounds)
@@ -840,6 +955,8 @@ class BAE_MT_layer(bpy.types.Menu):
         from . import fx_clip, layer_clip
 
         l.menu("BAE_MT_new")
+        if any(row.locked for row in ctx.scene.bae.layers):
+            l.operator("bae.action", text="全部解锁    Ctrl Shift L").action = "unlock_all"
         if layer_clip.clipboard:
             l.operator("bae.action", text="粘贴图层    Ctrl V").action = "layer_paste"
             l.operator("bae.action", text="在当前时间粘贴    Ctrl Alt V").action = "layer_here"
@@ -855,7 +972,10 @@ class BAE_MT_layer(bpy.types.Menu):
             l.operator("bae.action", text="合成设置").action = "settings"
             return
         for label, op in [
-            ("图层设置", "layer_settings"),
+            ("图层设置    Ctrl Shift Y", "layer_settings"),
+            ("反选图层", "invert_layers"),
+            ("选择子图层", "select_children"),
+            ("锁定图层    Ctrl L", "lock_layers"),
             ("添加图层标记    *", "new_mark"),
             ("剪切图层    Ctrl X", "layer_cut"),
             ("复制图层    Ctrl C", "layer_copy"),

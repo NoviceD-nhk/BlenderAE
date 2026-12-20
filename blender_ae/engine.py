@@ -656,6 +656,7 @@ def layer_state(row):
     fields = (
         "kind",
         "label",
+        "strip_color",
         "path",
         "media_length",
         "media_fps",

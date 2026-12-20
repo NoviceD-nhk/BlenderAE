@@ -40,7 +40,7 @@ def run():
     if wide:
         assert "MOTION" in roles
     yield 0.24
-    from blender_ae import layer_clip
+    from blender_ae import commands, layer_clip
 
     a = engine.create(s, "SOLID", "上臂", first=7).name
     b = engine.create(s, "SOLID", "手掌", first=28).name
@@ -89,6 +89,68 @@ def run():
     yield from press("V", spot, ctrl=True)
     yield 0.22
     assert len(C.scene.bae.layers) == 10 and all(r.first == 45 for r in model.selection(C.scene))
+    s = C.scene
+    p = s.bae
+    original_order = [r.name for r in p.layers]
+    top = original_order[:3]
+    yield from press("DOWN_ARROW", spot, ctrl=True, alt=True)
+    print("ORDER", [r.title for r in p.layers], len(model.selection(s)), flush=True)
+    assert [r.name for r in p.layers][:4] == [original_order[3], *top]
+    yield from press("DOWN_ARROW", spot, ctrl=True, alt=True, shift=True)
+    assert [r.name for r in p.layers][-3:] == top
+    yield from press("UP_ARROW", spot, ctrl=True, alt=True, shift=True)
+    assert [r.name for r in p.layers] == original_order
+    at = hit(("select", original_order[5]))
+    yield from gesture(hit(("select", top[1])), (at[0], at[1] - 4))
+    assert [r.name for r in p.layers][3:6] == top
+    assert len(model.selection(s)) == 3
+    yield from gesture(hit(("strip_label", top[1])))
+    yield from press("ESC", spot)
+    assert commands._run(C, ("strip_color", top[1], "db7673")) == commands.OK
+    model.select(s, p.layers[top[0]])
+    commands._run(C, ("strip_color", top[0], "SELECT"))
+    assert [r.name for r in model.selection(s)] == top
+    eye = hit(("flag", top[0], "enabled"))
+    yield from gesture(eye)
+    assert all(not p.layers[uid].enabled for uid in top)
+    yield from gesture(eye)
+    assert all(p.layers[uid].enabled for uid in top)
+    solo = hit(("flag", top[0], "solo"))
+    yield from gesture(solo)
+    assert sum(r.solo for r in p.layers) == 3
+    yield from press("LEFTMOUSE", solo, alt=True)
+    assert sum(r.solo for r in p.layers) == 1
+    yield from press("LEFTMOUSE", solo, alt=True)
+    assert not any(r.solo for r in p.layers)
+    yield from press("A", spot, ctrl=True, shift=True)
+    assert not model.selection(s)
+    yield from press("DOWN_ARROW", spot, ctrl=True)
+    assert model.active(s).name == p.layers[0].name
+    yield from press("DOWN_ARROW", spot, ctrl=True, shift=True)
+    assert len(model.selection(s)) == 2
+    yield from press("L", spot, ctrl=True)
+    assert all(p.layers[i].locked for i in [0, 1]) and not model.selection(s)
+    yield from press("DOWN_ARROW", spot, ctrl=True)
+    assert model.active(s).name == p.layers[2].name
+    yield from press("L", spot, ctrl=True, shift=True)
+    assert not any(r.locked for r in p.layers)
+    yield from press("F4", spot)
+    assert not p.column_mode
+    yield from press("F4", spot)
+    yield from press("F4", spot, shift=True)
+    assert p.column_mode and not p.column_parent
+    yield from press("HOME", spot, alt=True)
+    assert model.active(s).first == 0
+    yield from press("END", spot, alt=True)
+    assert model.active(s).end == s.frame_end + 1
+    yield from press("V", spot, ctrl=True, alt=True, shift=True)
+    assert not model.active(s).enabled
+    yield from press("V", spot, ctrl=True, alt=True, shift=True)
+    assert model.active(s).enabled
+    yield from press("Y", spot, ctrl=True, shift=True, alt=True)
+    assert model.active(s).kind == "NULL"
+    yield from press("T", spot, ctrl=True, shift=True)
+    assert p.tab == "FX"
     assert not paint.errors, paint.errors
     print("LAYERSUI PASS", flush=True)
 

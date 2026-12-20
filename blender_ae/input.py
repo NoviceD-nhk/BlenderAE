@@ -355,7 +355,8 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         set_zoom_slider(ctx, c, x)
     elif k == "motion_value":
         op.initial = getattr(p, cmd[1])
-        set_motion(p, cmd, x)
+        if len(cmd) == 5:
+            set_motion(p, cmd, x)
     elif k == "motion_seek":
         ctx.scene.frame_set(cmd[1] + round(max(0, min(1, (x - 6) / max(1, c.width - 12))) * cmd[2]))
     ctx.window_manager.modal_handler_add(op)
@@ -369,8 +370,12 @@ def source_frame(cmd, x):
 
 
 def set_motion(p, cmd, x):
-    _, key, start, end, limit = cmd
-    setattr(p, key, round(max(0, min(1, (x - start) / max(1, end - start))) * limit))
+    _, key, start, end, limit = cmd[:5]
+    # The right tangent is measured towards the left.
+    if start != end:
+        fraction = max(0, min(1, (x - start) / (end - start)))
+        value = round(fraction * limit) if key == "stagger" else round(fraction * limit, 1)
+        setattr(p, key, value)
 
 
 def set_zoom_slider(ctx, c, x):

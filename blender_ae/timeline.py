@@ -419,9 +419,11 @@ def layer_row(c, p, r, i, y, left, tr, bg):
         c.rect(x - 5.5, cy - 5.5, 11, 11, ui.HOVER if hot else "292929")
         col = TEXT if p.frame_blending else QUIET
         if r.frame_mix:
-            for j in range(9):
-                if r.frame_mix == 2 or j % 3 < 2:
-                    c.rect(x - 4.7 + j, cy + 3.3 - j, 1.5, 1.5, col)
+            if r.frame_mix == 2:
+                c.line(x - 4.6, cy + 4.6, x + 4.6, cy - 4.6, col, 1.35)
+            else:
+                for j in (-4.6, -0.95, 2.7):
+                    c.line(x + j, cy - j, x + j + 1.9, cy - j - 1.9, col, 1.35)
         elif hot:
             c.icon(x, cy, "UI_FILM", DIM, 10.5)
         c.hit(flags - 14, y, 14, ROW, "frame_mix", r.name)

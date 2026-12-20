@@ -11,6 +11,7 @@ from gpu_extras.batch import batch_for_shader
 texture = None
 shader = None
 cells = {}
+scale_key = None
 
 LAYER = {
     "CAMERA": "UI_CAMERA",
@@ -202,12 +203,19 @@ def thumbnails(np):
 
 
 def init():
-    global texture, shader
-    if texture is not None:
+    global texture, shader, scale_key
+    import bpy
+
+    scale = min(3, max(0.8, bpy.context.preferences.system.ui_scale))
+    if texture is not None and scale_key == scale:
         return
     import numpy as np
 
-    height = 864
+    from . import symbols
+
+    cells.clear()
+    masks_ui, symbols_uv, sizes = symbols.raster(np, scale)
+    height = 540 + len(masks_ui)
     text, bits = (Path(__file__).with_name("icons.dat")).read_bytes().split(b"\n", 1)
     masks = np.frombuffer(zlib.decompress(bits), dtype=np.uint8).reshape((270, 432))
     for i, name in enumerate(text.decode("ascii").split()):
@@ -235,10 +243,8 @@ def init():
             (x + 59.5) / 432,
             (y + 39.5) / height,
         )
-    from . import symbols
-
-    rgba[540:, :, 3] = 0.0
-    symbols.fill(rgba, cells, np)
+    rgba[540:, :, 3] = masks_ui
+    cells.update(symbols_uv)
     aliases = {
         "ADD": "ADD",
         "REMOVE": "REMOVE",
@@ -270,11 +276,16 @@ def init():
         "ACTION": "KEYS",
         "NODETREE": "NODES",
     }
-    cells.update({name: cells["UI_" + k] for name, k in aliases.items()})
+    for name, k in aliases.items():
+        base = "UI_" + k
+        cells[name] = cells[base]
+        for size in sizes:
+            cells[name, size] = cells[base, size]
     texture = gpu.types.GPUTexture(
         (432, height), format="RGBA8", data=gpu.types.Buffer("FLOAT", rgba.size, rgba.ravel())
     )
     shader = gpu.shader.from_builtin("IMAGE_COLOR")
+    scale_key = scale
 
 
 def draw(commands):
@@ -284,7 +295,7 @@ def draw(commands):
     by_color = defaultdict(lambda: ([], []))
     for name, x, y, r, b, color in commands:
         pos, uv = by_color[color]
-        u, v, s, t = cells.get(name, cells["NODE"])
+        u, v, s, t = cells.get((name, r - x)) or cells.get(name, cells["NODE"])
         pos.extend(((x, y), (x, b), (r, b), (x, y), (r, b), (r, y)))
         uv.extend(((u, v), (u, t), (s, t), (u, v), (s, t), (s, v)))
     shader.bind()

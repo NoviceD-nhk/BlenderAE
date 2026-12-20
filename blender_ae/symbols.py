@@ -398,10 +398,51 @@ def shapes(np):
     )
 
 
-def fill(rgba, cells, np):
-    h, w = rgba.shape[:2]
-    for i, (symbol, bits) in enumerate(shapes(np)):
-        mask = bits.reshape(36, 4, 36, 4).mean(axis=(1, 3))
-        x, y = 2 + i % 10 * 42, 542 + i // 10 * 40
-        rgba[y : y + 36, x : x + 36, 3] = mask
-        cells["UI_" + symbol] = (x / w, y / h, (x + 36) / w, (y + 36) / h)
+def raster(np, scale):
+    """Integrate symbol coverage at the window's actual icon sizes.
+
+    Averaging the area of each pixel preserves holes and one-pixel strokes.
+    A separate 2px gutter keeps coloured neighbours out of filtered edges.
+    """
+    sizes = sorted(
+        {
+            36,
+            *(
+                round(scale * s * 27 / 24)
+                for s in (10.5, 11, 11.5, 12, 12.5, 13, 13.5, 14, 15, 16, 16.5, 18, 20, 22)
+            ),
+        }
+    )
+    symbols = list(shapes(np))
+    top = 540
+    width = 432
+    layouts = []
+    for n in sizes:
+        cols = width // (n + 2)
+        grid = np.linspace(0, 144, n + 1, dtype=np.float32)
+        base = grid.astype(np.int32)
+        layouts.append((top, cols, n, base, np.minimum(base + 1, 144), grid - base.astype(np.float32)))
+        top += ((len(symbols) + cols - 1) // cols) * (n + 2)
+    mask = np.zeros((top - 540, width), dtype=np.float32)
+    tiles = {}
+    for i, (symbol, bits) in enumerate(symbols):
+        sums = np.pad(bits.cumsum(0, dtype=np.float32).cumsum(1), ((1, 0), (1, 0)))
+        for y0, cols, n, lo, hi, f in layouts:
+            u = lo[None, :]
+            v = lo[:, None]
+            r = hi[None, :]
+            b = hi[:, None]
+            a0 = sums[v, u]
+            a1 = sums[b, u]
+            above = a0 + f * (sums[v, r] - a0)
+            below = a1 + f * (sums[b, r] - a1)
+            table = above + f[:, None] * (below - above)
+            coverage = (table[1:, 1:] - table[1:, :-1]) - (table[:-1, 1:] - table[:-1, :-1])
+            x = 1 + i % cols * (n + 2)
+            y = y0 + 1 + i // cols * (n + 2)
+            mask[y - 540 : y - 540 + n, x : x + n] = coverage * (n / 144) ** 2
+            key = "UI_" + symbol
+            tiles[key, n] = (x / width, y / top, (x + n) / width, (y + n) / top)
+            if n == 36:
+                tiles[key] = tiles[key, n]
+    return mask.clip(0, 1), tiles, sizes

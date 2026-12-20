@@ -204,29 +204,34 @@ def graph(c, x, y, w, h, mode, params=None):
         if params is not None
         else {
             "linear": (0, 0),
-            "ease": (0.33, 0.33),
-            "slow": (0.6, 0.6),
-            "in": (0, 0.66),
-            "out": (0.66, 0),
+            "ease": (0.333, 0.333),
+            "slow": (0.58, 0.58),
+            "in": (0, 0.62),
+            "out": (0.62, 0),
         }[mode]
     )
     pad = 6 if params else 2
-    prev = None
-    for i in range(33):
-        t = i / 32
+    steps = 64 if params else 22
+    points = []
+    for i in range(steps + 1):
+        t = i / steps
         u = t * t * t + 3 * t * (1 - t) * ((1 - t) * l + t * (1 - r))
         v = t * t * (3 - 2 * t)
         pt = (x + pad + (w - pad * 2) * u, y + h - pad - (h - pad * 2) * v)
-        if prev:
-            c.line(*prev, *pt, col, 1.25 if params else 0.95)
-        prev = pt
+        points.append(pt)
+    c.polyline(points, col, 1.25 if params else 1.05)
     if params:
-        for start, delta, py in [
-            (x + pad, l * (w - 2 * pad), y + h - pad),
-            (x + w - pad, -r * (w - 2 * pad), y + pad),
-        ]:
-            c.line(start, py, start + delta, py, ui.DIM, 0.85)
-            c.dot(start + delta, py, 2.1, ui.TEXT)
+        first, last = x + pad, x + w - pad
+        for name, start, end, value, py in (
+            ("ease_out", first, last, l, y + h - pad),
+            ("ease_in", last, first, r, y + pad),
+        ):
+            px = start + (end - start) * value
+            cmd = ("motion_value", name, start, end, 100, "tangent")
+            tint = ui.BLUE if c.hover == cmd else ui.TEXT
+            c.line(start, py, px, py, tint, 0.9)
+            c.dot(px, py, 2.7, tint)
+            c.hit(px - 6, py - 6, 12, 12, *cmd)
 
 
 def draw(c, ctx):
@@ -274,7 +279,7 @@ def draw(c, ctx):
         val = getattr(p, name)
         c.label(13, y, label, ui.TEXT, 10.8)
         left = 50
-        right = w - 45
+        right = w - 56
         c.rect(left, y - 0.8, right - left, 1.6, "222222")
         px = left + min(1, val / limit) * (right - left)
         c.polygon(((px - 5, y - 2), (px, y - 6), (px + 5, y - 2), (px + 5, y + 6), (px - 5, y + 6)), ui.DIM)
@@ -282,7 +287,11 @@ def draw(c, ctx):
             ((px - 4, y - 1), (px, y - 5), (px + 4, y - 1), (px + 4, y + 5), (px - 4, y + 5)), "212121"
         )
         c.hit(left - 6, y - 10, right - left + 12, 20, "motion_value", name, left, right, limit)
-        c.label(w - 8, y, f"{round(val)}" + (" 帧" if name == "stagger" else "%"), ui.TEXT, 10, 37, "RIGHT")
+        from . import toolbar
+        from .timeline import value_field
+
+        ch = toolbar.setting(p, name)
+        value_field(c, w - 49, y, 44, toolbar.OPTIONS, name, ch, 0, val, bg)
         y += min(42, max(23, (h - y - 95) / 3))
     controls = [
         ("UI_NULL", "空对象", "null"),

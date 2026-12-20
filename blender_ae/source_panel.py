@@ -88,16 +88,22 @@ def draw(c, ctx):
         kind = namecol + 4
         size = w
     else:
-        size = w - min(65, w * 0.204)
-        namecol = min(size - 62, w * 0.565)
-        marker = namecol + 20
+        # Reserve enough physical pixels for the resolution at this DPI
+        # before sharing the remaining space with the name and type.
+        digits = 5 if any(max(item.width or 0, item.height or 0) > 9999 for item in records.values()) else 4
+        example = "8" * digits
+        width = ui.text_width(example + "×" + example, round(9.1 * c.scale)) / c.scale
+        size = w - max(56, width + 11)
+        tag = 17 if w < 248 else 20
+        namecol = min(size - tag - 42, w * 0.565)
+        marker = namecol + tag
         kind = marker + 4
     c.rect(0, y, w, 17, "282828")
     for x in (8, namecol, marker, size):
         if x < w:
             c.rect(x, y + 3, 0.7, 11, "131313")
     if not compact:
-        c.icon(namecol + 10, y + 8.5, "UI_LABEL", DIM, 12.3)
+        c.icon((namecol + marker) / 2, y + 8.5, "UI_LABEL", DIM, 12.3)
     for key, label, l, r in (
         ("name", "名称", 10, namecol),
         ("kind", "类型", marker, size),
@@ -141,7 +147,7 @@ def draw(c, ctx):
                     c.rect(x - 4 + k * 2.5, cy - 2.2, 2.4, 4.7, clr)
             c.label(x + 10, cy, item.title, col, 10.6, namecol - x - 12)
             if not compact:
-                c.rect(namecol + 5, y + 4, 9, 9, tint)
+                c.rect((namecol + marker) / 2 - 4.5, y + 4, 9, 9, tint)
                 if item.width and item.height:
                     c.label(size + 4, cy, f"{item.width}×{item.height}", QUIET, 9.1, w - size - 8)
             c.label(kind, cy, item.category, DIM, 10.2, size - kind - 2)

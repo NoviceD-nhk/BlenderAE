@@ -78,6 +78,36 @@ def run():
         yield from gesture(hit(("snap", 4), "MOTION"))
         assert r.obj.location.length < 0.0001
         print("OK anchor", flush=True)
+        xy = hit(("value", "", "ease_in", 0), "MOTION")
+        yield from gesture(xy)
+        assert canvas.typing.get("cmd") == ("value", "", "ease_in", 0), canvas.typing
+        for key in ("SIX", "FIVE", "PERIOD", "FIVE", "RET"):
+            yield from press(key, xy)
+        assert abs(p.ease_in - 65.5) < 0.02, p.ease_in
+        xy = hit(("value", "", "ease_out", 0), "MOTION")
+        yield from gesture(xy, (xy[0] + 55, xy[1]), True)
+        assert abs(p.ease_out - 33) < 0.01
+        yield from gesture(xy, (xy[0] - 36, xy[1]))
+        assert p.ease_out < 30, p.ease_out
+        for attr, sign in [("ease_in", 1), ("ease_out", -1)]:
+            _, panel_m = panel("MOTION")
+            cmd = next(
+                z[-1]
+                for z in panel_m.hits
+                if z[-1][:2] == ("motion_value", attr) and z[-1][-1] == "tangent"
+            )
+            xy = hit(cmd, "MOTION")
+            prior = getattr(p, attr)
+            yield from gesture(xy, (xy[0] + sign * 24, xy[1]))
+            print("TANGENT", attr, prior, getattr(p, attr), flush=True)
+            assert getattr(p, attr) < prior - 4
+        xy = hit(("value", "", "stagger", 0), "MOTION")
+        yield from gesture(xy)
+        for key in ("ONE", "TWO", "RET"):
+            yield from press(key, xy)
+        assert p.stagger == 12, p.stagger
+        assert not paint.errors, paint.errors
+        print("OK motion values and curve tangents", flush=True)
     yield from gesture(hit(("library", "PRESET"), "RIGHT"))
     assert p.library_tab == "PRESET"
     yield from gesture(hit(("effect", "P00.01"), "RIGHT"), hit(("bar", uid)))

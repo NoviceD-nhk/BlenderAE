@@ -119,6 +119,28 @@ def current(ctx):
     return views.get(ctx.area.as_pointer()) if ctx.area else None
 
 
+def normals(points, closed):
+    """One offset per corner so adjacent edges share the same AA fringe."""
+    dirs = []
+    n = len(points)
+    for i, (x, y) in enumerate(points if closed else points[:-1]):
+        u, v = points[(i + 1) % n]
+        length = max(1.0e-8, hypot(u - x, v - y))
+        dirs.append(((v - y) / length, (x - u) / length))
+    if not closed:
+        dirs = [dirs[0], *dirs, dirs[-1]]
+    miter = []
+    pairs = zip(dirs[-1:] + dirs[:-1], dirs) if closed else zip(dirs, dirs[1:])
+    for (a, b), (c, d) in pairs:
+        k = 1.0 / max(0.34, 1 + a * c + b * d)
+        miter.append(((a + c) * k, (b + d) * k))
+    return miter
+
+
+def parallel(points, directions, width):
+    return [(x + u * width, y + v * width) for (x, y), (u, v) in zip(points, directions)]
+
+
 class Canvas:
     def __init__(self, ctx, role):
         self.role = role
@@ -175,12 +197,45 @@ class Canvas:
         self.vertices.extend(((a, b), (a, d), (c, d), (a, b), (c, d), (c, b)))
         self.colors.extend((left, left, right, left, right, right))
 
+    def band(self, inner, outer, col, edge, closed=False):
+        colors = (col, col, edge, col, edge, edge)
+        for i in range(0 if closed else 1, len(inner)):
+            a, b, c, d = inner[i - 1], inner[i], outer[i], outer[i - 1]
+            self.vertices.extend((a, b, c, a, c, d))
+            self.colors.extend(colors)
+
     def polygon(self, coords, color):
         points = [(x * self.scale, self.px_height - y * self.scale) for x, y in coords]
+        if len(points) < 3:
+            return
         col = rgba(color)
+        # The small arrows, grips, diamonds and circles are convex.
+        normal = normals(points, True)
+        area = sum(u * y - v * x for (x, y), (u, v) in zip(points, points[1:] + points[:1]))
+        direction = -0.5 if area > 0 else 0.5
+        inner = parallel(points, normal, -direction)
+        outer = parallel(points, normal, direction)
         for i in range(2, len(points)):
-            self.vertices.extend((points[0], points[i - 1], points[i]))
+            self.vertices.extend((inner[0], inner[i - 1], inner[i]))
             self.colors.extend((col, col, col))
+        self.band(inner, outer, col, (*col[:3], 0.0), True)
+
+    def polyline(self, coords, color, weight=1):
+        points = [(x * self.scale, self.px_height - y * self.scale) for x, y in coords]
+        if len(points) < 2 or weight <= 0:
+            return
+        dirs = normals(points, False)
+        inner = max(0.0, (weight * self.scale - 1) * 0.5)
+        half = inner + 1.0
+        r, g, b, a = rgba(color)
+        col = (r, g, b, a * min(1, weight * self.scale))
+        edge = (r, g, b, 0.0)
+        left = parallel(points, dirs, -inner)
+        right = parallel(points, dirs, inner)
+        if inner:
+            self.band(left, right, col, col)
+        self.band(left, parallel(points, dirs, -half), col, edge)
+        self.band(right, parallel(points, dirs, half), col, edge)
 
     def line(self, x, y, r, b, color, weight=1):
         length = hypot(r - x, b - y)
@@ -216,7 +271,10 @@ class Canvas:
         self.rect(x + w - thick, y, thick, h, color)
 
     def dot(self, x, y, r, col):
-        self.polygon([(x + r * cos(i * tau / 16), y + r * sin(i * tau / 16)) for i in range(16)], col)
+        count = 24 if r * self.scale > 7 else 16
+        self.polygon(
+            [(x + r * cos(i * tau / count), y + r * sin(i * tau / count)) for i in range(count)], col
+        )
 
     def diamond(self, x, y, r, color):
         self.polygon(((x - r, y), (x, y - r), (x + r, y), (x, y + r)), color)

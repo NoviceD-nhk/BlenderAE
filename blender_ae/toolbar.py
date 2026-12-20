@@ -52,6 +52,21 @@ def setting(p, tag):
             lower=0,
             keyable=False,
         )
+    if tag in {"ease_in", "ease_out"}:
+        return Channel(
+            p,
+            tag,
+            "缓入" if tag == "ease_in" else "缓出",
+            step=0.5,
+            unit="%",
+            lower=0,
+            upper=100,
+            keyable=False,
+        )
+    if tag == "stagger":
+        return Channel(
+            p, tag, "间隔", step=0.25, unit=" 帧", lower=0, upper=10000, integer=True, keyable=False
+        )
     if tag == "brush_size":
         return Channel(p, tag, "画笔大小", step=0.25, unit="px", lower=0.01, upper=2000, keyable=False)
     if tag == "brush_hardness":

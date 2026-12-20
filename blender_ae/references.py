@@ -102,6 +102,10 @@ def controls(obj, fx):
         options = (
             [r for r in rows if materials.tree_for(r.obj).nodes.get("BA.Image")] if noise_source else rows
         )
+        if fx.get("kind") == "TIMEWARP":
+            options = [
+                r for r in options if r.kind == "MOVIE" or slot == 0 and r.kind in {"IMAGE", "PSD", "SOLID"}
+            ]
         base = ("本图层", *(r.title for r in options))
         targets = (LOCAL, *(r.name for r in options))
         optional = fallback(fx, slot) == NONE

@@ -23,6 +23,10 @@ I = C.c_int
 PP = C.POINTER(P)
 LOCK = RLock()
 STREAMS = {}
+# Analysis often visits overlapping pairs or short windows. A bounded cache
+# avoids reopening a long film from frame zero on each adjacent sample.
+RECENT = {}
+LIMIT = 48 * 1024 * 1024
 
 
 class Frame(C.Structure):
@@ -207,24 +211,34 @@ def clear():
         for decoder in STREAMS.values():
             decoder.close()
         STREAMS.clear()
+        RECENT.clear()
 
 
-def pixels(image, index):
+def pixels(image, index, size=None):
     path = bpy.path.abspath(image.filepath, library=image.library)
     with LOCK:
-        key = (path, os.stat(path).st_mtime_ns)
+        key = (path, os.stat(path).st_mtime_ns, size)
+        sample = (key, index)
+        if sample in RECENT:
+            result = RECENT[sample] = RECENT.pop(sample)
+            return result
         if key not in STREAMS:
             if len(STREAMS) >= 2:
                 STREAMS.pop(next(iter(STREAMS))).close()
-            STREAMS[key] = Decoder(path)
+            STREAMS[key] = Decoder(path, size=size)
         try:
-            return STREAMS[key].read(index)
+            data = STREAMS[key].read(index)
+            if data.nbytes <= LIMIT:
+                RECENT[sample] = data
+                while len(RECENT) > 24 or sum(a.nbytes for a in RECENT.values()) > LIMIT:
+                    RECENT.pop(next(iter(RECENT)))
+            return data
         except Exception:
             STREAMS.pop(key).close()
             raise
 
 
-def frame_at(scene, row, t):
+def clock_at(scene, row, t):
     from . import animation
 
     if row.remap:
@@ -233,5 +247,9 @@ def frame_at(scene, row, t):
         sec = curves[0].evaluate(t) if curves else seconds.values()[0]
     else:
         sec = (t - row.origin) * 100 / row.stretch / rate(scene)
+    return sec * row.media_fps
+
+
+def frame_at(scene, row, t):
     total = max(1, round(row.media_length * row.media_fps / rate(scene)))
-    return max(0, min(total - 1, math.floor(sec * row.media_fps + 0.00001)))
+    return max(0, min(total - 1, math.floor(clock_at(scene, row, t) + 0.00001)))

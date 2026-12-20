@@ -591,6 +591,8 @@ def fx_controls(n, *, shown=False):
                 from . import temporal
 
                 temporal.control(n, ch)
+                if shown and not temporal.shown(n, ch.label):
+                    continue
             if n.node_tree.get("bae_lumetri"):
                 if (
                     shown

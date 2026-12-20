@@ -107,7 +107,7 @@ def frame_start(scene, *args):
 
 @persistent
 def invalidate(*_):
-    from . import dynamics, film, footage, preview, tone_scope, waveworld
+    from . import dynamics, film, footage, motion_map, preview, tone_scope, waveworld
 
     tracking.cancel_all()
     viewer.state.clear()
@@ -117,6 +117,7 @@ def invalidate(*_):
     dynamics.clear()
     waveworld.clear()
     film.clear()
+    motion_map.clear()
     preview.reset()
     footage.reset()
     tone_scope.clear()

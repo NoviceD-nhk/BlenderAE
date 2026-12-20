@@ -98,7 +98,11 @@ def refresh(scene, row):
         kind = fx.node_tree.get("bae_local_data")
         if not kind:
             continue
-        if kind == "COLOR_STATS":
+        if kind == "MOTION":
+            from . import motion_map
+
+            motion_map.update(scene, row, fx)
+        elif kind == "COLOR_STATS":
             from . import color_stats
 
             color_stats.update(scene, row, fx)

@@ -87,7 +87,8 @@ for code in catalog.FILTERS["timefx"]:
         f["最大移位时间"].set(0, 1)
         require(center(5), base[0])
     elif code == "E19.07":
-        require(center(5), (base[2] + base[3]) / 2)
+        require(center(5), (3 * base[2] + base[3]) / 4)
+        require(center(4), (base[1] + 3 * base[2]) / 4)
         f["调整时间方式"].set(0, 2)
         f["源帧"].set(0, 1)
         require(center(5), base[1])

@@ -257,7 +257,15 @@
 「残影」直接读取视频的前后帧，可调正负时间、数量、起始强度、衰减和七种运算。若动画来自图层的位置，请先把动画放进独立画面的预合成，再给外层加残影。普通静帧自身没有帧间运动。这样可以分别控制物体运动和它的残影。详见 [Adobe 时间效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/time-effects.html)。
 
 - 视频使用多个独立的图像时间偏移，独立画面预合成使用各自的动画时间曲线。图层上的时钟参数可以直接拖动、输入和打帧。预合成内部的位置和颜色可以跨帧取样，外层先前效果的动画按当前时刻计算。时间效果不会改变音轨。
-- 「残影」最多 8 个，「CC 宽泛时间」前后各最多 5 帧，时间置换使用 9 个时间位置插值。颜色稳定器可手动设置参考帧。「像素运动模糊」「时间扭曲」的像素运动、果冻效应修复和摄像机抖动消除使用局部亮度梯度估计，适合小位移。高速运动、遮挡或镜头切换时可能出现重影。参照 [Adobe 模糊和锐化](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/blur-sharpen-effects.html)及[颜色校正说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)。
+- 「残影」最多 8 个，「CC 宽泛时间」前后各最多 5 帧，时间置换使用 9 个时间位置插值。颜色稳定器可手动设置参考帧。参照 [Adobe 模糊和锐化](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/blur-sharpen-effects.html)及[颜色校正说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)。
+
+### 时间扭曲与像素运动
+
+- 选中视频，添加「时间扭曲」。速度默认 50%，可改用「源帧」打关键帧。全帧保持上一帧，帧混合按时间加权，像素运动先匹配两个源帧的位置，再在中间时刻合成。速度为 50% 时，帧混合和像素运动在相邻帧的 1/4 与 3/4 处取样。速度也能打帧，目前按该时刻的速度乘局部时间计算。
+- 视频可指定一张图、一段视频或纯色层作「遮罩图层」，分别计算前景和背景的位移。可显示遮罩、前景或背景，亮度和 Alpha 均可反转。「变形图层」可从另一视频读取运动。在「源裁剪」中调整每边像素数，边界之外延用边缘像素。同层普通蒙版不裁剪时间扭曲的结果，需要时先预合成。
+- 「像素运动模糊」和时间扭曲的「启用运动模糊」使用 2 至 9 个快门采样。手动控制角度，或跟随合成的快门时间和 EEVEE 运动模糊步数。摄像机抖动消除使用对齐前后帧的近似方法。
+- [果冻效应修复](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/rolling-shutter-repair.html)的「变形」跟踪稀疏角点并拟合平面运动。「像素运动」适合不同区域朝不同方向移动的镜头。先选扫描方向，再调整果冻效应率，观察倾斜的竖线是否恢复。
+- 视频分析使用原始素材，按矢量详细信息限制分析尺寸，最长边最多 608 像素。渲染以实际素材分辨率取样。运动估计在内存里完成，无须导出逐帧文件。独立预合成和无法读取的源用局部梯度估计。高速旋转、遮挡、重复纹理或镜头切换仍可能出现重影，参考层读取源像素，不含它的效果栈。
 
 ## 取色与颜色校正
 

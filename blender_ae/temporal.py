@@ -48,6 +48,18 @@ def control(fx, ch):
             ch.custom = True
 
 
+def shown(fx, label):
+    if fx["kind"] == "ROLLING_REPAIR" and (mode := fx.inputs.get("方法")):
+        if label == "详细分析":
+            return mode.default_value == 1
+        if label in {"像素运动细节", "其他平滑度"}:
+            return mode.default_value == 2
+    if fx["kind"] in {"PIXEL_MOTION", "TIMEWARP"}:
+        if label in {"快门角度", "快门采样"} and (mode := fx.inputs.get("快门控制")):
+            return mode.default_value == 1
+    return True
+
+
 def tasks(fx):
     for s in fx.inputs:
         tag = fx.node_tree.get("bae_schedule_" + s.name)
@@ -101,6 +113,15 @@ def split(taps, tree):
                 node.node_tree["bae_sample_clock"] = True
 
 
+def warp_time(t, p):
+    if p["method"] != 1:
+        return p["source"]
+    # Speed retimes frame centres. At 50% the two interior samples are
+    # quarter and three-quarter frames. Whole Frames holds the prior image.
+    offset = 0.5 if p.get("interpolation", 1) != 1 else 0
+    return (t + offset) * p["speed"] * 0.01 - offset
+
+
 def evaluate(kind, i, t, fps, p):
     if kind == "ECHO":
         return t + i * p["delay"] * fps
@@ -109,7 +130,7 @@ def evaluate(kind, i, t, fps, p):
     if kind == "POSTERIZE_TIME":
         return math.floor(t * p["rate"] / fps + 1e-6) * fps / p["rate"]
     if kind == "TIMEWARP":
-        target = t * p["speed"] / 100 if p["method"] == 1 else p["source"]
+        target = warp_time(t, p)
         return math.floor(target + 1.0e-5) + i
     if kind == "DISPLACE_TIME":
         return t + i / 4 * p["length"] * fps
@@ -124,7 +145,7 @@ def evaluate(kind, i, t, fps, p):
     return t + i
 
 
-def formula(kind, i, f):
+def formula(kind, i, f, center=False):
     if kind == "ECHO":
         return f"clock+{i}*delay*{f}"
     if kind == "TIME_DIFF":
@@ -132,7 +153,10 @@ def formula(kind, i, f):
     if kind == "POSTERIZE_TIME":
         return f"floor(clock*rate/{f}+.000001)*{f}/rate"
     if kind == "TIMEWARP":
-        return f"floor((clock*speed*.01 if method==1 else source)+.00001)+{i}"
+        speed = (
+            "(clock+.5*(interpolation>1))*speed*.01-.5*(interpolation>1)" if center else "clock*speed*.01"
+        )
+        return f"floor(({speed} if method==1 else source)+.00001)+{i}"
     if kind == "DISPLACE_TIME":
         return f"clock+{i / 4:.3g}*length*{f}"
     if kind == "FORCE_BLUR":
@@ -159,7 +183,9 @@ def bind_movie(mat, fx, tex, index):
     if not clock:
         return
     source = fx["kind"]
-    expression = formula(source, index, f"{fps:.9g}").replace("clock", "(" + clock + ")")
+    expression = formula(source, index, f"{fps:.9g}", bool(fx.node_tree.get("bae_schedule_方法"))).replace(
+        "clock", "(" + clock + ")"
+    )
     for _, tag, prop in tasks(fx):
         if tag in expression:
             bind_value(driver, mat, prop, tag)
@@ -204,6 +230,22 @@ def write_times(mat, fx, samplers, base, scene):
 
 
 def sync_clock(obj, fx, scene):
+    if "合成快门" in fx.inputs:
+        scene = scene or references.scene_of(obj)
+        if scene:
+            for label, path in (
+                ("合成快门", "render.motion_blur_shutter"),
+                ("合成快门采样", "eevee.motion_blur_steps"),
+            ):
+                driver = fx.inputs[label].driver_add("default_value").driver
+                engine.clear_variables(driver)
+                var = driver.variables.new()
+                var.type = "SINGLE_PROP"
+                var.name = "shutter"
+                var.targets[0].id_type = "SCENE"
+                var.targets[0].id = scene
+                var.targets[0].data_path = path
+                driver.expression = "shutter"
     socket = fx.inputs.get("源时间（帧）")
     if not socket:
         return

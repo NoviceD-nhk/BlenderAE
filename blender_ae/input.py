@@ -308,6 +308,7 @@ def move(op, ctx, event, x, y):
         op.target = next((uid for t, b, uid in c.row_hits if t <= y < b), None)
         ui.drag["reorder"] = op.target
     elif kind in {"bar", "trim"}:
+        ui.drag["timing"] = True
         delta = nearest(dx / c.track.px)
         for uid, span in op.origins.items():
             row = p.layers[uid]

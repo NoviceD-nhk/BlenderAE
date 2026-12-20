@@ -8,6 +8,7 @@ import math
 import tempfile
 import uuid
 import wave
+from contextlib import contextmanager
 from pathlib import Path
 
 import bpy
@@ -272,12 +273,23 @@ def generate(scene, row, items):
 
 
 def drop(sound):
-    if sound and not sound.users and sound.get(BAKED):
+    from . import audio_time
+
+    if not sound or sound.users:
+        return
+    if sound.get(audio_time.RESULT):
+        source = sound.get(audio_time.SOURCE)
+        bpy.data.sounds.remove(sound)
+        drop(source)
+    elif sound.get(BAKED):
         bpy.data.sounds.remove(sound)
 
 
 def attach(scene, obj, sound, frame):
     """Share immutable PCM across precomps. The next edit replaces one sound."""
+    from . import audio_time
+
+    sound = audio_time.original(sound)
     with tempfile.TemporaryDirectory(prefix="bae-sync-", dir=bpy.app.tempdir) as tmp:
         if sound.packed_file:
             path = Path(tmp) / ("track" + (Path(sound.filepath).suffix or ".wav"))
@@ -294,21 +306,27 @@ def attach(scene, obj, sound, frame):
         return strip
 
 
-def install(scene, row, data, digest):
+@contextmanager
+def file_from_blocks(blocks, digest):
     import numpy as np
+
+    with tempfile.TemporaryDirectory(prefix="bae-audio-", dir=bpy.app.tempdir) as tmp:
+        path = Path(tmp) / ("audio-" + digest + ".wav")
+        with wave.open(str(path), "wb") as stream:
+            stream.setparams((2, 2, RATE, 0, "NONE", "not compressed"))
+            for block in blocks:
+                pcm = np.rint(np.clip(block, -1, 1) * 32767).astype("<i2")
+                stream.writeframesraw(pcm.tobytes())
+        yield path
+
+
+def install(scene, row, data, digest):
 
     strip = engine.sound_strip(scene, row)
     old = strip.sound if strip else None
     # Blender's sound loader takes a filename. Delete it after packing, only
     # switch the strip after the new sound has been read completely.
-    with tempfile.TemporaryDirectory(prefix="bae-audio-", dir=bpy.app.tempdir) as tmp:
-        path = Path(tmp) / ("audio-" + digest + ".wav")
-        with wave.open(str(path), "wb") as stream:
-            stream.setparams((2, 2, RATE, 0, "NONE", "not compressed"))
-            for i in range(0, len(data), RATE):
-                block = data[i : i + RATE]
-                pcm = np.rint(np.clip(block, -1, 1) * 32767).astype("<i2")
-                stream.writeframesraw(pcm.tobytes())
+    with file_from_blocks((data[i : i + RATE] for i in range(0, len(data), RATE)), digest) as path:
         created = strip is None
         if created:
             strip = engine.attach_audio(scene, row.obj, str(path), nearest(row.origin))
@@ -337,12 +355,14 @@ def install(scene, row, data, digest):
 
 
 def sync(scene, row):
+    from . import audio_time
+
     items = stack(row.obj)
     strip = engine.sound_strip(scene, row)
     original = row.obj.get(ORIGINAL)
     enabled = any(e["on"] for e in items)
     if not enabled or (not original and not any(e["code"] == TONE and e["on"] for e in items)):
-        if strip and strip.sound.get(BAKED):
+        if strip and audio_time.original(strip.sound).get(BAKED):
             old = strip.sound
             if original:
                 strip.sound = original
@@ -355,7 +375,7 @@ def sync(scene, row):
             del row.obj[ORIGINAL]
         return
     digest = signature(scene, row, items)
-    if strip and strip.sound.get(BAKED) == digest:
+    if strip and audio_time.original(strip.sound).get(BAKED) == digest:
         return
     data = generate(scene, row, items)
     install(scene, row, data, digest)
@@ -428,6 +448,8 @@ def remove_controls(obj, item):
 def add(scene, row, code):
     if not row or row.locked or not row.obj:
         raise ValueError("请先选择未锁定的图层")
+    from . import audio_time
+
     is_preset = code in PRESETS
     kind = TONE if is_preset else code
     if is_preset and scene.frame_current >= row.end:
@@ -437,8 +459,8 @@ def add(scene, row, code):
     items = stack(obj)
     if kind != TONE and not strip and not any(e["code"] == TONE for e in items):
         raise ValueError("请先选择含声音的视频或音频图层，或添加「音调」")
-    if strip and not strip.sound.get(BAKED):
-        obj[ORIGINAL] = strip.sound
+    if strip and not audio_time.original(strip.sound).get(BAKED):
+        obj[ORIGINAL] = audio_time.original(strip.sound)
     e = {"code": kind, "id": uuid.uuid4().hex[:12], "on": True}
     if is_preset:
         e["preset"] = code

@@ -292,8 +292,17 @@ def update_media(scene, path, child, obj):
     strip = scene.sequence_editor and scene.sequence_editor.strips.get(obj.get("bae_strip", ""))
     if not strip:
         return
-    if any(r.remap or not permitted(sc, r) for sc, r in path) or child.remap:
+    if any(not permitted(sc, r) for sc, r in path) or not permitted(child.id_data, child):
         strip.mute = True
+        return
+    from . import audio_time
+
+    strip.mute = False
+    if child.kind == "SOUND":
+        driver = strip.driver_add("volume").driver
+        engine.bind(driver, obj, "color[3]", "gain")
+        driver.expression = "gain"
+    if audio_time.sync(strip, path + [(child.id_data, child)]):
         return
     low, high = -1e8, 1e8
     scale, offset = 1, 0
@@ -303,7 +312,7 @@ def update_media(scene, path, child, obj):
         scale, offset = scale * k, (offset - row.origin) * k + row.source.frame_start
     low = max(low, (child.first - offset) / scale)
     high = min(high, (child.end - offset) / scale)
-    strip.mute = high <= low or not permitted(path[-1][1].source, child)
+    strip.mute = high <= low
     if strip.mute:
         return
     origin = nearest((child.origin - offset) / scale)
@@ -318,10 +327,6 @@ def update_media(scene, path, child, obj):
             strip.retiming_keys[-1].timeline_frame = origin + dur
     strip.right_handle = nearest(high)
     strip.left_handle = nearest(low)
-    if child.kind == "SOUND":
-        driver = strip.driver_add("volume").driver
-        engine.bind(driver, obj, "color[3]", "gain")
-        driver.expression = "gain"
 
 
 def spawn(scene, parent, path, collection):
@@ -631,9 +636,11 @@ def nest(scene, title):
             if strip:
                 from . import audiofx
 
-                inner.sound = audiofx.attach(src, obj, strip.sound, nearest(inner.origin - first)).name
+                sound = strip.sound
+                inner.sound = audiofx.attach(src, obj, sound, nearest(inner.origin - first)).name
                 strip.driver_remove("volume")
                 scene.sequence_editor.strips.remove(strip)
+                audiofx.drop(sound)
             else:
                 inner.sound = ""
         engine.change_span(src, inner, Span.read(inner).shift(-first))

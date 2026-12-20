@@ -362,19 +362,22 @@ def load(scene, path, first=None):
 def update_media(scene, row):
     strip = sound_strip(scene, row)
     if strip:
-        offset = nearest(row.origin)
-        keys = strip.retiming_keys
-        keys.reset()
-        strip.content_start = offset
-        strip.left_handle = offset
-        strip.right_handle = offset + max(1, strip.content_duration)
-        if abs(row.stretch - 100) > 0.001 and strip.content_duration > 1:
-            duration = max(1, nearest(strip.content_duration * row.stretch / 100))
-            keys.add(timeline_frame=offset)
-            if len(keys) >= 2:
-                keys[-1].timeline_frame = offset + duration
-        strip.right_handle = min(row.end, offset + strip.content_duration)
-        strip.left_handle = min(row.first, strip.right_handle - 1)
+        from . import audio_time
+
+        if not audio_time.sync(strip, [(scene, row)]):
+            offset = nearest(row.origin)
+            keys = strip.retiming_keys
+            keys.reset()
+            strip.content_start = offset
+            strip.left_handle = offset
+            strip.right_handle = offset + max(1, strip.content_duration)
+            if abs(row.stretch - 100) > 0.001 and strip.content_duration > 1:
+                duration = max(1, nearest(strip.content_duration * row.stretch / 100))
+                keys.add(timeline_frame=offset)
+                if len(keys) >= 2:
+                    keys[-1].timeline_frame = offset + duration
+            strip.right_handle = min(row.end, offset + strip.content_duration)
+            strip.left_handle = min(row.first, strip.right_handle - 1)
         if row.kind == "SOUND":
             # A strip is owned by a scene. Drive volume from this layer's object.
             fc = strip.driver_add("volume")
@@ -484,7 +487,7 @@ def refresh(scene):
                 r.obj.delta_location.z = z
         strip = sound_strip(scene, r)
         if strip:
-            strip.mute = not enabled or r.remap
+            strip.mute = not enabled
     switch_camera(scene)
     from . import markers
 
@@ -808,7 +811,9 @@ def set_parent(row, parent):
 
 
 def remap(scene, row):
-    if row.kind not in {"COMP", "MOVIE", "FLAT"} and not (row.obj and row.obj.get("bae_exr_sequence")):
+    if row.kind not in {"COMP", "MOVIE", "FLAT", "SOUND"} and not (
+        row.obj and row.obj.get("bae_exr_sequence")
+    ):
         raise ValueError("普通物体请先预合成")
     o = row.obj
     if row.remap:

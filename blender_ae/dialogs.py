@@ -27,10 +27,15 @@ def finish(ctx, *, sync=True):
             from . import audiofx
 
             audiofx.sync(scene, row)
-        if row.remap and row.source:
-            from . import compositions
+        if row.remap or (row.obj and row.obj.get("bae_time_pending")):
+            if row.sound:
+                engine.update_media(scene, row)
+            if row.source:
+                from . import compositions
 
-            compositions.retime(scene, row)
+                compositions.retime(scene, row)
+            if row.obj and "bae_time_pending" in row.obj:
+                del row.obj["bae_time_pending"]
     for row in scene.bae.layers:
         for fx in materials.effects(row.obj):
             if fx.node_tree.get("bae_inputs"):

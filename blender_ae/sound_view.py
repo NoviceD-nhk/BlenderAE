@@ -10,7 +10,7 @@ from pathlib import Path
 
 import bpy
 
-from . import animation, audiofx, engine, layerfx, materials
+from . import animation, audio_time, audiofx, engine, layerfx, materials
 from .deform import new_socket
 from .shaderfx import Shader
 from .timing import rate
@@ -44,7 +44,7 @@ def tracks(scene):
         if row.obj and row.sound:
             strip = engine.sound_strip(scene, row)
             if strip and strip.sound:
-                yield row, row.obj.get(audiofx.ORIGINAL) or strip.sound
+                yield row, row.obj.get(audiofx.ORIGINAL) or audio_time.original(strip.sound)
 
 
 def sound_id(sound):

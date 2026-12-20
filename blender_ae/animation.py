@@ -290,8 +290,16 @@ def channels(row):
     obj = row.obj if row else None
     if not obj:
         return {}
+
+    def with_time(channels):
+        if row.remap:
+            channels["M"] = Channel(
+                obj, "bae_seconds", "时间重映射", step=0.01, unit="s", lower=0, custom=True
+            )
+        return channels
+
     if row.kind == "SOUND":
-        return {"T": Channel(obj, "color", "音量", (3,), 100, 0.5, "%", 0, 100, True)}
+        return with_time({"T": Channel(obj, "color", "音量", (3,), 100, 0.5, "%", 0, 100, True)})
     if row.kind == "ADJUST" and obj.type != "MESH":
         return {"T": Channel(obj, "color", "不透明度", (3,), 100, 0.5, "%", 0, 100, True)}
     xyz = (0, 1, 2)
@@ -313,12 +321,9 @@ def channels(row):
         result["T"] = Channel(obj.data, "energy", "功率", step=2, unit="W", lower=0)
     elif row.kind == "CAMERA":
         result["T"] = Channel(obj.data, "lens", "焦距", step=0.25, unit="mm", lower=1)
-    elif (
-        row.kind not in {"NULL", "COMP", "FIELD"} and obj.active_material and obj.active_material.get("bae")
-    ):
+    elif row.kind not in {"NULL", "FIELD"} and obj.active_material and obj.active_material.get("bae"):
         result["T"] = Channel(obj, "color", "不透明度", (3,), 100, 0.5, "%", 0, 100, True)
-    if row.remap:
-        result["M"] = Channel(obj, "bae_seconds", "时间重映射", step=0.01, unit="s", lower=0, custom=True)
+    with_time(result)
     if obj.type == "MESH":
         from . import deform
 

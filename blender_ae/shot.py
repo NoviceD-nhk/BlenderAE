@@ -112,6 +112,15 @@ class Analysis:
     def add(self, frame, image):
         index = frame - self.first
         step = self.tr.advance(image)
+        # Keep both endpoints for late-arriving features. This lets a point
+        # edit refit the motion without opening or decoding the movie again.
+        prior = self.samples[self.prev]
+        added = ~np.isin(step.ids, prior[:, 0])
+        if added.any():
+            self.samples[self.prev] = np.vstack((prior, np.c_[step.ids[added], step.a[added]]))
+        self.record(index, step)
+
+    def record(self, index, step):
         i = self.prev
         for model in range(4):
             if model >= step.model:
@@ -180,6 +189,45 @@ class Shot:
                 self.views.popitem(last=False)
             self.views[params] = View(self, *params)
         return self.views[params]
+
+
+def without(result, excluded, only=None):
+    """Remove selected observations. Fit a fresh path before swapping stored data."""
+    if result.ref != 0:
+        raise ValueError("此分析的参考帧不在片头")
+    frames = []
+    keep_ids = np.asarray(tuple(excluded), int)
+    for i in range(result.n):
+        raw = result.samples(i)
+        if only is None or i == only:
+            raw = raw[~np.isin(raw[:, 0], keep_ids)]
+        frames.append(raw)
+    new = Analysis(result.size, result.first, result.first + result.n - 1, result.first)
+    new.prev = 0
+    new.samples[0] = frames[0]
+    new.metrics[0] = (len(frames[0]), ft.PERSPECTIVE, 0)
+    for i, (left, right) in enumerate(zip(frames, frames[1:]), 1):
+        ids, a, b = np.intersect1d(left[:, 0], right[:, 0], return_indices=True, assume_unique=True)
+        if len(ids) < 3:
+            raise ValueError("删除后没有足够的连续跟踪点，请少选一些")
+        x, y = left[a, 1:], right[b, 1:]
+        model = ft.PERSPECTIVE
+        while model >= ft.SHIFT:
+            h, keep, used = ft.robust(x, y, model, threshold=1.8)
+            if keep.sum() >= 2 and ft.plausible(h, result.size):
+                break
+            model = used - 1
+        else:
+            raise ValueError("删除后无法可靠估计画面运动，已保留原分析")
+        new.record(i, ft.Step(h, used, x, y, ids, keep))
+        new.samples[i] = right
+    revised = new.finish()
+    ignored = result.data.get("ignored", np.empty((0, 2), np.int32))
+    if only is not None:
+        ignored = np.vstack((ignored, np.c_[np.full(len(keep_ids), only), keep_ids])).astype(np.int32)
+    if len(ignored):
+        revised.data["ignored"] = ignored
+    return revised
 
 
 def smooth(points, sigma):

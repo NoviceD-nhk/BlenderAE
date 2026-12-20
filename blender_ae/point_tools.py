@@ -63,8 +63,14 @@ def activate(scene, tool, modifier=""):
         )
     ):
         raise ValueError("请先选择未锁定的图片、视频、纯色或平面形状图层")
-    if tool == "POINT" and not animation.resolve(r, modifier):
-        raise ValueError("找不到这个位置参数")
+    if tool == "POINT":
+        channel = animation.resolve(r, modifier)
+        if not channel:
+            raise ValueError("找不到这个位置参数")
+        if channel.label == "定位点":
+            from . import feature_edits
+
+            feature_edits.manual(r, modifier)
     if tool == "CORNER":
         mod = r.obj.modifiers.get(modifier)
         if not mod or layerfx.kind_of(mod) not in layerfx.CORNERS | {"PATH_TEXT"} or not mod.show_viewport:

@@ -4,7 +4,7 @@
 import numpy as np
 from mathutils import Euler, Matrix
 
-from . import animation, engine, film, shot, structure, tracking
+from . import animation, engine, feature_edits, film, shot, structure, tracking
 
 METHOD = ("自动检测", "常规场景", "大致平坦", "三脚架摇摄")
 FOLLOW = "跟踪底片 · "
@@ -20,6 +20,8 @@ def solve(result, config):
         raise ValueError("镜头解算退化，请检查视角或跟踪点") from exc
     values["input"] = np.array((config["解算方法"], config["水平视角"], config["镜头类型"]))
     result.data.update(values)
+    if "ground" in result.data and not np.isin(result.data["ground"], values["solved_ids"]).all():
+        del result.data["ground"]
 
 
 def describe(tree, result, scale):
@@ -63,6 +65,7 @@ def choose(result, i, xy):
     inside = (
         np.isfinite(points).all(axis=1) & (points >= 0.0).all(axis=1) & (points < result.size).all(axis=1)
     )
+    inside &= feature_edits.visible(result, i)
     if not inside.any():
         raise ValueError("此帧内没有已解算的跟踪点")
     distance = np.linalg.norm(points - xy, axis=1)
@@ -133,10 +136,18 @@ def write_camera(scene, row, tree, result):
     d = result.data
     rotations = d["rotation"][ids].transpose(0, 2, 1)
     centers = -(rotations @ d["translation"][ids, :, None])[..., 0]
-    coords = origin + depth * (centers @ axes.T)
+    source_origin = origin
+    transform = np.eye(3)
+    if "ground" in d:
+        indices = feature_edits.indices(result, tuple(d["ground"]))
+        center, reference = feature_edits.frame((d["xyz"][indices] @ axes.T) * depth)
+        transform = reference.T
+        origin = -(transform @ center)
+    world = transform @ axes
+    coords = origin + depth * (centers @ world.T)
     previous = Euler((0.0, 0.0, 0.0), "XYZ")
     angles = []
-    for mat in axes @ rotations @ axes.T:
+    for mat in world @ rotations @ axes.T:
         previous = Matrix(mat.tolist()).to_euler("XYZ", previous)
         angles.append(tuple(previous))
     lens = 36.0 * depth / scene.bae.width
@@ -147,15 +158,15 @@ def write_camera(scene, row, tree, result):
     try:
         cam = new.obj
         cam.data.lens = lens
-        cam.data.shift_x = -origin[0] / scene.bae.width
-        cam.data.shift_y = -origin[1] / scene.bae.width
+        cam.data.shift_x = -source_origin[0] / scene.bae.width
+        cam.data.shift_y = -source_origin[1] / scene.bae.width
         scale = max(5.0, float(d["xyz"][:, 2].max() + 2.0))
         cam.data.clip_end = max(cam.data.clip_end, depth * scale * 2.0 + 10.0)
         cam.data.clip_start = min(cam.data.clip_start, depth * 0.002)
         cam["bae_tracked_source"] = uid
         cam["bae_result"] = tree["bae_shot_id"]
         cam["bae_origin"] = origin.tolist()
-        cam["bae_axes"] = (axes * depth).ravel().tolist()
+        cam["bae_axes"] = (world * depth).ravel().tolist()
         ch = animation.channels(new)
         tracking.bake(ch["P"], frames, coords)
         tracking.bake(ch["R"], frames, angles)
@@ -164,7 +175,7 @@ def write_camera(scene, row, tree, result):
             # Perspective ignores camera object scale. Its Z scale moves the child
             # plate by the matching optical distance without scaling the picture.
             tracking.bake(ch["S"], frames, np.c_[np.ones((len(ids), 2)), zoom])
-        bind(src, cam, origin, scale)
+        bind(src, cam, source_origin, scale)
         sync(scene)
         scene.frame_set(scene.frame_current)
         return new
@@ -194,14 +205,26 @@ def export(scene, row, m, task):
         None,
     )
     i = result.index(film.frame_at(scene, row, scene.frame_current_final))
-    target = tracking.values(m, scene.frame_current_final)["定位点"]
-    index = choose(result, i, (target[:2] / row.obj["bae_size"] + 0.5) * result.size)
+    selected = feature_edits.selection(tree)
+    if selected:
+        indices = feature_edits.indices(result, selected)
+    else:
+        target = tracking.values(m, scene.frame_current_final)["定位点"]
+        indices = [choose(result, i, (target[:2] / row.obj["bae_size"] + 0.5) * result.size)]
     first, duration = row.first, row.end - row.first
+    if len(indices) >= 3:
+        feature_edits.frame(result.data["xyz"][indices])
     if not camera:
         camera = write_camera(scene, row, tree, result)
     origin = np.array(camera.obj["bae_origin"])
     world = np.array(camera.obj["bae_axes"]).reshape(3, 3)
-    point = origin + world @ result.data["xyz"][index]
+    points = result.data["xyz"][indices] @ world.T
+    orientation = None
+    if len(points) >= 3:
+        center, orientation = feature_edits.frame(points)
+    else:
+        center = points.mean(axis=0)
+    point = origin + center
     kind, title = {
         "landmark": ("NULL", "跟踪定位点"),
         "solid": ("SOLID", "跟踪纯色"),
@@ -210,7 +233,10 @@ def export(scene, row, m, task):
     width = scene.bae.width * 0.12
     output = engine.create(scene, kind, title, first=first, duration=duration, size=(width, width))
     output.obj.location = point
-    output.obj["bae_feature"] = int(result.data["solved_ids"][index])
+    if orientation is not None:
+        output.obj.rotation_euler = Matrix(orientation.tolist()).to_euler("XYZ")
+    output.obj["bae_feature"] = int(result.data["solved_ids"][indices[0]])
+    output.obj["bae_features"] = [int(k) for k in result.data["solved_ids"][indices]]
     if kind == "TEXT":
         output.obj.data.size = width * 0.55
     if kind == "NULL":

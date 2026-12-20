@@ -8,11 +8,9 @@ from pathlib import Path
 import bpy
 import numpy as np
 from bpy.props import StringProperty
-from mathutils import Vector
 
 from . import (
     animation,
-    canvas,
     deform,
     engine,
     film,
@@ -80,9 +78,11 @@ def decorate(t, s, ch):
 def visible(controls):
     """Keep conditional options out of the panel, preserving their values and keys."""
     opts = {ch.label: ch.values()[0] for _, ch in controls}
-    if "取景" not in opts:
-        return controls
     disabled = set()
+    if not opts.get("显示跟踪点", True):
+        disabled.update(("跟踪点大小", "跨时间自动删除点", "跟踪点类型"))
+    if "取景" not in opts:
+        return [(k, ch) for k, ch in controls if ch.label not in disabled]
     goal = opts.get("目标", 1)
     if goal != 1:
         disabled.update(("取景", "附加缩放", "最大缩放", "动作安全边距", "更少的裁剪 ↔ 平滑更多"))
@@ -180,6 +180,11 @@ def add(obj, kind):
             g.parameter("跟踪点大小", 2.0, 1, 10)
             g.point("定位点", 0.0, 0.0)
         g.boolean("详细分析")
+        if kind == STABILIZE:
+            g.boolean("显示跟踪点")
+            g.parameter("跟踪点大小", 2.0, 1, 10)
+        if kind in {STABILIZE, CAMERA}:
+            g.boolean("跨时间自动删除点", True)
         m = g.put(obj, data)
     except Exception:
         auxiliary = warp.data_object(g.t)
@@ -429,6 +434,9 @@ def complete(scene, row, m, path, analysis):
     if not m.node_group.get("bae_tracking"):
         raise ValueError("效果已变化")
     t = m.node_group
+    from . import feature_edits
+
+    feature_edits.select(t, ())
     shot.save(t, result)
     t["bae_analysis"] = f"{path}|{os.stat(path).st_mtime_ns}"
     t["bae_error"] = float(result.metrics[:, 2].mean())
@@ -588,6 +596,9 @@ def cancel_all():
         task["cancel"] = True
         task["frames"].close()
     JOBS.clear()
+    from . import track_points
+
+    track_points.lasso.clear()
     shot.CACHE.clear()
 
 
@@ -606,9 +617,35 @@ def panel(c, y, w, row, m):
     c.btn(90, y, 68, 18, title, "track", m.name, "analyze", bg=None, col=BLUE, size=10)
     if kind in {PLANAR, SHAPE}:
         c.btn(163, y, 67, 18, "钢笔路径", "tool", "PEN", bg=None, col=BLUE, size=10)
+    from . import feature_edits
+
     if kind == CAMERA and count and not task:
         c.btn(163, y, 72, 18, "重新解算", "track", m.name, "solve", bg=None, col=BLUE, size=10)
     y += 21
+    if count and kind in {CAMERA, STABILIZE} and not task:
+        options = controls(m)
+        if "显示跟踪点" in options and options["显示跟踪点"].values()[0]:
+            picked = feature_edits.selection(t)
+            if picked:
+                c.label(17, y + 9, f"已选 {len(picked)} 点", GOLD, 9.5, 72)
+                c.btn(90, y, 52, 18, "删除点", "track", m.name, "drop", bg=None, col=BLUE, size=10)
+                if kind == CAMERA and len(picked) >= 3:
+                    c.btn(
+                        146,
+                        y,
+                        111,
+                        18,
+                        "设定地面和原点",
+                        "track",
+                        m.name,
+                        "ground",
+                        bg=None,
+                        col=BLUE,
+                        size=10,
+                    )
+            else:
+                c.label(17, y + 9, "单击选点    Shift 加选或圈选", DIM, 9.5, w - 31)
+            y += 21
     if task:
         message = task["message"]
     elif t.get("bae_note"):
@@ -665,57 +702,11 @@ def panel(c, y, w, row, m):
 
 
 def draw(ctx, row):
-    if not row or not row.obj or not row.obj.get("bae_tracker") or ctx.scene.bae.tab != "FX":
-        return
-    from bpy_extras.view3d_utils import location_3d_to_region_2d
+    from . import track_points
 
-    from .point_tools import anchor
-
-    for m in row.obj.modifiers:
-        if layerfx.kind_of(m) not in {CAMERA, PLANAR, SHAPE} or not m.show_viewport:
-            continue
-        result = shot.get(m.node_group)
-        if not result:
-            continue
-        opts = values(m, ctx.scene.frame_current_final)
-        if not opts.get("显示跟踪点"):
-            continue
-        i = result.index(film.frame_at(ctx.scene, row, ctx.scene.frame_current_final))
-        points = result.samples(i)[:, 1:]
-        selected = -1
-        if layerfx.kind_of(m) == CAMERA and opts.get("跟踪点类型", 1) == 1 and "xyz" in result.data:
-            from . import camera_solve
-
-            points = camera_solve.projected(result, i)
-            try:
-                selected = camera_solve.choose(
-                    result, i, (opts["定位点"][:2] / row.obj["bae_size"] + 0.5) * result.size
-                )
-            except ValueError:
-                pass
-        coords = (points / result.size - 0.5) * row.obj["bae_size"]
-        offset = anchor(row.obj)
-        mw = row.obj.matrix_world
-        c = canvas.Canvas(ctx, "POINTS")
-        radius = opts.get("跟踪点大小", 2.0)
-        for j, (x, y) in enumerate(coords):
-            if (
-                not np.isfinite(x + y)
-                or abs(x) > row.obj["bae_size"][0] * 0.5
-                or abs(y) > row.obj["bae_size"][1] * 0.5
-            ):
-                continue
-            pos = location_3d_to_region_2d(ctx.region, ctx.region_data, mw @ (Vector((x, y, 0)) - offset))
-            if pos is None:
-                continue
-            u, v = c.coords(*pos)
-            if 0 <= u <= c.width and 0 <= v <= c.height:
-                c.dot(u, v, radius + 1, "092d39")
-                c.dot(
-                    u, v, radius + 2 if j == selected else radius, "ff942f" if j == selected else "67d3ff"
-                )
-        c.finish()
-        return
+    data = track_points.active(ctx, row)
+    if data:
+        track_points.Points(ctx, row, *data).draw()
 
 
 def action(ctx, row, modifier, task, target=""):
@@ -734,6 +725,11 @@ def action(ctx, row, modifier, task, target=""):
         else:
             bpy.ops.bae.analyze("INVOKE_DEFAULT", uid=row.name, modifier=m.name)
         return False
+    if task in {"drop", "ground", "clear_ground"}:
+        from . import feature_edits
+
+        feature_edits.change(scene, row, m, task)
+        return True
     if task == "mask":
         export_mask(scene, row, m)
     elif task == "null":

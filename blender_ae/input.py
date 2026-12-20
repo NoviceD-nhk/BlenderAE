@@ -407,8 +407,10 @@ def write_value(op, ctx, shown):
     # Avoid a scene frame_set and media re-decode on every mouse move.
     ch.owner.update_tag()
     if r.obj and r.obj.get("bae_tracker") and tag.startswith("mod:"):
-        from . import tracking
+        from . import feature_edits, tracking
 
+        if ch.label == "定位点":
+            feature_edits.manual(r, tag)
         tracking.refresh(ctx.scene, r)
     if r.obj and r.obj.get("bae_sim") and tag.startswith("mod:"):
         from . import simgeo
@@ -1131,9 +1133,18 @@ class BAE_OT_view_key(bpy.types.Operator):
                 return {"PASS_THROUGH"}
             if cmd:
                 return commands.run(ctx, cmd, self.report)
-            from . import viewer
+            from . import track_points, viewer
 
-            return viewer.begin(self, ctx, event)
+            outcome = track_points.event(self, ctx, event)
+            return outcome if outcome else viewer.begin(self, ctx, event)
+        if event.type in {"RIGHTMOUSE", "DEL", "ESC"}:
+            from . import track_points
+
+            outcome = track_points.event(self, ctx, event)
+            if outcome:
+                return outcome
+            if event.type == "RIGHTMOUSE":
+                return {"PASS_THROUGH"}
         key = keyboard(ctx, event)
         if key:
             return commands.run(ctx, key, self.report)
@@ -1142,6 +1153,10 @@ class BAE_OT_view_key(bpy.types.Operator):
     def modal(self, ctx, event):
         from . import viewer
 
+        if getattr(self, "track_pick", None):
+            from . import track_points
+
+            return track_points.modal(self, ctx, event)
         return viewer.modal(self, ctx, event)
 
 
@@ -1215,7 +1230,7 @@ def register():
         if space == "EMPTY":
             common.append("ESC")
         if space == "VIEW_3D":
-            common.extend(("LEFTMOUSE", "ESC"))
+            common.extend(("LEFTMOUSE", "RIGHTMOUSE", "ESC"))
             maps.append((km, km.keymap_items.new(op, "MOUSEMOVE", "ANY", any=True, head=True)))
         if space == "IMAGE_EDITOR":
             maps.append((km, km.keymap_items.new(op, "MOUSEMOVE", "ANY", any=True, head=True)))

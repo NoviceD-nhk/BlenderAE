@@ -87,6 +87,65 @@ assert np.abs(p.frame("camera-removed", 20) - base).mean() < 0.004
 shot.CACHE.clear()
 restored = shot.get(m.node_group)
 assert np.allclose(restored.data["xyz"], info["xyz"])
+
+from blender_ae import feature_edits as edits
+
+# Three points drawn from both depth groups exercise a genuinely tilted plane.
+chosen = []
+world_points = restored.data["xyz"]
+near = np.flatnonzero(world_points[:, 2] < np.percentile(world_points[:, 2], 25))
+far = np.flatnonzero(world_points[:, 2] > np.percentile(world_points[:, 2], 75))
+tri = [near[0], far[np.argmax(world_points[far, 0])], far[np.argmin(world_points[far, 0])]]
+chosen = tuple(int(info["solved_ids"][i]) for i in tri)
+edits.select(m.node_group, chosen)
+ground = edits.change(s, p.row, m, "ground")
+assert tuple(ground.data["ground"]) == chosen
+camera = camera_solve.export(s, p.row, m, "camera")
+cam = camera.obj
+uid = camera.name
+axes = np.array(cam["bae_axes"]).reshape(3, 3)
+plane = np.array(cam["bae_origin"]) + world_points[tri] @ axes.T
+print("ground", plane.round(5), flush=True)
+assert np.max(np.abs(plane[:, 2])) < 0.0001 and np.max(np.abs(plane.mean(axis=0))) < 0.0001
+assert np.abs(p.frame("ground-plate", 20) - base).mean() < 0.006
+for f in (1, 13, 24):
+    from mathutils import Vector
+
+    s.frame_set(f)
+    screen = np.array([world_to_camera_view(s, cam, Vector(v))[:2] for v in plane]) * [w, h]
+    expected = camera_solve.projected(ground, f)[tri]
+    print("match", f, np.abs(expected - screen).max(), flush=True)
+    assert np.max(abs(expected - screen)) < 0.005
+marker = camera_solve.export(s, p.row, m, "landmark")
+assert np.linalg.norm(marker.obj.location) < 0.0001
+assert tuple(marker.obj["bae_features"]) == chosen
+engine.delete(s, marker)
+engine.delete(s, s.bae.layers[uid])
+assert np.abs(p.frame("ground-removed", 20) - base).mean() < 0.005
+edits.change(s, p.row, m, "clear_ground")
+assert "ground" not in shot.get(m.node_group).data
+s.frame_set(9)
+raw = shot.get(m.node_group)
+ident = next(i for i in raw.data["solved_ids"] if i in raw.samples(9)[:, 0])
+edits.select(m.node_group, (ident,))
+p.set(跨时间自动删除点=False)
+one = edits.change(s, p.row, m, "drop")
+assert ident not in one.samples(9)[:, 0] and ident in one.samples(0)[:, 0]
+assert ident not in one.data["solved_ids"][edits.visible(one, 9)]
+edits.select(m.node_group, (ident,))
+p.set(跨时间自动删除点=True)
+removed = edits.change(s, p.row, m, "drop")
+assert ident not in removed.data["points"][:, 0]
+assert len(removed.data["xyz"]) > 20
+edits.select(m.node_group, removed.data["points"][:, 0].astype(int))
+try:
+    edits.change(s, p.row, m, "drop")
+    raise AssertionError("refit should fail")
+except ValueError:
+    assert shot.get(m.node_group) is removed
+edits.select(m.node_group, ())
+print("point edits ok", flush=True)
+
 p.set(水平视角=57.0)
 revised = camera_solve.export(s, p.row, m, "solve")
 assert abs(revised.data["solve"][3] - 57.0) < 0.0001 and info["solve"][3] != 57.0

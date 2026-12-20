@@ -80,6 +80,7 @@ try {
         Invoke-BlenderAECheck -Name 'smearui' -Expected 'SMEARUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'maskui' -Expected 'MASKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'keyview' -Expected 'KEYVIEW PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'trackui' -Expected 'TRACKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'motionui' -Expected 'MOTIONUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'grainui' -Expected 'GRAINUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'tonalui' -Expected 'TONALUI PASS' -Interactive

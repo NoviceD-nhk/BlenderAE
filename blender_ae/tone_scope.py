@@ -63,7 +63,7 @@ def gpu_samples(image):
             handle.uniform_sampler("sourceBAE", tex)
             batch.draw(handle)
             rgba = fb.read_color(0, 0, width, height, 4, 0, "FLOAT")
-            return np.asarray(rgba, dtype=np.float32).reshape(-1, 4).copy()
+            return np.asarray(rgba, dtype=np.float32).reshape(height, width, 4).copy()
     finally:
         gpu.state.depth_test_set(depth)
         gpu.state.blend_set(blend)
@@ -94,13 +94,18 @@ def source(row):
 
 def read_pixels(image, frame=-1, live=False):
     if not bpy.app.background and frame < 0:
-        values = gpu_samples(image)
+        grid = gpu_samples(image)
+        values = grid.reshape(-1, 4)
     else:
         from . import fill, film
 
         raw = film.pixels(image, frame) if frame >= 0 else fill.source_data(image)
-        sy, sx = max(1, (len(raw) + 255) // 256), max(1, (raw.shape[1] + 511) // 512)
-        values = raw[::sy, ::sx].reshape(-1, 4).astype(np.float32)
+
+        def indices(n, limit):
+            return ((np.arange(min(n, limit)) + 0.5) * (n / min(n, limit))).astype(np.intp)
+
+        grid = raw[indices(raw.shape[0], 256)[:, None], indices(raw.shape[1], 512)].astype(np.float32)
+        values = grid.reshape(-1, 4)
         if raw.dtype == np.uint8:
             values *= 1 / 255
         if not image.is_float and image.colorspace_settings.name in {"sRGB", "sRGB - Texture"}:
@@ -108,15 +113,25 @@ def read_pixels(image, frame=-1, live=False):
             values[:, :3] = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
     if live or image.is_float and image.alpha_mode == "PREMUL":
         values[:, :3] /= np.where(values[:, 3:4] > 0.000001, values[:, 3:4], 1)
-    return values[np.isfinite(values).all(axis=1)]
+    return grid
 
 
 def pixels(row):
+    if row.kind == "FLAT":
+        from . import compositions, flat_pixels
+
+        if art := flat_pixels.identity(row):
+            at = compositions.sample(row.id_data, row, row.id_data.frame_current_final)
+            dims = flat_pixels.dimensions(row.source, 512, 256)
+            key = art, at, dims
+            if key not in cache:
+                store(cache, key, flat_pixels.picture(row.source, at, dims))
+            return key, cache[key]
     im, frame, live = source(row)
     if not im or min(im.size) < 1:
         if not live and row.kind in {"SOLID", "SHAPE", "TEXT", "MESH", "PSD"}:
             key = tuple(row.obj.color[:3]) + (1.0,)
-            return key, np.array([key], dtype=np.float32)
+            return key, np.array([[key]], dtype=np.float32)
         return (), None
     key = (
         im.session_uid,
@@ -136,6 +151,7 @@ def pixels(row):
 def distribution(values):
     if values is None or not len(values):
         return None
+    values = values[np.isfinite(values).all(axis=1)]
     indices = np.rint(values.clip(0, 1) * 255).astype(np.int32)
     opaque = values[:, 3] > 0.00001
     return np.stack(
@@ -253,6 +269,15 @@ def curve_signature(t):
     )
 
 
+def settings(n, read):
+    """Include colour controls and effect opacity when reusing a measurement."""
+    return tuple(
+        tuple(read(s, i) for i in range(3)) if s.type == "RGBA" else read(s)
+        for s in n.inputs
+        if s.type in {"BOOLEAN", "INT", "VALUE", "RGBA"} and not s.is_linked
+    )
+
+
 def process(current, n, read=None, coverage=None):
     from . import fx_mix
 
@@ -280,18 +305,26 @@ def process(current, n, read=None, coverage=None):
 
 def samples(row, fx):
     """Return a 4 x 256 count table and the domain represented."""
-    from . import fx_mix
+    from . import fx_mix, matte_pixels
 
-    source_key, values = pixels(row)
-    if values is None:
+    source_key, grid = pixels(row)
+    if grid is None:
         return None, ""
     prior = list(prior_fx(row, fx))
+
+    def read(s, i=0):
+        return s.default_value[i] if s.type in {"RGBA", "VECTOR"} else s.default_value
+
+    obj = row.obj if row.kind != "ADJUST" and materials.tree_for(row.obj) else None
+    mask = matte_pixels.capture(obj, read) if obj else ()
+    masks = tuple(
+        matte_pixels.capture(obj, read, only=refs) if obj and (refs := fx_mix.refs(n)) else ()
+        for n in prior
+    )
     meta = tuple(
         (
             n.node_tree.session_uid,
-            tuple(
-                getattr(i, "default_value", 0) for i in n.inputs if i.type in {"VALUE", "INT", "BOOLEAN"}
-            ),
+            settings(n, read),
             fx_mix.refs(n),
             curve_signature(n.node_tree),
             materials.edited(n),
@@ -301,14 +334,24 @@ def samples(row, fx):
         )
         for n in prior
     )
-    key = (source_key, meta)
+    key = (source_key, meta, mask, masks)
     if key in preview:
         return preview[key]
-    label = "下方画面" if row.kind == "ADJUST" else "素材"
+    label = "下方画面" if row.kind == "ADJUST" else "预合成" if row.kind == "FLAT" else "素材"
+    h, w = grid.shape[:2]
+    if (w, h) == (1, 1) and (mask or any(masks)):
+        w, h = 256, 256
+        grid = np.broadcast_to(grid, (h, w, 4))
+    values = grid.reshape(-1, 4)
+    if mask:
+        values = values.copy()
+        values[:, 3] *= matte_pixels.alpha(mask, w, h, 0, h).ravel()
+        label = "蒙版"
     if prior:
         current = values.copy()
-        for n in prior:
-            if not process(current, n):
+        for n, local in zip(prior, masks):
+            weight = matte_pixels.effect_weight(n, local, w, h) if obj else None
+            if not process(current, n, coverage=weight):
                 break
         else:
             values, label = current, "效果输入"

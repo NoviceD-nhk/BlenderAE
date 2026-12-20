@@ -49,6 +49,17 @@ def size(scene):
     return scene.render.resolution_x, scene.render.resolution_y
 
 
+def dimensions(scene, width, height=None):
+    w, h = size(scene)
+    scale = min(1, width / w, (height or width) / h)
+    return max(1, round(w * scale)), max(1, round(h * scale))
+
+
+def picture(scene, at, dims, region=None):
+    """Read a reduced frame or an unscaled crop, without changing the playhead."""
+    return straight(Frame(scene, at, dims, region).render())
+
+
 def position(row, at):
     channels = animation.channels(row)
 

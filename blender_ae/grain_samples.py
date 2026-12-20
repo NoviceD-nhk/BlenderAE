@@ -38,12 +38,17 @@ def centers(w, h, size):
     return [(x / w, y / h) for y in axis(h) for x in axis(w)]
 
 
-def region(pic, xy, size, linear):
-    h, w = pic.shape[:2]
+def bounds(w, h, xy, size):
     x, y = xy
     left = max(0, min(w - size, round(x * w - size * 0.5)))
     bottom = max(0, min(h - size, round(y * h - size * 0.5)))
-    data = pic[bottom : bottom + size, left : left + size]
+    return left, bottom, min(w, left + size), min(h, bottom + size)
+
+
+def region(pic, xy, size, linear):
+    h, w = pic.shape[:2]
+    left, bottom, right, top = bounds(w, h, xy, size)
+    data = pic[bottom:top, left:right]
     if min(data.shape[:2]) < 3:
         return None
     if data.dtype == np.uint8:
@@ -97,10 +102,14 @@ def measure(pic, count, size, points=None, linear=True):
     if pic is None:
         return Model((0.0, 0.0, 0.0), 0.0, [])
     sample = automatic(pic, count, size, linear) if points is None else points[:count]
+    return summarize(sample, lambda xy: region(pic, xy, size, linear))
+
+
+def summarize(sample, patch):
     bands = []
     picked = []
     for xy in sample:
-        rgb = region(pic, xy, size, linear)
+        rgb = patch(xy)
         if rgb is None:
             continue
         # A normalized diagonal high-pass cancels constant and linear light
@@ -133,6 +142,41 @@ def read(im, index):
     return pixels, im.is_float or im.colorspace_settings.name not in {"sRGB", "sRGB - Texture"}
 
 
+@dataclass
+class Artwork:
+    scene: object
+    at: float
+    key: tuple
+
+    def measure(self, count, size, points):
+        from . import flat_pixels
+
+        dims = flat_pixels.size(self.scene)
+        thumb = flat_pixels.dimensions(self.scene, 640)
+        if dims == thumb:
+            return measure(flat_pixels.picture(self.scene, self.at, dims), count, size, points)
+        if points is None:
+            # Locate smooth areas at low resolution. Measure the actual noise
+            # at 1:1 since rescaling before filtering would remove high frequencies.
+            pic = flat_pixels.picture(self.scene, self.at, thumb)
+            points = automatic(pic, count, max(5, round(size * max(thumb) / max(dims))), True)
+
+        def patch(xy):
+            rect = bounds(*dims, xy, size)
+            crop = flat_pixels.picture(self.scene, self.at, dims, rect)
+            return region(crop, (0.5, 0.5), size, True)
+
+        return summarize(points[:count], patch)
+
+
+def source(scene, row, at):
+    from . import compositions, flat_pixels
+
+    if row and row.first <= at < row.end and (art := flat_pixels.identity(row)):
+        return Artwork(row.source, compositions.sample(scene, row, at), art)
+    return grain.source(scene, row, at)
+
+
 def update(scene, row, fx):
     t = fx.node_tree
     inputs = fx.inputs
@@ -156,15 +200,17 @@ def update(scene, row, fx):
     w, h = row.obj.get("bae_size", (1.0, 1.0))
     pts = [inputs.get(f"样本 {i + 1}") for i in range(COUNT)]
     coords = [(current(s) / w + 0.5, current(s, 1) / h + 0.5) if s else (0.5, 0.5) for s in pts]
-    target = grain.source(scene, row, at)
+    target = source(scene, row, at)
     src = target
     matching = fx.get("kind") == "MATCH_GRAIN"
     if matching:
         uid = references.uid(fx, 0)
         ref = row if uid == references.LOCAL else scene.bae.layers.get(uid)
-        src = grain.source(scene, ref, at)
+        src = source(scene, ref, at)
 
     def stamp(data):
+        if isinstance(data, Artwork):
+            return data.key, data.at
         im, index = data
         return (
             (im.session_uid, im.filepath, tuple(im.size), im.colorspace_settings.name, index)
@@ -177,11 +223,20 @@ def update(scene, row, fx):
     )
     if t.get("bae_data_key") == signature:
         return
-    pixels, linear = read(*src)
-    model = measure(pixels, count, size, coords if manual else None, linear)
+
+    def analyze(data, points=None):
+        if isinstance(data, Artwork):
+            try:
+                return data.measure(count, size, points), True
+            except (ValueError, RuntimeError, OSError, KeyError, IndexError):
+                return measure(None, count, size), False
+        pixels, linear = read(*data)
+        return measure(pixels, count, size, points, linear), pixels is not None
+
+    model, available = analyze(src, coords if manual else None)
     if n := t.nodes.get(SIGMA):
-        # Procedural inputs and nested comps have no file to measure.
-        sig = (0.03,) * 3 if not matching and pixels is None else model.sigma
+        # Procedural inputs without accessible pixels use the default strength.
+        sig = (0.03,) * 3 if not matching and not available else model.sigma
         n.outputs[0].default_value = (*sig, 1)
     if n := t.nodes.get(CORR):
         n.outputs[0].default_value = model.rho
@@ -194,7 +249,7 @@ def update(scene, row, fx):
                 n.inputs[1].default_value = y
 
     if not manual:
-        guides = model.centers if pixels is not None else fallback(count)
+        guides = model.centers if available else fallback(count)
         position(AUTO, guides)
         # Seed the editable points once. Switching back to automatic later
         # must leave manual edits and keyframes intact.
@@ -206,12 +261,10 @@ def update(scene, row, fx):
                     and not any((s.path_from_id("default_value"), i) in curves for i in (0, 1))
                 ):
                     s.default_value = ((x - 0.5) * w, (y - 0.5) * h, 0)
-            if guides and pixels is not None:
+            if guides and available:
                 fx["bae_grain_ready"] = True
     if matching:
-        if src != target:
-            pixels, linear = read(*target)
-        other = measure(pixels, count, size, linear=linear)
+        other = model if not manual and src == target else analyze(target)[0]
         if n := t.nodes.get(DEST):
             n.outputs[0].default_value = (*other.sigma, 1.0)
         position(COMP, other.centers)

@@ -99,9 +99,15 @@ def controls(obj, fx):
         if label == "-":
             continue
         noise_source = fx.get("kind") == "MATCH_GRAIN" and slot == 0
-        options = (
-            [r for r in rows if materials.tree_for(r.obj).nodes.get("BA.Image")] if noise_source else rows
-        )
+        options = rows
+        if noise_source:
+            from . import flat_pixels
+
+            options = [
+                r
+                for r in rows
+                if materials.tree_for(r.obj).nodes.get("BA.Image") or flat_pixels.identity(r)
+            ]
         if fx.get("kind") == "TIMEWARP":
             options = [
                 r

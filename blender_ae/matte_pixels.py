@@ -104,3 +104,10 @@ def alpha(mask, w, h, first, last, left=0, right=None):
         elif mode == 7:
             previous = abs(a - previous)
     return previous
+
+
+def effect_weight(fx, mask, w, h, first=0, last=None):
+    """An assigned path may be open or disabled, leaving no coverage to rasterize."""
+    if mask:
+        return alpha(mask, w, h, first, h if last is None else last)
+    return np.ones(1, np.float32) if fx_mix.refs(fx) else None

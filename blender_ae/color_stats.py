@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Full-resolution RGB and luma distributions in layer space.
+"""RGB and luma distributions in layer space.
 
 The stored summaries are independent of the clipping controls. Scrubbing a
 percentile or changing the sample mode never rereads the source pixels.
@@ -174,18 +174,31 @@ def reader(tree, frame):
 def signature(stages, read):
     result = []
     for n in stages:
-        if fx_mix.refs(n) or materials.edited(n):
+        if materials.edited(n):
             return None
         if not (
             n.node_tree.get("bae_curves")
             or n.node_tree.get("bae_levels")
-            or n.get("kind") in {"BRIGHT_TONE", "CHANNEL_INVERT", "EXPOSURE"}
+            or n.get("kind")
+            in {
+                "BRIGHT_TONE",
+                "CHANNEL_INVERT",
+                "EXPOSURE",
+                "FILL",
+                "TINT",
+                "TRITONE",
+                "ALPHA_INVERT",
+                "INVERT",
+                "GAMMA",
+                "BRIGHT",
+                "MONO",
+            }
         ):
             return None
         result.append(
             (
                 n["kind"],
-                tuple(read(s) for s in n.inputs if s.type in {"BOOLEAN", "INT", "VALUE"}),
+                tone_scope.settings(n, read),
                 tone_scope.curve_signature(n.node_tree),
             )
         )
@@ -193,7 +206,7 @@ def signature(stages, read):
 
 
 def source_info(scene, row, fx):
-    from . import film, matte_pixels
+    from . import compositions, film, flat_pixels, matte_pixels
 
     src = row
     mode = 3
@@ -203,7 +216,7 @@ def source_info(scene, row, fx):
     if not src or not src.obj or src.stage:
         return
     tree = materials.tree_for(src.obj)
-    if not tree or tree.nodes.get("BA.Flat") or tree.nodes.get("BA.ArtSource"):
+    if not tree or tree.nodes.get("BA.ArtSource"):
         return
     frame = scene.frame_current_final
     read = reader(tree, frame)
@@ -212,11 +225,18 @@ def source_info(scene, row, fx):
     previous = signature(stages, read)
     if previous is None:
         return
+    weights = tuple(
+        matte_pixels.capture(src.obj, read, only=refs) if (refs := fx_mix.refs(n)) else () for n in stages
+    )
     tex = tree.nodes.get("BA.Image")
     image = tex.image if tex else None
     index = -1
     flat = None
-    if image and min(image.size) > 0:
+    if media := flat_pixels.identity(src):
+        flat = src.source
+        index = compositions.sample(scene, src, frame)
+        image = None
+    elif image and min(image.size) > 0:
         if src.obj.get("bae_exr_sequence"):
             from . import exr
 
@@ -236,14 +256,20 @@ def source_info(scene, row, fx):
         media = flat
     else:
         return
-    key = (fx["kind"], media, mask, previous)
-    return key, index, (image, flat, mask, stages, read)
+    key = (fx["kind"], media, mask, previous, weights)
+    return key, index, (image, flat, mask, tuple(zip(stages, weights)), read)
 
 
 def measure(kind, index, image, flat, mask, stages, read):
     from . import grain_samples, matte_pixels
 
-    if flat:
+    if flat and not isinstance(flat, tuple):
+        from . import flat_pixels
+
+        w, h = flat_pixels.dimensions(flat, 768)
+        picture = flat_pixels.picture(flat, index, (w, h))
+        linear = True
+    elif flat:
         w, h = (512, 512) if mask else (1, 1)
         picture = np.broadcast_to(np.array(flat, np.float32), (h, w, 4))
         linear = True
@@ -266,8 +292,9 @@ def measure(kind, index, image, flat, mask, stages, read):
             pixels[:, :3] /= np.where(pixels[:, 3:4] > 1.0e-6, pixels[:, 3:4], 1)
         if mask:
             pixels[:, 3] *= matte_pixels.alpha(mask, w, h, start, end).ravel()
-        for n in stages:
-            if not tone_scope.process(pixels, n, read):
+        for n, local in stages:
+            weight = matte_pixels.effect_weight(n, local, w, h, start, end)
+            if not tone_scope.process(pixels, n, read, weight):
                 return
         if not np.isfinite(pixels).all():
             pixels = np.nan_to_num(pixels, nan=0, posinf=1, neginf=0)
@@ -286,22 +313,31 @@ def collect(key, index, source):
 
 
 def frames(scene, row, index, fx):
-    if row.kind != "MOVIE" or not fx.inputs.get("瞬时平滑"):
+    if row.kind not in {"MOVIE", "FLAT"} or not fx.inputs.get("瞬时平滑"):
         return [index]
     from . import temporal
     from .timing import rate
 
     ch = animation.Channel(fx.inputs["瞬时平滑"], "default_value", "瞬时平滑")
     temporal.control(fx, ch)
-    radius = round(paintdata.values(ch, scene.frame_current_final)[0] * row.media_fps)
-    count = max(1, round(row.media_length * row.media_fps / rate(scene)))
+    if row.kind == "FLAT":
+        fps = rate(row.source)
+        start, last = row.source.frame_start, row.source.frame_end
+    else:
+        fps = row.media_fps
+        start, last = 0, max(0, round(row.media_length * fps / rate(scene)) - 1)
+    radius = round(paintdata.values(ch, scene.frame_current_final)[0] * fps)
     if radius <= 0:
         return [index]
     # Evaluate contiguous source frames for short windows and spread the same
     # number of reads across long windows. Always include the current frame.
-    lo = max(index - radius, 0)
-    hi = min(index + radius, count - 1)
-    return sorted({index, *map(round, np.linspace(lo, hi, min(hi - lo + 1, 17)))})
+    lo, hi = max(-radius, int(np.ceil(start - index))), min(radius, int(np.floor(last - index)))
+    if lo > hi or lo == hi == 0:
+        return [index]
+    offsets = {round(i) for i in np.linspace(lo, hi, min(hi - lo + 1, 17))}
+    if len(offsets) == 17 and 0 not in offsets:
+        offsets.remove(min(offsets, key=abs))
+    return sorted({index, *(index + i for i in offsets)})
 
 
 def around(all_frames, index, detect):
@@ -365,7 +401,7 @@ def update(scene, row, fx):
 
         marker = str(crc32(data))
     if marker != t.get("bae_data_key"):
-        paintdata.store(im, data, pack=row.kind != "MOVIE")
+        paintdata.store(im, data, pack=row.kind not in {"MOVIE", "FLAT"})
         t["bae_data_key"] = marker
 
 

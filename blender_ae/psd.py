@@ -279,7 +279,7 @@ def image_from_record(reader, item, depth):
 
 
 def import_psd(scene, filepath, first):
-    from . import canvas, engine, mixmath, model
+    from . import canvas, engine, mixmath, model, project
 
     ids = []
     with open(filepath, "rb") as stream:
@@ -322,6 +322,7 @@ def import_psd(scene, filepath, first):
     unsupported = False
     for index, (uid, item) in enumerate(zip(ids, items)):
         row = scene.bae.layers[uid]
+        project.remember(row, label=item.name)
         row.blend = mixmath.PSD.get(item.blend, "NORMAL")
         row.clipping = bool(index and item.clipping)
         unsupported |= (
@@ -364,9 +365,13 @@ def reload(scene, row):
             ):
                 skipped += 1
                 continue
-            swaps.append((n, image_from_record(reader, item, depth)))
-        for n, image in swaps:
-            from . import sampling
+            swaps.append((r, n, image_from_record(reader, item, depth)))
+        for r, n, image in swaps:
+            from . import project, sampling
+
+            asset = project.find(r.asset_id)
+            if asset:
+                asset.image = image
 
             old = n.image
             n.image = image

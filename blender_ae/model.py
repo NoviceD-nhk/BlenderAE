@@ -10,6 +10,7 @@ from bpy.props import (
     FloatProperty,
     FloatVectorProperty,
     IntProperty,
+    IntVectorProperty,
     PointerProperty,
     StringProperty,
 )
@@ -70,6 +71,7 @@ class BAELayer(bpy.types.PropertyGroup):
     matte_id: StringProperty()
     is_matte: BoolProperty(default=False, options={"HIDDEN"})
     original_layer_id: StringProperty()
+    asset_id: StringProperty()
 
     @property
     def title(self):
@@ -85,7 +87,35 @@ class BAEViewLink(bpy.types.PropertyGroup):
     master: BoolProperty(default=False)
 
 
+class BAEFootage(bpy.types.PropertyGroup):
+    """One immutable media source. Layer effects, keys and trims live on BAELayer."""
+
+    kind: StringProperty()
+    label: StringProperty(name="名称")
+    folder: StringProperty()
+    path: StringProperty(subtype="FILE_PATH")
+    image: PointerProperty(type=bpy.types.Image)
+    sound: PointerProperty(type=bpy.types.Sound)
+    width: IntProperty()
+    height: IntProperty()
+    fps: FloatProperty()
+    seconds: FloatProperty()
+    color: FloatVectorProperty(size=4, subtype="COLOR", default=(1, 1, 1, 1))
+    psd_id: StringProperty()
+    rect: IntVectorProperty(size=4)
+    frame_in: IntProperty(min=0)
+    frame_out: IntProperty(min=0)
+    sequence: StringProperty()
+    system: StringProperty()
+
+
 class BAEProject(bpy.types.PropertyGroup):
+    assets: CollectionProperty(type=BAEFootage)
+    project_selection: StringProperty(options={"SKIP_SAVE"})
+    project_folder: StringProperty()
+    project_sort: StringProperty()
+    source_view: StringProperty()
+    source_frame: IntProperty(min=0)
     pass_links: CollectionProperty(type=BAEViewLink)
     version: IntProperty()
     layers: CollectionProperty(type=BAELayer)
@@ -185,7 +215,7 @@ def sync_view(scene):
 
 
 def classes():
-    return [BAELayer, BAEViewLink, BAEProject]
+    return [BAELayer, BAEViewLink, BAEFootage, BAEProject]
 
 
 def register():

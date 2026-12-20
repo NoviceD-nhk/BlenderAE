@@ -10,6 +10,7 @@ from . import model, workspace
 from .timing import clock, rate
 
 thumbs = {}
+asset_thumbs = {}
 scheduled = set()
 capturing = False
 HEAD = 47
@@ -21,6 +22,7 @@ def reset():
 
     live_mix.release()
     thumbs.clear()
+    asset_thumbs.clear()
     scheduled.clear()
 
 
@@ -45,6 +47,33 @@ def thumbnail(c, s, x, y, w, h):
             (round(x * c.scale), round(c.px_height - (y + h) * c.scale)),
             round(w * c.scale),
             round(h * c.scale),
+        )
+
+
+def asset_thumbnail(c, scene, pic, x, y, w, h):
+    from . import live_mix
+
+    view = scene.view_settings
+    key = (pic.session_uid, view.view_transform, view.look, view.exposure, view.gamma)
+    if key not in asset_thumbs:
+        try:
+            while len(asset_thumbs) > 12:
+                asset_thumbs.pop(next(iter(asset_thumbs)))
+            width = max(2, round(2 * w))
+            height = max(2, round(2 * h))
+            source = gpu.texture.from_image(pic)
+            asset_thumbs[key] = live_mix.poster(
+                scene, source, width, height, straight=pic.alpha_mode == "STRAIGHT"
+            )
+        except (TypeError, ValueError, BufferError, RuntimeError):
+            asset_thumbs[key] = False
+    tex = asset_thumbs.get(key)
+    if tex:
+        c.image = (
+            tex,
+            (round(x * c.scale), round(c.px_height - (y + h) * c.scale)),
+            max(1, round(w * c.scale)),
+            max(1, round(h * c.scale)),
         )
 
 

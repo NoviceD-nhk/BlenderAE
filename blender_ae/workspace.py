@@ -47,6 +47,8 @@ def later(func, seconds=0.04):
 
 def role(area):
     if area.type == "IMAGE_EDITOR":
+        if not area.spaces.active.show_repeat and not area.spaces.active.show_gizmo_navigate:
+            return "FOOTAGE"
         if area.spaces.active.show_repeat and not area.spaces.active.show_gizmo_navigate:
             return "TOOLS"
         if area.spaces.active.show_repeat:
@@ -246,6 +248,9 @@ def start(ctx):
     global _ready, _build, _starting
     if _starting:
         return
+    from . import project
+
+    project.migrate()
     ws = next((w for w in bpy.data.workspaces if w.get(TAG)), None)
     if ws:
         if ctx.window.workspace != ws:
@@ -282,6 +287,9 @@ def node_area(ctx):
 
 def show_nodes(ctx, tree, obj=None):
     global _node
+    from . import footage
+
+    footage.close(ctx)
     a = node_area(ctx) or next((a for a in ctx.screen.areas if a.type == "VIEW_3D"), None)
     if not a:
         raise ValueError("请先退出面板最大化")

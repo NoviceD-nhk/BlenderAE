@@ -132,6 +132,7 @@ vec3 forOverlay(vec3 c){
 }
 void main(){
     vec4 pixel=texture(canvasImage,uvBAE);
+    if (posterBAE>1.5)pixel.rgb*=pixel.a;
     // The render targets already contain premultiplied light. Composite
     // onto black in scene-linear before applying the display transform.
     vec3 color=max(pixel.rgb*exposureBAE,vec3(0.));
@@ -173,7 +174,7 @@ def display(scene, source, x, y, w, h, *, poster=False):
     batch.draw(handle)
 
 
-def poster(scene, source, w, h):
+def poster(scene, source, w, h, *, straight=False):
     texture = gpu.types.GPUTexture((w, h), format="RGBA8")
     texture.filter_mode(True)
     previous = gpu.state.viewport_get()
@@ -182,7 +183,7 @@ def poster(scene, source, w, h):
     try:
         with gpu.types.GPUFrameBuffer(color_slots=texture).bind():
             gpu.state.depth_test_set("NONE")
-            display(scene, source, 0, 0, w, h, poster=True)
+            display(scene, source, 0, 0, w, h, poster=2 if straight else 1)
     finally:
         gpu.state.depth_test_set(depth)
         gpu.state.blend_set(blend)

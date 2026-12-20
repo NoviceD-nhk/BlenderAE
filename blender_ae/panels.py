@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Blender-style project tree, effects library and stack controls."""
 
-import bpy
-
 from . import canvas as ui
 from . import catalog, icons, materials, model, workspace
 from .canvas import (
@@ -17,7 +15,7 @@ from .canvas import (
     TOP,
 )
 from .timeline import STRIPS, color_field, num, value_field
-from .timing import clock, rate
+from .timing import rate
 
 SAMPLES = {
     "NOISE",
@@ -317,100 +315,9 @@ def draw_right(c, ctx):
 
 
 def project(c, ctx):
-    from . import preview
+    from . import source_panel
 
-    s = ctx.scene
-    p = s.bae
-    w, h = c.width, c.height
-    r = s.render
-    top = 33
-    thumb = min(104, w * 0.406)
-    th = thumb * r.resolution_y / max(1, r.resolution_x)
-    if th > 79:
-        thumb, th = thumb * 79 / th, 79
-    c.rect(6, top, thumb, th, "070707")
-    preview.thumbnail(c, s, 6, top, thumb, th)
-    x = thumb + 13
-    c.label(x, top + 6, s.name, TEXT, 11, w - x - 12)
-    c.label(x, top + 20, f"{r.resolution_x} × {r.resolution_y}  (1.00)", DIM, 9.8, w - x - 5)
-    c.label(x, top + 34, clock(s.frame_end - s.frame_start + 1, rate(s)), DIM, 9.8, w - x - 4)
-    c.label(x, top + 47, f"{num(rate(s))} 帧/秒", DIM, 9.8, w - x - 4)
-    c.hit(4, top, w - 9, max(th, 55), "settings")
-    y = max(top + th + 11, min(125, h * 0.274))
-    c.search(5, y, w - 11, p.project_filter, "project_search")
-    y += 24
-    namecol = w * 0.57
-    c.rect(0, y, w, 17, "282828")
-    for x in (8, namecol, namecol + 20, w - 35):
-        c.rect(x, y + 3, 0.68, 11, "131313")
-    c.label(14, y + 8.5, "名称", DIM, 10.7)
-    c.polygon(
-        (
-            (namecol + 5, y + 4),
-            (namecol + 10, y + 4),
-            (namecol + 15, y + 9),
-            (namecol + 10, y + 14),
-            (namecol + 5, y + 9),
-        ),
-        DIM,
-    )
-    c.dot(namecol + 7.4, y + 6.6, 0.9, TOP)
-    c.label(namecol + 25, y + 8.5, "类型", DIM, 10.7, w - namecol - 60)
-    c.label(w - 30, y + 8.5, "大小", DIM, 10.4)
-    c.top, c.bottom = y + 17, h - 20
-    query = p.project_filter.casefold()
-    rows = []
-    for scene in bpy.data.scenes:
-        if scene.bae.version and not scene.bae.is_source:
-            rows.append(
-                (scene.name, "合成", "SEQ_STRIP_META", "ac9b7d", scene == s, ("project", scene.name))
-            )
-    if p.is_source:
-        rows.append((s.name, "预合成", "SEQ_STRIP_META", "ac9b7d", True, ("settings",)))
-    # Project assets stay separate from the timeline's light/camera/model list.
-    seen = set()
-    for item in p.layers:
-        if (
-            not item.source
-            and not item.path
-            and item.kind not in {"SOLID", "PSD", "IMAGE", "MOVIE", "SOUND"}
-        ):
-            continue
-        key = (item.source.name if item.source else item.title, item.path)
-        if key in seen:
-            continue
-        seen.add(key)
-        title, color = model.LABELS.get(item.kind, model.LABELS["OBJECT"])
-        rows.append((item.title, title, icons.layer(item), color, False, ("asset", item.name)))
-    rows = [row for row in rows if not query or query in (row[0] + row[1]).casefold()]
-    maximum = max(0, 16 * len(rows) - (c.bottom - c.top))
-    scroll = min(p.inspector_scroll, maximum)
-    y = c.top - scroll
-    for name, kind, glyph, color, active, cmd in rows:
-        if y >= c.top - 3 and y < c.bottom - 7:
-            if active or c.hover == cmd:
-                c.rect(0, y, w - 4, 15.5, "353535")
-                c.rect(3, y, namecol - 4, 15.5, ui.PICK if active else ui.HOVER)
-            c.icon(13, y + 7.8, glyph, "292929" if active else DIM, 12)
-            if kind == "合成":
-                for k, tint in enumerate(("c46262", "6b965d", "6487ab")):
-                    c.rect(9 + k * 2.5, y + 5.5, 2.4, 4.7, tint)
-            c.label(23, y + 7.6, name, "171717" if active else TEXT, 10.4, namecol - 25)
-            c.rect(namecol + 5, y + 3.5, 9, 9, color)
-            c.label(namecol + 25, y + 7.6, kind, DIM, 10, w - namecol - 33)
-            c.hit(0, y, w - 7, 16, *cmd)
-        y += 16
-    top = c.top
-    c.top, c.bottom = 0, h
-    c.scrollbar(w - 6, top, h - top - 20, scroll, maximum)
-    c.rect(0, h - 20, w, 0.7, BORDER)
-    for index, (glyph, action) in enumerate(
-        (("FILE_FOLDER", "load"), ("SEQ_STRIP_META", "new_comp"), ("SETTINGS", "settings"))
-    ):
-        c.iconbtn(3 + index * 21, h - 19, 20, 18, glyph, action, col=DIM, size=13)
-    c.btn(70, h - 19, 56, 18, "新建合成", "new_comp", col=DIM, bg=None, size=10)
-    if w > 180:
-        c.btn(w - 55, h - 19, 50, 18, "打开示例", "sample", col=DIM, bg=None, size=9.8)
+    source_panel.draw(c, ctx)
 
 
 def inspector(c, ctx, r):
@@ -727,7 +634,7 @@ def draw_left(c, ctx):
     c.tab(12, 0, span, label, p.tab == "FX", "tab", "FX")
     x = span + 27
     c.tab(x, 0, 34, "项目", p.tab == "PROJECT", "tab", "PROJECT")
-    c.menu(x + 40, 12, "load" if p.tab == "PROJECT" else "context")
+    c.menu(x + 40, 12, "source_menu" if p.tab == "PROJECT" else "context")
     if p.tab == "PROJECT":
         c.rect(x + 33, 22.5, 14, 1.55, TEXT)
     if p.tab == "PROJECT":

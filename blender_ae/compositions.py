@@ -679,9 +679,22 @@ def nest(scene, title):
     from . import flat
 
     use_plane = flat.eligible(src.bae.layers)
-    w = src.bae.width
+    kind = "FLAT" if use_plane or has_camera else "COMP"
+    return place(scene, src, first, duration=end - first, index=index, kind=kind, title=title)
+
+
+def place(scene, src, first, *, duration=None, index=0, kind="FLAT", title=None):
+    """A fresh occurrence. Keep the source scene editable across compositions."""
+    from . import materials, project
+
+    if project.depends_on(src, scene):
+        raise ValueError("合成不能嵌套自身或其上级合成")
+    title = title or src.name
+    length = (src.frame_end + 1 - src.frame_start) * rate(scene) / rate(src)
+    if duration is None:
+        duration = max(1, nearest(length))
+    w = scene.bae.width * src.render.resolution_x / scene.render.resolution_x
     h = w * engine.aspect(src)
-    from . import materials
 
     obj = bpy.data.objects.new(title, engine.flat_mesh(title, w, h))
     materials.add_anchor(obj)
@@ -691,16 +704,20 @@ def nest(scene, title):
     row = engine.add_row(
         scene,
         obj,
-        "FLAT" if use_plane or has_camera else "COMP",
+        kind,
         first=first,
-        duration=end - first,
+        duration=duration,
         index=index,
     )
     row.source = src
-    row.media_length = end - first
-    if row.kind == "FLAT":
-        rebuild(scene, row)
-    engine.refresh(scene)
+    row.media_length = length
+    try:
+        if row.kind == "FLAT":
+            rebuild(scene, row)
+        engine.refresh(scene)
+    except Exception:
+        engine.delete(scene, row)
+        raise
     return row
 
 
@@ -728,13 +745,39 @@ def back(ctx):
         parent = next((s for s in bpy.data.scenes if any(r.source == src for r in s.bae.layers)), None)
     if not parent:
         raise ValueError("当前预合成没有上级合成")
-    for s in [target for target in bpy.data.scenes if target.bae.version]:
-        for row in s.bae.layers:
-            if row.source == src:
-                row.media_length = (src.frame_end + 1 - src.frame_start) * rate(s) / rate(src)
-                rebuild(s, row)
-                engine.refresh(s)
+    update_parents(src)
     canvas.key_selection.clear()
     ctx.window.scene = parent
     parent.frame_set(p.nav_time)
     workspace.refresh_camera(ctx)
+
+
+def update_parents(src):
+    """Rebuild all uses once, from the inside out. A timeline can be opened
+    directly via Project, skipping several steps of breadcrumb navigation."""
+    from . import project
+
+    changed = {src}
+    visited = {src}
+
+    def visit(parent):
+        if parent in visited:
+            return
+        visited.add(parent)
+        for row in parent.bae.layers:
+            if row.source:
+                visit(row.source)
+        affected = False
+        for row in parent.bae.layers:
+            if not row.source or row.source not in changed:
+                continue
+            source = row.source
+            row.media_length = (source.frame_end + 1 - source.frame_start) * rate(parent) / rate(source)
+            rebuild(parent, row)
+            affected = True
+        if affected:
+            engine.refresh(parent)
+            changed.add(parent)
+
+    for scene in list(project.scenes()):
+        visit(scene)

@@ -136,8 +136,15 @@ class BAE_OT_load(bpy.types.Operator):
         if not successes:
             return {"CANCELLED"}
         p = ctx.scene.bae
+        if p.source_view:
+            from . import footage
+
+            footage.close(ctx)
         current = model.active(ctx.scene)
         cine = bool(current and current.obj and current.obj.get("bae_cine"))
+        if not cine and current and current.asset_id:
+            p.project_selection = "|".join(r.asset_id for r in model.selection(ctx.scene) if r.asset_id)
+            p.project_filter = ""
         p.tab, p.scroll, p.inspector_scroll = ("FX" if cine else "PROJECT"), 0, 0
         finish(ctx)
         return {"FINISHED"}
@@ -265,6 +272,9 @@ class BAE_MT_new(bpy.types.Menu):
 
 
 TITLES = {
+    "source_folder": "新建项目文件夹",
+    "source_rename": "重命名项目项",
+    "source_remove": "从项目中移除",
     "project_search": "搜索项目",
     "layer_search": "搜索图层",
     "settings": "合成设置",
@@ -318,7 +328,28 @@ class BAE_OT_dialog(bpy.types.Operator):
         self.transparent = s.render.film_transparent
         self.engine = s.render.engine if s.render.engine == "CYCLES" else "BLENDER_EEVEE"
         self.pos = s.frame_current
-        if self.kind == "new_comp":
+        if self.kind == "source_folder":
+            self.title = "新建文件夹"
+        elif self.kind == "source_rename":
+            from . import project
+
+            entry = project.items().get(self.uid)
+            if not entry:
+                return {"CANCELLED"}
+            self.title = entry.title
+        elif self.kind == "source_remove":
+            from . import project
+
+            records = project.items()
+            chosen = [records[k] for k in project.selection(s) if k in records]
+            if not chosen:
+                return {"CANCELLED"}
+            if any(x.scene for x in chosen):
+                self.report({"WARNING"}, "请选择素材或文件夹")
+                return {"CANCELLED"}
+            uses = sum(1 for x in chosen for _ in project.uses(x))
+            self.title = f"将移除 {len(chosen)} 项" + (f"，包括引用它们的 {uses} 个图层" if uses else "")
+        elif self.kind == "new_comp":
             self.title = "合成"
         elif self.kind in {"search", "project_search", "layer_search"}:
             self.title = {
@@ -349,7 +380,13 @@ class BAE_OT_dialog(bpy.types.Operator):
         s = ctx.scene
         r = s.bae.layers.get(self.uid)
         u.use_property_split = True
-        if self.kind in {"settings", "new_comp"}:
+        if self.kind in {"source_rename", "source_folder"}:
+            u.activate_init = True
+            u.prop(self, "title")
+        elif self.kind == "source_remove":
+            u.label(text=self.title, icon="QUESTION")
+            u.label(text="磁盘上的文件保持不变。文件夹内未选中的项目会保留。")
+        elif self.kind in {"settings", "new_comp"}:
             for k in ("title", "width", "height", "fps", "duration", "engine", "transparent"):
                 u.prop(self, k)
             u.label(text=f"时长   {self.duration / self.fps:.3f} 秒")
@@ -436,6 +473,10 @@ class BAE_OT_dialog(bpy.types.Operator):
                 return {"CANCELLED"}
             if self.kind in {"settings", "new_comp"}:
                 if self.kind == "new_comp":
+                    if s.bae.source_view:
+                        from . import footage
+
+                        footage.close(ctx)
                     s = engine.new_scene(
                         self.title or "合成",
                         width=self.width,
@@ -516,6 +557,32 @@ class BAE_OT_dialog(bpy.types.Operator):
                         blending.set_matte(s, r, source, self.matte_mode)
                     engine.change_span(s, r, new)
                 engine.change_span(s, r, Span.read(r).retime(self.percent))
+            elif self.kind in {"source_rename", "source_folder", "source_remove"}:
+                from . import project
+
+                entry = project.items().get(self.uid)
+                label = self.title.strip()
+                if self.kind == "source_remove":
+                    if s.bae.source_view in project.selection(s):
+                        from . import footage
+
+                        footage.close(ctx)
+                    project.remove(project.selection(s))
+                    project.select(s, "")
+                elif not label:
+                    raise ValueError("请输入名称")
+                elif self.kind == "source_folder":
+                    parent = self.uid if entry and entry.kind == "FOLDER" else ""
+                    created = project.folder(s, label, parent=parent)
+                    project.select(s, created.name)
+                    s.bae.project_filter = ""
+                    if parent:
+                        project.organize(s, [created.name], parent)
+                elif entry:
+                    if entry.scene:
+                        entry.scene.name = label
+                    else:
+                        entry.asset.label = label
             elif self.kind == "project_search":
                 s.bae.project_filter = self.title.strip()
                 s.bae.inspector_scroll = 0

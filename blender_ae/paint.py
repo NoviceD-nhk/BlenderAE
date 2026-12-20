@@ -5,6 +5,7 @@ import bpy
 
 from . import (
     canvas,
+    footage,
     motion,
     node_controls,
     panels,
@@ -21,6 +22,7 @@ drawers = {
     "LEFT": panels.draw_left,
     "RIGHT": panels.draw_right,
     "PREVIEW": preview.draw,
+    "FOOTAGE": footage.draw,
     "MOTION": motion.draw,
     "TOOLS": toolbar.draw,
 }

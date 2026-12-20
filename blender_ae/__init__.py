@@ -96,7 +96,7 @@ def frame_start(scene, *args):
 
 @persistent
 def invalidate(*_):
-    from . import dynamics, film, preview, waveworld
+    from . import dynamics, film, footage, preview, waveworld
 
     tracking.cancel_all()
     viewer.state.clear()
@@ -107,6 +107,7 @@ def invalidate(*_):
     waveworld.clear()
     film.clear()
     preview.reset()
+    footage.reset()
     global _previous
     _previous = None
     canvas.key_selection.clear()
@@ -146,10 +147,19 @@ def follow_selection():
 
 
 @persistent
+def after_load(*args):
+    from . import project
+
+    project.migrate()
+    invalidate(*args)
+
+
+@persistent
 def free_viewports(*_):
     # EEVEE offscreens reference image caches that Blender frees on shutdown.
-    from . import preview
+    from . import footage, preview
 
+    footage.reset()
     preview.reset()
 
 
@@ -159,7 +169,7 @@ _HANDLERS = [
     (bpy.app.handlers.frame_change_pre, frame_start),
     (bpy.app.handlers.undo_post, invalidate),
     (bpy.app.handlers.redo_post, invalidate),
-    (bpy.app.handlers.load_post, invalidate),
+    (bpy.app.handlers.load_post, after_load),
 ]
 
 

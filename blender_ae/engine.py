@@ -213,6 +213,7 @@ def create(
     image=None,
     first=None,
     duration=None,
+    asset_id="",
 ):
     kind = form
     name = name or SHAPES.get(form, model.LABELS.get(form, ("图层",))[0])
@@ -270,6 +271,11 @@ def create(
         if kind == "GEOMETRY":
             materials.add(obj, "NODES")
     r = add_row(scene, obj, kind, first=first, duration=duration)
+    r.asset_id = asset_id
+    if kind == "SOLID" and not asset_id:
+        from . import project
+
+        project.remember(r)
     if kind == "ADJUST":
         from . import adjustment
 
@@ -364,6 +370,9 @@ def load(scene, path, first=None):
     else:
         raise ValueError("不支持该素材类型")
     r.path = filepath
+    from . import project
+
+    project.remember(r)
     update_media(scene, r)
     refresh(scene)
     return r
@@ -675,6 +684,7 @@ def duplicate(scene, row, cut=None):
         "vis_channels",
         "remap",
         "original_layer_id",
+        "asset_id",
         "blend",
         "clipping",
         "preserve_alpha",

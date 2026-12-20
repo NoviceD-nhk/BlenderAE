@@ -444,6 +444,8 @@ def layer_row(c, p, r, i, y, left, tr, bg):
     if r.obj and r.kind != "SOUND":
         cell(matte, left, r.obj.parent.name if r.obj.parent else "无", "pick_parent")
     strip(c, r, y, tr)
+    if ui.drag.get("replace") == r.name:
+        c.stroke(1, y, c.width - 12, ROW, BLUE, 1.15)
     if ui.drag.get("reorder") == r.name:
         c.rect(0, y, c.width, 1.4, BLUE)
 
@@ -593,6 +595,19 @@ def draw_time(c, ctx):
                         BLUE if selected or hot else (KEY if r.first <= k < r.end else QUIET),
                     )
                     c.hit(x - 6, center - 8, 12, 16, "key", r.name, tag, k)
+    insert = ui.drag.get("insert_row")
+    if insert is not None:
+        location = next((j for j, (i, _, _) in enumerate(rows) if i >= insert), len(rows))
+        bar = max(HEAD, min(bottom - 1.5, y0 + location * ROW))
+        c.rect(1, bar, w - 12, 1.45, BLUE)
+    if "insert_frame" in ui.drag:
+        at = ui.drag["insert_frame"]
+        pos = tr.x(at)
+        if tr.left - 1 <= pos <= tr.right:
+            c.rect(pos, HEAD, 1.3, bottom - HEAD, ui.GOLD)
+            tx = min(pos + 4, right - 70)
+            c.rect(tx, HEAD + 3, 67, 15, "171717")
+            c.label(tx + 4, HEAD + 10, clock(at, fps), ui.GOLD, 10.3)
     if not rows and p.layer_filter:
         c.label(12, HEAD + 18, "没有匹配的图层", DIM, 11, left - 25)
     c.top, c.bottom = 0, h

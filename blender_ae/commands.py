@@ -55,7 +55,7 @@ def show_props(s, key, append=False):
 def run(ctx, cmd, report):
     try:
         return _run(ctx, cmd)
-    except (ValueError, RuntimeError, KeyError, TypeError, ReferenceError) as exc:
+    except (ValueError, RuntimeError, KeyError, TypeError, ReferenceError, OSError) as exc:
         import traceback
 
         if isinstance(exc, ValueError):
@@ -75,6 +75,18 @@ def _run(ctx, cmd):
     p = s.bae
     r = model.active(s)
     t = s.frame_current
+    if op == "footage":
+        from . import footage
+
+        return footage.action(ctx, args[0])
+    if op.startswith("source_"):
+        from . import project_ops
+
+        return project_ops.run(ctx, op, args)
+    if p.source_view and op in {"enter", "back", "nest", "camera_view", "leave_nodes", "sample", "play"}:
+        from . import footage
+
+        footage.close(ctx)
     if op in {"new_mark", "edit_mark", "remove_mark"}:
         from . import markers
 
@@ -311,12 +323,6 @@ def _run(ctx, cmd):
         return OK
     elif op in {"solid", "adjust"}:
         bpy.ops.bae.create("INVOKE_DEFAULT", form="ADJUST" if op == "adjust" else "SOLID")
-    elif op == "project":
-        target = bpy.data.scenes.get(args[0])
-        if target:
-            ctx.window.scene = target
-            canvas.key_selection.clear()
-            workspace.refresh_camera(ctx)
     elif op == "collapse" and args:
         from . import flat
 
@@ -665,6 +671,8 @@ class BAE_MT_layer(bpy.types.Menu):
             ("添加自制效果", "custom"),
         ]:
             l.operator("bae.action", text=label).action = op
+        if r.source or r.asset_id:
+            l.operator("bae.action", text="在项目中显示图层源").action = "source_reveal"
         if r.kind in {"MOVIE", "COMP", "FLAT", "SOUND"} or (r.obj and r.obj.get("bae_exr_sequence")):
             l.operator("bae.action", text=("关闭" if r.remap else "启用") + "时间重映射").action = "remap"
         if r.kind == "PSD":

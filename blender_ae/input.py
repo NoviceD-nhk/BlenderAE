@@ -65,6 +65,8 @@ def keyboard(ctx, event):
     k = event.type
     from . import toolbar
 
+    if event.ctrl and k in {"SLASH", "NUMPAD_SLASH"}:
+        return ("source_place",)
     if k == "H" and event.ctrl and event.shift:
         return ("viewer", "BOUNDS")
     if k in toolbar.CONTROL and event.ctrl and not event.shift and not event.alt:
@@ -190,6 +192,12 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         ui.key_selection.add(hit)
         op.keys = set(ui.key_selection)
         op.key_delta = 0
+    elif k == "source_seek":
+        from . import footage
+
+        op.old_source = p.source_frame
+        footage.stop()
+        footage.seek(ctx, source_frame(cmd, x))
     elif k == "effect":
         ui.drag["item"] = cmd[1]
     elif k == "scrub":
@@ -204,6 +212,11 @@ def start_drag(op, ctx, event, c, cmd, x, y):
     ctx.window_manager.modal_handler_add(op)
     workspace.redraw(ctx)
     return {"RUNNING_MODAL"}
+
+
+def source_frame(cmd, x):
+    _, left, width, n = cmd
+    return min(n - 1, max(0, nearest((x - left) / max(1, width) * n)))
 
 
 def set_motion(p, cmd, x):
@@ -263,7 +276,15 @@ def move(op, ctx, event, x, y):
         op.moved = True
     if not op.moved or op.entry:
         return
-    if kind == "value":
+    if kind == "source_seek":
+        from . import footage
+
+        footage.seek(ctx, source_frame(op.cmd, x))
+    elif kind == "source":
+        from . import project_ops
+
+        project_ops.move(op, ctx, event)
+    elif kind == "value":
         scale = 0.1 if event.shift else (10 if event.ctrl else 1)
         op.temp += (x - op.last_x) * op.step * scale
         write_value(op, ctx, op.temp)
@@ -344,7 +365,11 @@ def cancel_drag(op, ctx):
     kind = op.cmd[0]
     s = ctx.scene
     p = s.bae
-    if kind == "value" and op.moved:
+    if kind == "source_seek":
+        from . import footage
+
+        footage.seek(ctx, op.old_source)
+    elif kind == "value" and op.moved:
         _, uid, tag, i = op.cmd
         if uid:
             ch = animation.resolve(p.layers[uid], tag)
@@ -425,6 +450,10 @@ def release(op, ctx, event):
     kind, *args = op.cmd
     s = ctx.scene
     p = s.bae
+    if kind == "source":
+        from . import project_ops
+
+        return project_ops.release(op, ctx, event)
     ui.drag.clear()
     if kind == "value" and not op.moved:
         op.entry = True
@@ -465,6 +494,32 @@ def release(op, ctx, event):
     return UI
 
 
+SOURCE_TRANSPORT = {
+    "ESC": "back",
+    "SPACE": "play",
+    "LEFT_ARROW": "prev",
+    "RIGHT_ARROW": "next",
+    "PAGE_DOWN": "next",
+    "PAGE_UP": "prev",
+    "HOME": "first",
+    "END": "last",
+    "LEFT_BRACKET": "in",
+    "RIGHT_BRACKET": "out",
+}
+
+
+class BAE_OT_source_transport(bpy.types.Operator):
+    bl_idname = "bae.source_transport"
+    bl_label = "查看素材帧"
+
+    @classmethod
+    def poll(cls, ctx):
+        return workspace.here(ctx) and ctx.area and workspace.role(ctx.area) == "FOOTAGE" and not ui.typing
+
+    def invoke(self, ctx, event):
+        return commands.run(ctx, ("footage", SOURCE_TRANSPORT[event.type]), self.report)
+
+
 class BAE_OT_input(bpy.types.Operator):
     bl_idname = "bae.input"
     bl_label = "图层时间轴操作"
@@ -498,6 +553,14 @@ class BAE_OT_input(bpy.types.Operator):
                     if workspace.role(area):
                         area.tag_redraw()
             return {"PASS_THROUGH"}
+        if c.role == "FOOTAGE":
+            if ty in {"WHEELUPMOUSE", "WHEELDOWNMOUSE", "MIDDLEMOUSE"}:
+                return {"PASS_THROUGH"}
+            shortcut = SOURCE_TRANSPORT.get(ty)
+            if shortcut and not event.ctrl:
+                return commands.run(ctx, ("footage", shortcut), self.report)
+            if ty == "LEFTMOUSE" and cmd and cmd[0] == "source_seek":
+                return start_drag(self, ctx, event, c, cmd, x, y)
         if ty in {"WHEELUPMOUSE", "WHEELDOWNMOUSE"}:
             direction = 1 if ty == "WHEELUPMOUSE" else -1
             if c.role == "TIME" and (event.ctrl or event.alt or (x >= c.track.left and y < 73)):
@@ -514,6 +577,27 @@ class BAE_OT_input(bpy.types.Operator):
             return UI
         if ty == "MIDDLEMOUSE":
             return start_drag(self, ctx, event, c, ("pan",), x, y)
+        if c.role == "LEFT" and p.tab == "PROJECT":
+            from . import project
+
+            if ty == "RIGHTMOUSE":
+                return commands.run(
+                    ctx, ("source_menu", cmd[1] if cmd and cmd[0] == "source" else ""), self.report
+                )
+            if ty in {"DEL", "BACK_SPACE", "RET", "NUMPAD_ENTER", "F2"}:
+                return commands.run(
+                    ctx, ("source_remove" if ty in {"DEL", "BACK_SPACE"} else "source_rename",), self.report
+                )
+            if ty == "F" and event.ctrl:
+                return commands.run(ctx, ("project_search",), self.report)
+            if ty == "A" and event.ctrl:
+                p.project_selection = "|".join(c.project_order)
+                workspace.redraw(ctx)
+                return UI
+            if ty == "LEFTMOUSE" and not cmd:
+                project.select(ctx.scene, "")
+                workspace.redraw(ctx)
+                return UI
         if ty == "RIGHTMOUSE" and c.role == "TOOLS":
             return UI
         if ty == "RIGHTMOUSE":
@@ -529,7 +613,7 @@ class BAE_OT_input(bpy.types.Operator):
                 "parameter",
             }:
                 return commands.run(ctx, ("parameter", *cmd[1:]), self.report)
-            if cmd and cmd[0] in {"select", "bar", "asset", "key", "value", "stretch", "trim"}:
+            if cmd and cmd[0] in {"select", "bar", "key", "value", "stretch", "trim"}:
                 if not p.layers[cmd[1]].selected:
                     model.select(ctx.scene, p.layers[cmd[1]])
                 if cmd[0] == "key":
@@ -552,12 +636,16 @@ class BAE_OT_input(bpy.types.Operator):
         self.double = previous.get("hit") == (c.id, cmd) and now - previous.get("time", 0) < 0.4
         previous.update(hit=(c.id, cmd), time=0 if self.double else now)
         kind = cmd[0]
+        if kind == "source":
+            from . import project_ops
+
+            return project_ops.press(self, ctx, event, c, cmd)
         if kind == "mark":
             if event.ctrl:
                 return commands.run(ctx, ("remove_mark", *cmd[1:]), self.report)
             if self.double:
                 return commands.run(ctx, ("edit_mark", *cmd[1:]), self.report)
-        if kind in {"select", "bar", "trim", "asset"}:
+        if kind in {"select", "bar", "trim"}:
             row = p.layers[cmd[1]]
             if row.locked:
                 return UI
@@ -571,9 +659,9 @@ class BAE_OT_input(bpy.types.Operator):
             if self.double and not event.ctrl and not event.shift:
                 if row.source:
                     return commands.run(ctx, ("enter", row.name), self.report)
-                if kind in {"select", "asset"}:
+                if kind == "select":
                     return commands.run(ctx, ("layer_settings", row.name), self.report)
-            if kind == "asset" or event.ctrl or event.shift:
+            if event.ctrl or event.shift:
                 workspace.redraw(ctx)
                 return UI
         if kind in {
@@ -658,6 +746,13 @@ def register():
     kc = wm.keyconfigs.addon if wm else None
     if not kc or bpy.app.background:
         return
+    # Blender evaluates Frames before Image Generic. While the pointer is over
+    # a source, transport keys belong to it, including the very first Space.
+    frame_map = kc.keymaps.new(name="Frames", space_type="EMPTY", region_type="WINDOW")
+    for code in ("SPACE", "RIGHT_ARROW", "LEFT_ARROW", "PAGE_UP", "PAGE_DOWN", "ESC", "HOME", "END"):
+        maps.append(
+            (frame_map, frame_map.keymap_items.new("bae.source_transport", code, "PRESS", head=True))
+        )
     # Keep Blender's view navigation and editing keys outside these two areas intact.
     for name, space, op in [
         ("Image Generic", "IMAGE_EDITOR", "bae.input"),
@@ -713,7 +808,9 @@ def register():
                 "WHEELUPMOUSE",
                 "WHEELDOWNMOUSE",
                 "HOME",
+                "END",
                 "BACK_SPACE",
+                "F2",
                 "RET",
                 "NUMPAD_ENTER",
                 "ESC",
@@ -727,7 +824,7 @@ def register():
             # The active tool consumes left press before Image Generic in Blender 5.3.
             tool = kc.keymaps.new(name="Image Editor Tool: Sample", space_type=space, region_type="WINDOW")
             maps.append((tool, tool.keymap_items.new(op, "LEFTMOUSE", "PRESS", any=True, head=True)))
-        for code in ("D", "I", "K", "F"):
+        for code in ("D", "I", "K", "F", "SLASH", "NUMPAD_SLASH"):
             item = km.keymap_items.new(op, code, "PRESS", ctrl=True, head=True)
             maps.append((km, item))
             if code == "D":
@@ -742,4 +839,4 @@ def unregister():
     previous.clear()
 
 
-CLASSES = [BAE_OT_input, BAE_OT_view_key]
+CLASSES = [BAE_OT_source_transport, BAE_OT_input, BAE_OT_view_key]

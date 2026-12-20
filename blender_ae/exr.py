@@ -324,7 +324,7 @@ def filename(pattern, index):
     return prefix + str(first + index).zfill(digits) + ext
 
 
-def sequence(scene, files, first=None):
+def sequence(scene, files, first=None, *, asset_id=""):
     from . import engine
     from .timing import rate
 
@@ -348,12 +348,16 @@ def sequence(scene, files, first=None):
         image=img,
         first=first,
         duration=count,
+        asset_id=asset_id,
     )
     row.obj[SEQUENCE] = json.dumps(pattern, ensure_ascii=False)
     row.obj["bae_local_data"] = True
     row.path = path
     row.media_fps = rate(scene)
     row.media_length = count
+    from . import project
+
+    project.remember(row)
     return row
 
 

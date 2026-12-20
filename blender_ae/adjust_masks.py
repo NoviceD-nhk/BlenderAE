@@ -2,12 +2,12 @@
 """Transfer local pen paths to effects on a transformed adjustment layer.
 
 The layer already renders an isolated coverage pass. Its alpha gates the
-adjustment, leaving RGB available for the distances to individual paths.
+adjustment, leaving RGB available for distances to individual paths or baked effect coverage.
 When many different paths are involved, pass UVs instead and evaluate the
 referenced sockets in the compositor with the same graph as a precomp.
 """
 
-from . import deform, materials, paths
+from . import deform, fx_mix, materials, paths
 
 PORT = "图层蒙版数据"
 TAG = "bae_adjust_paths"
@@ -50,6 +50,9 @@ def encode(obj, mask, targets, width):
     else:
         packed = materials.node(t, "ShaderNodeCombineXYZ", -250, -720)
         for socket, key in zip(packed.inputs, targets):
+            if key.startswith(fx_mix.PREFIX):
+                t.links.new(mask.outputs[key], socket)
+                continue
             value = measure(g, mask.outputs[key], width)
             # Keep emission positive. Use the most precision around zero,
             # where a subpixel change should affect the matte.
@@ -84,10 +87,15 @@ def decode(obj, t, mask, targets, width):
         view = uv_shader.Surface(t, g, SimpleNamespace(objects=[obj]), coords.outputs[0], None)
         scope = uv_shader.Scope(view.root)
     for index, (key, ports) in enumerate(targets.items()):
+        raw = view.output(scope, mask.outputs[key]) if len(targets) > 3 else decoded[index]
+        if key.startswith(fx_mix.PREFIX):
+            for dst in ports:
+                t.links.new(g.op("MINIMUM", 1, g.op("MAXIMUM", 0, raw)), dst)
+            continue
         if len(targets) > 3:
-            distance = measure(g, view.output(scope, mask.outputs[key]), width)
+            distance = measure(g, raw, width)
         else:
-            positive = g.op("MAXIMUM", 2**-14, decoded[index])
+            positive = g.op("MAXIMUM", 2**-14, raw)
             distance = g.op("DIVIDE", g.op("LOGARITHM", positive, 2), SCALE)
         signal = materials.node(t, "ShaderNodeCombineXYZ", -150, -220 - index * 180)
         signal.label = key
@@ -102,7 +110,16 @@ def route(obj, t, stack):
     old = t.get(TAG)
     targets = {}
     ports = []
+    aliases = {}
     for fx in stack:
+        if fx_mix.active(fx):
+            port = fx.inputs[fx_mix.COVERAGE]
+            port.default_value = 1.0
+            key = fx_mix.output(fx)
+            if mask and mask.outputs.get(key):
+                # Reuse a single channel for repeated references to identical masks.
+                master = aliases.setdefault(fx_mix.refs(fx), key)
+                targets.setdefault(master, []).append(port)
         for label in fx.node_tree.get("bae_paths", "").split("|"):
             if not label:
                 continue

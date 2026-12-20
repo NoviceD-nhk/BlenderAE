@@ -977,7 +977,7 @@ def change(obj, uid, action):
                 warp.release(helper)
             layerfx.adjust_mesh(obj)
             return
-        from . import fx_mix
+        from . import deform, fx_mix
 
         referenced = bool(fx_mix.refs(n))
         stack.remove(n)
@@ -987,7 +987,7 @@ def change(obj, uid, action):
 
             temporal.clean(obj.active_material, n)
         tree_for(obj).nodes.remove(n)
-        if referenced and (mask := tree_for(obj).nodes.get("BA.Mask")):
+        if referenced and (mask := deform.mask_node(obj)):
             from . import paths
 
             paths.rebuild(obj, mask)

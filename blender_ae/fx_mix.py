@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Local effect opacity and mask references in a material's own image space."""
+"""Local effect opacity and mask references for layer and adjustment effects."""
 
 from . import animation, deform, materials
 
@@ -20,7 +20,7 @@ def refs(fx):
 
 
 def supported(fx):
-    return bool(fx and fx.node_tree and fx.node_tree.bl_idname == "ShaderNodeTree")
+    return bool(fx and fx.node_tree and fx.node_tree.bl_idname in {"ShaderNodeTree", "CompositorNodeTree"})
 
 
 def active(fx):
@@ -62,7 +62,8 @@ def prepare(fx):
     end = next((n for n in t.nodes if n.bl_idname == "NodeGroupOutput" and n.is_active_output), None)
     if not start or not end or not end.inputs[0].links:
         raise ValueError("请先连接效果的输入与输出")
-    alpha = bool(t.get("bae_alpha"))
+    compositor = t.bl_idname == "CompositorNodeTree"
+    alpha = not compositor and bool(t.get("bae_alpha"))
     if alpha and not end.inputs[1].links:
         raise ValueError("请先连接效果的透明度输出")
     edited = materials.edited(fx)
@@ -77,7 +78,15 @@ def prepare(fx):
     source = start.outputs[0]
     result = end.inputs[0].links[0].from_socket
     amount = g.mul(g.mul(start.outputs[AMOUNT], 0.01), start.outputs[COVERAGE])
-    if t.get("bae_mapping"):
+    if compositor:
+        # The compositor receives premultiplied RGBA. Interpolate all four
+        # channels, including the new alpha from a key or other matte effect.
+        blend = materials.node(t, "ShaderNodeMix", 0)
+        blend.data_type = "RGBA"
+        for dst, value in ((0, amount), (6, source), (7, result)):
+            g.wire(value, blend.inputs[dst])
+        result = blend.outputs[2]
+    elif t.get("bae_mapping"):
         result = g.vec("ADD", source, g.vec("SCALE", g.vec("SUBTRACT", result, source), amount))
     else:
         if alpha:
@@ -220,7 +229,7 @@ def panel(c, row, fx, y, w, folded):
         return y + 20
     if key not in folded:
         return y
-    if row.kind not in deform.SUPPORTED:
+    if row.kind not in deform.SUPPORTED | {"ADJUST"}:
         return y
     if c.top - 4 <= y <= c.bottom - 8:
         c.label(29, y + 10, "蒙版引用", ui.DIM, 9.9, w - 60)

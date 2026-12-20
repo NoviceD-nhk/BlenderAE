@@ -89,6 +89,7 @@ def prepare(ctx, codes, single):
 
 
 def apply(ctx, codes, *, single=False, before="", targets=None, table=None):
+    from . import fx_geometry as geo
     from . import layerfx, point_tools, tracking
     from .dialogs import finish
 
@@ -140,7 +141,7 @@ def apply(ctx, codes, *, single=False, before="", targets=None, table=None):
             ):
                 failures.append(f"{title}  需要空白平面形状或纯色层")
                 continue
-            old = {n["bae_fx"] for n in materials.effects(row.obj)} if row and row.obj else set()
+            old = {geo.key(n) for n in geo.entries(row.obj)} if row and row.obj else set()
             try:
                 item = apply_one(s, row, code, table)
             except ValueError as e:
@@ -156,11 +157,11 @@ def apply(ctx, codes, *, single=False, before="", targets=None, table=None):
                 recent["E"] = next((k for k, kind in catalog.FX.items() if kind == code), code)
             if code in catalog.ANIM:
                 nkeys += int(item)
-            new = [n for n in materials.effects(row.obj) if n["bae_fx"] not in old]
+            new = [n for n in geo.entries(row.obj) if geo.key(n) not in old]
             if new:
                 if before:
                     fx_stack.move(row.obj, new, before)
-                wanted.setdefault(name, []).extend(n["bae_fx"] for n in new)
+                wanted.setdefault(name, []).extend(geo.key(n) for n in new)
             if catalog.FX.get(code, code) in layerfx.CORNERS | {"PATH_TEXT"} and row.kind != "ADJUST":
                 handles[name] = item.name
             if catalog.TRACK.get(code) in {"STABILIZE", "CAMERA_TRACK"}:

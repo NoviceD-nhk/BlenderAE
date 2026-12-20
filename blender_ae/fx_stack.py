@@ -6,6 +6,7 @@ from bpy.props import StringProperty
 
 from . import canvas as ui
 from . import fx_clip, materials, model, workspace
+from . import fx_geometry as geo
 
 LABELS = (
     ("无", ""),
@@ -18,6 +19,10 @@ LABELS = (
     ("橙色", "dc9468"),
     ("绿色", "95b87e"),
 )
+
+
+def fold_token(row, uid):
+    return row.name + ":" + uid if uid.startswith("m:") and row else uid
 
 
 def selected(p, row):
@@ -34,7 +39,7 @@ def focus(p, row, ids, uid=None):
 
 def select(scene, row, uid, shift=False, ctrl=False):
     p = scene.bae
-    ids = [node["bae_fx"] for node in materials.effects(row.obj)]
+    ids = [geo.key(node) for node in geo.entries(row.obj)]
     if uid not in ids:
         return False
     old = selected(p, row)
@@ -53,7 +58,7 @@ def select(scene, row, uid, shift=False, ctrl=False):
 
 def nodes(scene, row):
     ids = selected(scene.bae, row)
-    return [n for n in materials.effects(row.obj) if n["bae_fx"] in ids]
+    return [n for n in geo.entries(row.obj) if geo.key(n) in ids]
 
 
 def key(event, p, row):
@@ -83,6 +88,12 @@ def key(event, p, row):
 
 def move(obj, items, before):
     all_fx = materials.effects(obj)
+    geos = [n for n in items if geo.geometry(n)]
+    if geos:
+        geo.move(obj, geos, before)
+        items = [n for n in items if not geo.geometry(n)]
+    if before.startswith("m:") and all_fx:
+        before = geo.key(all_fx[0])
     if not items:
         return
     index = next((i for i, n in enumerate(all_fx) if n["bae_fx"] == before), len(all_fx))
@@ -96,14 +107,14 @@ def move(obj, items, before):
 
 
 def header(c, p, row, n, y):
-    key = n["bae_fx"]
+    key = geo.key(n)
     w = c.width
     hot = c.hover == ("fx_header", key)
     on = key in selected(p, row)
     c.fx_rows.append((key, y))
     if on or hot:
         c.rect(21, y, w - 118, 20, ui.PICK if on else ui.HOVER)
-    col = n.get("bae_label", "")
+    col = geo.info(n).get("bae_label", "")
     if col:
         c.rect(25, y + 5, 10, 10, col)
         c.stroke(25, y + 5, 10, 10, "141414", 0.7)
@@ -223,10 +234,10 @@ class BAE_OT_effect_name(bpy.types.Operator):
 
     def invoke(self, ctx, event):
         row = model.active(ctx.scene)
-        n = next((n for n in materials.effects(row.obj) if n["bae_fx"] == self.uid), None) if row else None
+        n = next((n for n in geo.entries(row.obj) if geo.key(n) == self.uid), None) if row else None
         if not n or row.locked:
             return {"CANCELLED"}
-        self.title = n.label
+        self.title = geo.name(n)
         return ctx.window_manager.invoke_props_dialog(self, width=265)
 
     def draw(self, ctx):
@@ -236,9 +247,12 @@ class BAE_OT_effect_name(bpy.types.Operator):
         row = model.active(ctx.scene)
         if not row or row.locked or not self.title.strip():
             return {"CANCELLED"}
-        for n in materials.effects(row.obj):
-            if n["bae_fx"] == self.uid:
-                n.label = self.title.strip()
+        for n in geo.entries(row.obj):
+            if geo.key(n) == self.uid:
+                if geo.geometry(n):
+                    n.node_group["bae_title"] = self.title.strip()
+                else:
+                    n.label = self.title.strip()
                 workspace.redraw(ctx)
                 return {"FINISHED"}
         return {"CANCELLED"}
@@ -260,7 +274,7 @@ def run(ctx, action, option=""):
             focus(p, row, built[row.name])
         p.tab = "FX"
     elif action == "all":
-        focus(p, row, [n["bae_fx"] for n in materials.effects(row.obj)])
+        focus(p, row, [geo.key(n) for n in geo.entries(row.obj)])
         return False
     elif action == "none":
         focus(p, row, [])
@@ -273,13 +287,13 @@ def run(ctx, action, option=""):
     elif action == "color":
         if option in {v for _, v in LABELS}:
             for node in chosen:
-                node["bae_label"] = option
+                geo.info(node)["bae_label"] = option
         return True
     elif action == "rename":
         bpy.ops.bae.effect_name("INVOKE_DEFAULT", uid=p.fx_focus)
         return False
     elif action in {"prev", "next"}:
-        names = [n["bae_fx"] for n in materials.effects(row.obj)]
+        names = [geo.key(n) for n in geo.entries(row.obj)]
         index = names.index(p.fx_focus) if p.fx_focus in names else 0
         nxt = names[max(0, min(len(names) - 1, index + (1 if action == "next" else -1)))]
         focus(p, row, [nxt])
@@ -298,7 +312,11 @@ def run(ctx, action, option=""):
             fx_clip.copy(s, row, chosen)
             if action == "copy":
                 return False
-        ids = [n["bae_fx"] for n in chosen]
+        ids = [geo.key(n) for n in chosen]
+        from . import point_tools
+
+        if s.bae.tool == "CORNER" and "m:" + point_tools.state.get("modifier", "") in ids:
+            point_tools.stop(s)
         for uid in reversed(ids):
             materials.change(row.obj, uid, "delete")
         focus(p, row, [])
@@ -308,6 +326,18 @@ def run(ctx, action, option=""):
         focus(p, row, result[row.name])
     else:
         return False
+    if action in {"duplicate", "paste"} and p.tool == "CORNER":
+        from . import layerfx, point_tools
+
+        if point_tools.state.get("uid") == row.name:
+            corners = [
+                m for m in nodes(s, row) if geo.geometry(m) and layerfx.kind_of(m) in layerfx.CORNERS
+            ]
+            if corners:
+                point_tools.state["modifier"] = corners[0].name
+                point_tools.state["points"] = []
+            elif not row.obj.modifiers.get(point_tools.state.get("modifier", "")):
+                point_tools.stop(s)
     reveal(ctx, p.fx_focus, remeasure=True)
     finish(ctx)
     return True

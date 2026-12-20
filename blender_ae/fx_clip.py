@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 import bpy
 
-from . import animation, clip_store, keys, materials, model
+from . import animation, clip_store, fx_geometry, keys, materials, model
 from . import canvas as ui
 from .timing import rate
 
@@ -41,7 +41,7 @@ def clear():
         tree = clip_tree(record)
         if tree:
             del tree[TAG]
-            materials.release_graph(tree)
+            (fx_geometry.release if record.geometry else materials.release_graph)(tree)
     clipboard = []
     if archive:
         archive.retire()
@@ -101,18 +101,19 @@ class Parameter:
                 continue
             points = [keys.Point.read(fc.array_index, pt) for pt in fc.keyframe_points]
             frames.append((fc.array_index, fc.extrapolation, points))
-        raw = ch.holder[ch.attr] if ch.custom else socket.default_value
+        raw = ch.holder[ch.attr] if ch.custom else getattr(ch.holder, ch.attr)
         return cls(socket.identifier, value(raw), frames, [Driver.read(fc) for fc in ch.drivers()])
 
-    def apply(self, socket, ch, scale, offset):
-        assign(socket, ch, self.initial)
+    def apply(self, socket, ch, scale, offset, ratio=None):
+        current = tuple(v * r for v, r in zip(self.initial, ratio)) if ratio else self.initial
+        assign(socket, ch, current)
         for axis, extend, samples in self.curves:
             ch.insert(samples[0].t * scale + offset, axis)
             fc = ch.fcurves(axis)[0]
             fc.extrapolation = extend
             fc.keyframe_points.add(len(samples) - 1)
             for src, p in zip(samples, fc.keyframe_points):
-                src.write(p, src.t * scale + offset, scale, 1.0, src)
+                src.write(p, src.t * scale + offset, scale, ratio[axis] if ratio else 1.0, src)
             fc.update()
         for d in self.drivers:
             if not d.write(ch):
@@ -124,7 +125,7 @@ def assign(socket, ch, raw):
         ch.holder[ch.attr] = raw
         ch.owner.update_tag()
     else:
-        socket.default_value = raw
+        setattr(ch.holder, ch.attr, raw)
 
 
 def parameters(n):
@@ -148,6 +149,9 @@ def parameters(n):
 
 def reset(n, obj=None):
     """Reset exposed properties. Keep the user's edited graph and linked inputs."""
+    if fx_geometry.geometry(n):
+        fx_geometry.reset(n)
+        return False
     if n.node_tree.get("bae_curves"):
         from . import tonality
 
@@ -197,9 +201,12 @@ class Record:
     muted: bool
     attrs: dict
     ports: list
+    geometry: bool = False
 
     @classmethod
     def capture(cls, scene, row, n, snapshot):
+        if fx_geometry.geometry(n):
+            return fx_geometry.capture(cls, scene, row, n, snapshot)
         ports = [Parameter.read(socket, ch) for socket, _, ch in parameters(n)]
         attrs = {
             k: value(v)
@@ -228,6 +235,15 @@ class Record:
             for axis, ext, points in port.curves:
                 if points:
                     yield points[0].t
+        if self.geometry:
+            from . import warp
+
+            obj = warp.data_object(self.original())
+            b = animation.bag(obj.data) if obj else None
+            if b:
+                for fc in b.fcurves:
+                    if fc.keyframe_points:
+                        yield fc.keyframe_points[0].co.x
         bag = animation.bag(self.original())
         if bag:
             for fc in bag.fcurves:
@@ -304,8 +320,7 @@ def copy(scene, row, selected):
         for n in selected:
             records.append(Record.capture(scene, row, n, True))
     except Exception:
-        for rec in records:
-            materials.release_graph(clip_tree(rec))
+        clip_store.discard(clip_store.ids() - initial)
         raise
     from . import layer_clip
 
@@ -359,8 +374,13 @@ def insert(scene, targets, records, *, duplicate=False):
 
     if not records:
         raise ValueError("没有可粘贴的效果")
-    trees = [rec.original() for rec in records]
-    plans = [(row, prepare(row, trees)) for row in targets]
+    trees = [rec.original() for rec in records if not rec.geometry]
+    plans = []
+    for row in targets:
+        for rec in records:
+            if rec.geometry:
+                fx_geometry.validate(row, rec)
+        plans.append((row, prepare(row, trees) if trees else None))
     first = None if duplicate else min((t for rec in records for t in rec.times()), default=None)
     created = []
     result = {}
@@ -368,13 +388,22 @@ def insert(scene, targets, records, *, duplicate=False):
     try:
         for row, target in plans:
             previous = materials.effects(row.obj)
-            built = [rec.put(scene, row, target, created, first) for rec in records]
-            result[row.name] = [n["bae_fx"] for n in built]
+            original = [m for m in row.obj.modifiers if fx_geometry.managed(m)]
+            geo = [
+                (rec, fx_geometry.put(scene, row, rec, created, first)) for rec in records if rec.geometry
+            ]
+            if geo:
+                removals.extend((row, uid) for uid in fx_geometry.arrange(row, original, geo, duplicate))
+            image_records = [rec for rec in records if not rec.geometry]
+            built = [rec.put(scene, row, target, created, first) for rec in image_records]
+            result[row.name] = [fx_geometry.key(m) for _, m in geo] + [n["bae_fx"] for n in built]
+            if not built:
+                continue
             if duplicate:
                 order = []
                 for n in previous:
                     order.append(n)
-                    for rec, clone in zip(records, built):
+                    for rec, clone in zip(image_records, built):
                         if rec.tree == n.node_tree.name and clone not in order:
                             order.append(clone)
             else:

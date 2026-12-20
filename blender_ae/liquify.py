@@ -29,6 +29,8 @@ def build(g, w, h, sub, pixel):
     pos = g.geo("InputPosition").outputs[0]
     mapped = g.vec("MULTIPLY_ADD", g.vec("SUBTRACT", pos, offset), (1 / w, 1 / h, 0), (0.5, 0.5, 0))
 
+    mapped.node.name = "BA.LayerCoordinates"
+
     def axis(v):
         x = g.mul(g.clip(v), SIZE)
         i = g.minimum(SIZE - 1, g.op("FLOOR", x))

@@ -89,7 +89,9 @@ def resolution(g, sub, default=5):
 def surface(g, w, h, sub, kind):
     resolution(g, sub)
     pos = g.geo("InputPosition").outputs[0]
-    u, v = g.parts(g.vec("MULTIPLY_ADD", pos, (1 / w, -1 / h, 0), (0.5, 0.5, 0)))[:2]
+    uv = g.vec("MULTIPLY_ADD", pos, (1 / w, -1 / h, 0), (0.5, 0.5, 0))
+    uv.node.name = "BA.LayerCoordinates"
+    u, v = g.parts(uv)[:2]
     if kind == MESH:
         g.t["bae_grid"] = [4, 4]
         g.t["bae_active_knot"] = 12

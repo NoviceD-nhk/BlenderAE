@@ -383,7 +383,9 @@ def inspector(c, ctx, r):
                 list(rig_controls(obj)),
             )
         )
-    from . import layerfx
+    from . import fx_geometry, layerfx
+
+    geometry_entries = {}
 
     corner_ids = {}
     letters = set()
@@ -394,6 +396,8 @@ def inspector(c, ctx, r):
     marker_fx = set()
     for m in sorted(materials.modifiers(obj), key=lambda item: bool(layerfx.kind_of(item))):
         effect = layerfx.kind_of(m)
+        if fx_geometry.managed(m):
+            geometry_entries[fx_geometry.key(m)] = m
         if effect in layerfx.CORNERS:
             corner_ids["m:" + m.name] = effect
         kind = "图层效果" if effect else ("物理模拟" if m.type == "CLOTH" else "修改器")
@@ -407,7 +411,7 @@ def inspector(c, ctx, r):
             (
                 kind,
                 "m:" + m.name,
-                m.name,
+                fx_geometry.name(m) if fx_geometry.managed(m) else m.name,
                 m.show_viewport,
                 "SHADERFX" if effect else icons.EFFECT.get(m.type, "MODIFIER"),
                 m.type == "NODES",
@@ -474,6 +478,7 @@ def inspector(c, ctx, r):
     if obj.get("bae_media_error"):
         c.label(9, y + 9, obj["bae_media_error"], GOLD, 9.8, w - 18)
         y += 20
+    headers = {**geometry_entries, **stack_entries}
     for title, uid, name, enabled, symbol, nodes, edited, controls in items:
         if section != title:
             section = title
@@ -483,12 +488,10 @@ def inspector(c, ctx, r):
             if section == "修改器":
                 c.label(9, y + 7, "先处理模型，顺序仅在本组生效", QUIET, 9.1, w - 15)
                 y += 16
-        closed = uid in p.folded.split("|")
+        closed = fx_stack.fold_token(r, uid) in p.folded.split("|")
         c.rect(0, y, w - 6, 20, CARD)
         c.arrow(14, y + 10, not closed)
-        active, square = (
-            fx_stack.header(c, p, r, stack_entries[uid], y) if uid in stack_entries else (False, "")
-        )
+        active, square = fx_stack.header(c, p, r, headers[uid], y) if uid in headers else (False, "")
         if not square:
             c.icon(
                 30,
@@ -503,9 +506,9 @@ def inspector(c, ctx, r):
             name,
             "171717" if active else TEXT if enabled else QUIET,
             10.3,
-            w - (141 if uid in stack_entries else 122),
+            w - (141 if uid in headers else 122),
         )
-        c.hit(6, y, 15 if uid in stack_entries else w - 83, 20, "stack_fold", uid)
+        c.hit(6, y, 15 if uid in headers else w - 83, 20, "stack_fold", uid)
         c.iconbtn(
             w - 76,
             y + 1,

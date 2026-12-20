@@ -108,7 +108,9 @@ def warp(g, w, h, power):
     bl = g.point("左下", -w / 2, -h / 2)
     br = g.point("右下", w / 2, -h / 2)
     pos = g.geo("InputPosition").outputs[0]
-    u, v = g.parts(g.vec("MULTIPLY_ADD", pos, (1 / w, 1 / h, 0), (0.5, 0.5, 0)))[:2]
+    uv = g.vec("MULTIPLY_ADD", pos, (1 / w, 1 / h, 0), (0.5, 0.5, 0))
+    uv.node.name = "BA.LayerCoordinates"
+    u, v = g.parts(uv)[:2]
 
     def diff(x, y):
         return g.vec("SUBTRACT", x, y)
@@ -136,6 +138,7 @@ def warp(g, w, h, power):
         u = g.minus(g.mul(u, g.add(1, g.add(left, right))), left)
         v = g.minus(g.mul(v, g.add(1, g.add(top, bottom))), bottom)
     valid = g.op("GREATER_THAN", g.abs(k), max(1e-12, w * h * 1e-7))
+    valid.node.name = "BA.PinDet"
     for weight in (p, q, g.add(p, q)):
         valid = g.mul(valid, g.op("GREATER_THAN", weight, -0.9999))
     # Preserve exact positions at the four corners even when perspective = 0.
@@ -224,19 +227,28 @@ def silhouette(g, obj, kind):
         g.wire(mesh.outputs["Mesh"], joined.inputs[0])
         g.wire(fill.outputs[0], joined.inputs[0])
         source = joined.outputs[0]
+    # Multiple soft shadows must not recursively replicate the 64-sample
+    # geometry of the previous shadows. Keep those in the source branch.
+    attr = g.geo("InputNamedAttribute", data_type="FLOAT")
+    attr.inputs["Name"].default_value = "bae_shadow"
+    parts = g.geo("SeparateGeometry", domain="FACE")
+    g.wire(source, parts.inputs[0])
+    g.wire(attr.outputs[0], parts.inputs["Selection"])
+    shape = parts.outputs["Inverted"]
     if kind == "SHADOW":
         angle = g.mul(g.parameter("方向", 135, -36000, 36000), 0.017453292519943295)
         dist = g.mul(g.parameter("距离", 5, 0, 4000), pixel)
+        dist.node.name = "BA.ShadowDistance"
         dx = g.mul(dist, g.sine(angle))
         dy = g.mul(dist, g.op("COSINE", angle))
-        cast = g.set_position(source, g.combine(dx, dy, -0.000009), True)
+        cast = g.set_position(shape, g.combine(dx, dy, -0.000009), True)
     else:
         w, h = obj.get("bae_size", (1, 1))
         light = g.point("光源", -w / 4, h / 4)
         dist = g.mul(g.parameter("投影距离", 10, 0, 100), 0.01)
         position = g.geo("InputPosition").outputs[0]
         offset = g.scale(g.vec("SUBTRACT", position, light), dist)
-        cast = g.set_position(source, g.vec("ADD", offset, (0, 0, -0.000009)), True)
+        cast = g.set_position(shape, g.vec("ADD", offset, (0, 0, -0.000009)), True)
     soft = g.parameter("柔和度", 0, 0, 30000 if kind == "SHADOW" else 100)
     only = g.boolean("仅阴影")
     # A single, exact silhouette for sharp shadows. For a soft edge use
@@ -253,9 +265,9 @@ def silhouette(g, obj, kind):
     idx = g.geo("InputIndex").outputs[0]
     phi = g.mul(idx, 2.399963229728653)
     frac = g.div(g.add(idx, 0.5), samples)
-    radius = g.mul(
-        g.mul(soft, pixel * 0.215), g.op("SQRT", g.mul(-1, g.op("LOGARITHM", g.inv(frac), 2.71828183)))
-    )
+    base = g.mul(soft, pixel * 0.215)
+    base.node.name = "BA.ShadowRadius"
+    radius = g.mul(base, g.op("SQRT", g.mul(-1, g.op("LOGARITHM", g.inv(frac), 2.71828183))))
     points = g.set_position(
         line.outputs[0], g.combine(g.mul(radius, g.sine(phi)), g.mul(radius, g.op("COSINE", phi)), 0)
     )
@@ -343,8 +355,6 @@ def add_shadow(obj, kind):
         tree.nodes.get(n) and tree.nodes[n].inputs[0].is_linked for n in ("BA.Opacity", "BA.Surface")
     ):
         raise ValueError("请使用带有透明度输入的图层材质")
-    if any(kind_of(m) in SHADOWS for m in obj.modifiers):
-        raise ValueError("请在效果控件中编辑已有阴影")
     g = LayerGraph(NAMES[kind], kind)
     try:
         mod = g.put(obj, silhouette(g, obj, kind))

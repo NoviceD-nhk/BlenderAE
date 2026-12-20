@@ -118,6 +118,9 @@ require(center(10), (base[5] + base[0]) / 2)
 # Clipboard copies the animated control and creates fresh local time drivers.
 fx_clip.copy(s, p.row, [p.fx])
 src = p.fx
+# With two existing instances AE pastes a new one, retaining both originals.
+second = p.add("E19.02")
+second.mute = True
 s.frame_set(2)
 fx_clip.insert(s, [p.row], fx_clip.clipboard)
 fx_clip.clear()
@@ -128,6 +131,7 @@ assert not moved.drivers() and len(moved.fcurves()) == 1
 fx_clip.reset(p.fx)
 assert not moved.times() and abs(moved.values()[0] + 1 / 12) < 0.00001
 materials.change(p.row.obj, p.fx["bae_fx"], "delete")
+materials.change(p.row.obj, second["bae_fx"], "delete")
 p.fx = src
 assert fields()["残影时间"].times() == [0, 10]
 require(center(10), (base[5] + base[0]) / 2)

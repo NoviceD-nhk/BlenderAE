@@ -659,7 +659,7 @@ def _run(ctx, cmd):
         return OK
     elif op in {"fold", "stack_fold"}:
         parts = set(p.folded.split("|"))
-        parts.symmetric_difference_update(args)
+        parts.symmetric_difference_update([fx_stack.fold_token(r, args[0])] if op == "stack_fold" else args)
         p.folded = "|".join(sorted(parts))
         if op == "stack_fold" or (args and str(args[0]).startswith("params:")):
             fx_stack.reveal(ctx, remeasure=True)

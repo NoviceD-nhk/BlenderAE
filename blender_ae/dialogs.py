@@ -18,6 +18,7 @@ from . import (
     curve_files,
     engine,
     icc_fx,
+    lighting,
     materials,
     model,
     workspace,
@@ -182,7 +183,7 @@ FORMS = {
 }
 
 
-class BAE_OT_create(bpy.types.Operator):
+class BAE_OT_create(lighting.LightFields, bpy.types.Operator):
     bl_idname = "bae.create"
     bl_label = "新建图层"
     bl_options = {"UNDO"}
@@ -200,6 +201,11 @@ class BAE_OT_create(bpy.types.Operator):
 
     def invoke(self, ctx, event):
         self.title = FORMS.get(self.form, "图层")
+        if self.form == "LIGHT":
+            self.title = lighting.TYPES[self.light_type]
+            return ctx.window_manager.invoke_props_dialog(
+                self, width=386, title="新建灯光", confirm_text="创建"
+            )
         if self.form in {"SOLID", "ADJUST"}:
             self.width = ctx.scene.bae.width
             self.height = self.width * engine.aspect(ctx.scene)
@@ -211,6 +217,9 @@ class BAE_OT_create(bpy.types.Operator):
         u = self.layout
         u.use_property_split = True
         u.prop(self, "title")
+        if self.form == "LIGHT":
+            lighting.draw(self, u, creating=True)
+            return
         if self.form == "TEXT":
             u.prop(self, "body")
         else:
@@ -224,9 +233,12 @@ class BAE_OT_create(bpy.types.Operator):
             self.form,
             self.title or None,
             color=(*self.color, 1),
+            light_type=self.light_type,
             size=(self.width, self.height),
             text=self.body,
         )
+        if self.form == "LIGHT":
+            lighting.apply(self, row.obj.data, creating=True)
         if self.place_at and row.obj:
             row.obj.location = self.cursor
             row.obj.rotation_euler = self.view_angles
@@ -318,7 +330,7 @@ def _percent(self, ctx):
         self.syncing = False
 
 
-class BAE_OT_dialog(bpy.types.Operator):
+class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
     bl_idname = "bae.dialog"
     bl_label = "图层与合成"
     bl_options = {"UNDO"}
@@ -430,6 +442,8 @@ class BAE_OT_dialog(bpy.types.Operator):
             self.clipping, self.preserve_alpha = r.clipping, r.preserve_alpha
             src = s.bae.layers.get(r.matte_id)
             self.matte_source = src.obj.name if src and src.obj else ""
+            if r.obj.type == "LIGHT" and self.kind == "layer_settings":
+                lighting.load(self, r.obj.data)
             if r.obj.type == "FONT":
                 self.body = r.obj.data.body
         return ctx.window_manager.invoke_props_dialog(
@@ -478,6 +492,8 @@ class BAE_OT_dialog(bpy.types.Operator):
                 u.label(text=str(exc), icon="ERROR")
         elif self.kind == "layer_settings" and r and r.obj:
             u.prop(self, "title")
+            if r.obj.type == "LIGHT":
+                lighting.draw(self, u)
             if r.obj.type == "FONT":
                 u.prop(self, "body")
             if r.kind in {"TEXT", "SOLID", "MESH", "SHAPE", "GEOMETRY"} and materials.tree_for(r.obj):
@@ -620,6 +636,8 @@ class BAE_OT_dialog(bpy.types.Operator):
                             raise ValueError("父级必须是当前合成中的图层")
                         engine.set_parent(r, parent)
                     r.obj.name = self.title or r.obj.name
+                    if r.obj.type == "LIGHT":
+                        lighting.apply(self, r.obj.data)
                     if r.obj.type == "FONT":
                         from . import text_motion
 

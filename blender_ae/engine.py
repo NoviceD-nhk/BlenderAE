@@ -272,6 +272,7 @@ def create(
     name=None,
     *,
     color=(0.28, 0.53, 0.94, 1),
+    light_type="AREA",
     size=None,
     text="Blender AE",
     image=None,
@@ -293,8 +294,14 @@ def create(
         kind = "GEOMETRY" if form == "GEOMETRY" else "MESH"
         data = solid_mesh(name, "CUBE" if form == "GEOMETRY" else form)
     elif form == "LIGHT":
-        data = bpy.data.lights.new(name, "AREA")
-        data.energy, data.size = 700, 5
+        from . import lighting
+
+        if light_type not in lighting.TYPES:
+            raise ValueError("请选择点光、日光、聚光或面光")
+        data = bpy.data.lights.new(name, light_type)
+        data.energy = lighting.SUN if light_type == "SUN" else lighting.POWER
+        if light_type == "AREA":
+            data.size = lighting.SIZE
     elif form == "CAMERA":
         data = bpy.data.cameras.new(name)
         data.sensor_fit = "HORIZONTAL"

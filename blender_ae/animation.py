@@ -340,7 +340,10 @@ def channels(row):
     if row.kind == "FIELD" and obj.field:
         result["T"] = Channel(obj.field, "strength", "力场强度", step=0.1)
     elif row.kind == "LIGHT":
-        result["T"] = Channel(obj.data, "energy", "功率", step=2, unit="W", lower=0)
+        if obj.data.type == "SUN":
+            result["T"] = Channel(obj.data, "energy", "强度", step=0.05, unit="W/m²", lower=0)
+        else:
+            result["T"] = Channel(obj.data, "energy", "功率", step=2, unit="W", lower=0)
     elif row.kind == "CAMERA":
         result["T"] = Channel(obj.data, "lens", "焦距", step=0.25, unit="mm", lower=1)
     elif row.kind not in {"NULL", "FIELD"} and obj.active_material and obj.active_material.get("bae"):

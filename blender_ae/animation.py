@@ -105,6 +105,10 @@ def transform_keys(obj, pivot, scale=1.0, delta=0.0):
         if not b:
             continue
         for fc in b.fcurves:
+            if fc.modifiers:
+                from . import motion_curves
+
+                motion_curves.retime(fc, pivot, scale, delta)
             if scale < 0:
                 from .keys import Point
 

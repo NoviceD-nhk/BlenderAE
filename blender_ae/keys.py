@@ -277,8 +277,7 @@ class Group:
     points: list
 
 
-def copy(scene):
-    global clipboard
+def snapshot(scene):
     layers = {}
     times = []
     for (uid, tag), selected in grouped(ui.key_selection).items():
@@ -301,12 +300,18 @@ def copy(scene):
     if not times:
         raise ValueError("请选择要复制的关键帧")
     records = [(r.name, layers[r.name]) for r in scene.bae.layers if r.name in layers]
+    return (records, rate(scene), min(times), max(times)), len(times)
+
+
+def copy(scene):
+    global clipboard
+    data, count = snapshot(scene)
     from . import fx_clip, layer_clip
 
     layer_clip.clear()
     fx_clip.clear()
-    clipboard = records, rate(scene), min(times), max(times)
-    return len(times)
+    clipboard = data
+    return count
 
 
 def matching_rows(scene, records):
@@ -322,17 +327,22 @@ def matching_rows(scene, records):
     return [(row, groups) for row, (_, groups) in zip(selected, records)]
 
 
-def paste(scene, reverse=False):
-    if not clipboard:
+def paste(scene, reverse=False, *, source=None):
+    if not (source or clipboard):
         raise ValueError("请先复制关键帧")
-    records, fps, first, last = clipboard
-    target = ui.key_selection.target
+    records, fps, first, last = source or clipboard
+    target = None if source else ui.key_selection.target
     anchor = last if reverse else first
     ratio = rate(scene) / fps * (-1 if reverse else 1)
     now = scene.frame_current + scene.frame_subframe
     selection = set()
     plan = []
-    for row, groups in matching_rows(scene, records):
+    destinations = (
+        [(scene.bae.layers[uid], groups) for uid, groups in records]
+        if source
+        else matching_rows(scene, records)
+    )
+    for row, groups in destinations:
         for group in groups:
             override = target[1] if target and target[0] == row.name and len(groups) == 1 else None
             tag = destination(row, group, override)

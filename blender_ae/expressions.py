@@ -106,6 +106,8 @@ def field(obj, item):
 
 
 def extras(item):
+    if item.get("motion"):
+        yield from item.get("fields", ())
     if item.get("preset") == "P04.08":
         yield "sample", "取样时间", 12.0, "s"
     if item.get("preset") in GENERATORS:

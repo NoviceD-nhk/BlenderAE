@@ -11,7 +11,7 @@ IN = "入场时长"
 OUT = "离场时长"
 
 
-def make(obj, centerline=False):
+def make(obj):
     g = layerfx.LayerGraph("修剪路径", KIND)
 
     def geometry(kind, **inputs):
@@ -34,14 +34,11 @@ def make(obj, centerline=False):
     ra = g.boolean("入场反向")
     b = progress(OUT_CLOCK, OUT)
     rb = g.boolean("离场反向")
-    begin = g.maximum(g.mul(ra, g.inv(a)), g.mul(rb, g.inv(b)))
-    end = g.minimum(g.choose(ra, a, 1), g.choose(rb, b, 1))
-    if centerline:
-        piece = geometry("TrimCurve", Curve=g.geometry, Start=begin, End=end)
-        return g.put(obj, g.switch("GEOMETRY", g.op("GREATER_THAN", end, begin), None, piece))
     mode = g.option("绘制方式", 1, ("仅描边", "保留填充", "填充和描边"))
     w, h = obj.get("bae_size", (2, 2))
     width = g.parameter("描边宽度", min(w, h) * 0.025, 0.0001, 100)
+    begin = g.maximum(g.mul(ra, g.inv(a)), g.mul(rb, g.inv(b)))
+    end = g.minimum(g.choose(ra, a, 1), g.choose(rb, b, 1))
     real = geometry("RealizeInstances", Geometry=g.geometry)
     count = g.geo("InputMeshEdgeNeighbors").outputs[0]
     edge = geometry("MeshToCurve", Mesh=real, Selection=g.op("LESS_THAN", count, 1.5))
@@ -102,9 +99,8 @@ def apply(scene, row, code):
     obj = row.obj
     mod = next((m for m in obj.modifiers if layerfx.kind_of(m) == KIND), None)
     if not mod:
-        stroke = next((m for m in obj.modifiers if layerfx.kind_of(m) == "AI_STROKE"), None)
-        mod = make(obj, centerline=stroke is not None)
-        pivot = stroke or animation.anchor_info(obj)[0]
+        mod = make(obj)
+        pivot, _ = animation.anchor_info(obj)
         if pivot:
             obj.modifiers.move(obj.modifiers.find(mod.name), obj.modifiers.find(pivot.name))
     label = IN if code == "P04.14" else OUT

@@ -283,7 +283,7 @@ def split_shape(s):
     items = motion_layers.rows(s)
     ids = [r.name for r in items if r.obj.type in {"MESH", "CURVE"}]
     if not ids:
-        raise ValueError("请选中包含多块路径的形状图层，或导入 AI 文件")
+        raise ValueError("请选中包含多块路径的形状图层")
     added = []
     done = []
     try:

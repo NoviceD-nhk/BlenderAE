@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Layer colour analysis in EEVEE. All samples are from the layer, never the scene."""
 
-from . import channels, references, timefx
+from . import channels, color_stats, references, timefx
 from .projector import describe, vector_mix
 
 WHITE = (1, 1, 1)
@@ -70,6 +70,12 @@ def automatic(g):
     span = g.vec("SUBTRACT", high, low)
     dark = g.vec("ADD", low, g.scale(span, black))
     width = g.scale(span, g.maximum(0.001, g.inv(g.add(black, white))))
+    measured_low, measured_high, gamma, flag = color_stats.table(g, 4)
+    measured = g.parts(flag)[0]
+    measured_span = g.vec("SUBTRACT", measured_high, measured_low)
+    dark = vector_mix(g, measured, dark, measured_low)
+    width = vector_mix(g, measured, width, measured_span)
+    span = vector_mix(g, measured, span, measured_span)
     # Preserve a flat channel instead of mapping a division by zero to black.
     valid = saturate(g, g.scale(span, 100000))
 
@@ -82,7 +88,14 @@ def automatic(g):
         center = norm(mean)
         diff = g.vec("SUBTRACT", channels.rgb(g, channels.gray(g, center)), center)
         mid = zone_weights(g, channels.gray(g, result))[1]
-        result = saturate(g, g.vec("ADD", result, g.scale(diff, g.mul(neutral, g.mul(mid, 2)))))
+        shifted = saturate(g, g.vec("ADD", result, g.scale(diff, g.mul(mid, 2))))
+        corrected = g.combine(
+            *(
+                g.pow(g.maximum(0, v), g.maximum(exponent, 0.001))
+                for v, exponent in zip(g.parts(result), g.parts(gamma))
+            )
+        )
+        result = vector_mix(g, neutral, result, vector_mix(g, measured, shifted, corrected))
     return adjust_mix(g, result)
 
 
@@ -104,10 +117,14 @@ def equalize(g):
         count = g.add(count, valid)
     value = g.div(brightness, g.maximum(count, 1))
     rgb = g.scale(total, g.div(1, g.maximum(count, 1)))
+    channels_map, brightness_map, style_map, ok = color_stats.equalized(g)
+    rgb = vector_mix(g, ok, rgb, channels_map)
+    style = g.choose(ok, value, style_map)
+    value = g.choose(ok, value, brightness_map)
     bright = g.scale(g.color, g.div(value, g.maximum(g.gray, 0.0001)))
-    luminance = g.vec("ADD", g.color, channels.rgb(g, g.minus(value, g.gray)))
+    luminance = g.vec("ADD", g.color, channels.rgb(g, g.minus(style, g.gray)))
     mapped = channels.pick(g, mode, (rgb, bright, luminance), True)
-    return g.mix(g.mul(amount, g.op("GREATER_THAN", count, 0)), g.color, saturate(g, mapped))
+    return g.mix(g.mul(amount, g.maximum(ok, g.op("GREATER_THAN", count, 0))), g.color, saturate(g, mapped))
 
 
 def neutralizer(g):
@@ -217,6 +234,12 @@ def color_link(g):
     paint = channels.pick(g, mode, (mean, median, light, dark, hi, lo), True)
     alphas = [g.parts(v)[0] for v in summarize(alphas)]
     alpha = channels.pick(g, g.minus(mode, 6), alphas)
+    lut = color_stats.table(g, 7)
+    ok = g.parts(lut[6])[0]
+    paint = vector_mix(g, ok, paint, channels.pick(g, mode, lut[:6], True))
+    alpha = g.choose(
+        ok, alpha, channels.pick(g, g.minus(mode, 6), [lut[i].node.outputs[1] for i in (0, 1, 4, 5)])
+    )
     use = g.op("GREATER_THAN", mode, 6)
     color = g.mix(strength, g.color, channels.blend(g, blend, g.color, paint))
     a = g.choose(use, 1, alpha)

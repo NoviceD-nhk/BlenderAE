@@ -64,7 +64,26 @@ if clip:
     p.row = engine.load(s, str(clip), 0)
     n = p.add("E06.01")
     props = {ch.label: ch for _, ch in materials.fx_controls(n)}
+    from blender_ae import color_stats, fill, paintdata
+
+    def black(t):
+        s.frame_set(t)
+        assert n.node_tree["bae_data_key"] != "spatial"
+        return fill.source_data(paintdata.bank(n.node_tree))[0, 0, 0]
+
+    single = [black(t) for t in range(6)]
     props["瞬时平滑"].set(0, 0.125)
+    n.inputs["场景检测"].default_value = False
+    assert abs(black(0) - np.mean(single[:3])) < 0.001
+    assert abs(black(2) - np.mean(single[:5])) < 0.001
+    assert abs(black(5) - np.mean(single[-3:])) < 0.001
+    samples = {}
+    for i, value in enumerate((0.16, 0.17, 0.19, 0.92, 0.95)):
+        d = color_stats.Distribution("AUTO_COLOR")
+        d.accept(np.array([[value] * 3 + [1.0]], np.float32))
+        samples[i] = d
+    assert len(list(color_stats.around(samples, 2, False))) == 5
+    assert len(list(color_stats.around(samples, 2, True))) == 3
     assert p.render(3)[32, 48, 3] > 0.98
     p.clear()
 from blender_ae import expressions

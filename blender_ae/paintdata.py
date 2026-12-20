@@ -98,7 +98,11 @@ def refresh(scene, row):
         kind = fx.node_tree.get("bae_local_data")
         if not kind:
             continue
-        if kind == "WAVES":
+        if kind == "COLOR_STATS":
+            from . import color_stats
+
+            color_stats.update(scene, row, fx)
+        elif kind == "WAVES":
             from . import waveworld
 
             waveworld.update(scene, row, fx)

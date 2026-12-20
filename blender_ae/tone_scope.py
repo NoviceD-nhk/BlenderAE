@@ -19,6 +19,9 @@ preview = OrderedDict()
 
 
 def clear():
+    from . import color_stats
+
+    color_stats.clear()
     cache.clear()
     preview.clear()
 
@@ -148,9 +151,10 @@ def prior_fx(row, fx):
             yield node
 
 
-def apply(pixels, n):
+def apply(pixels, n, read=None):
     def get(key):
-        return n.inputs[key].default_value
+        s = n.inputs[key]
+        return read(s) if read else s.default_value
 
     kind = n.get("kind")
     rgb = pixels[:, :3]
@@ -179,6 +183,25 @@ def apply(pixels, n):
             view = rgb if not i else pixels[:, i - 1]
             view[:] = np.interp(view, axis, mapped)
         pixels[:] = old + get("强度") * (pixels - old)
+    elif kind == "EXPOSURE":
+
+        def transfer(v, decode):
+            a = np.abs(v)
+            if decode:
+                raw = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)
+            else:
+                raw = np.where(a <= 0.0031308, 12.92 * a, 1.055 * a ** (1 / 2.4) - 0.055)
+            return np.copysign(raw, v)
+
+        encoded = get("不使用线性光转换")
+        for i, channel in enumerate(("红色", "绿色", "蓝色")):
+            prefix = channel if get("通道") == 2 else ""
+            v = rgb[:, i]
+            data = transfer(v, False) if encoded else v
+            raw = data * 2 ** get(prefix + "曝光度") + get(prefix + "偏移")
+            with np.errstate(over="ignore"):
+                mapped = np.sign(raw) * abs(raw) ** (1 / max(0.01, get(prefix + "灰度系数")))
+                v[:] = transfer(mapped, True) if encoded else mapped
     elif kind == "BRIGHT_TONE":
         v = rgb.clip(0, 1)
         rgb[:] = 0.5 + (rgb + v * (1 - v) * (get("亮度") / 150) - 0.5) * 2 ** (get("对比度") * 0.02)
@@ -201,16 +224,19 @@ def curve_signature(t):
     )
 
 
-def process(current, n):
+def process(current, n, read=None):
     from . import fx_mix
 
-    amount = n.inputs[fx_mix.AMOUNT].default_value * 0.01 if fx_mix.active(n) else 1.0
+    amount = 1.0
+    if fx_mix.active(n):
+        s = n.inputs[fx_mix.AMOUNT]
+        amount = (read(s) if read else s.default_value) * 0.01
     if amount <= 0:
         return True
     if fx_mix.refs(n) or materials.edited(n):
         return False
     old = current.copy() if amount < 1 else None
-    if not apply(current, n):
+    if not apply(current, n, read):
         return False
     if old is not None:
         contribution = amount * current[:, 3:4]

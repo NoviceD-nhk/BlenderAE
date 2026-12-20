@@ -293,6 +293,26 @@ def choose(scene, obj, fx, slot, source=LOCAL, level=1, force=False):
         sampling.cleanup(old)
         fx.id_data.update_tag()
         return
+    # Color Link on the current layer sees its mask and preceding effects.
+    # Use the same prefix as neighborhood filters to avoid a self-reference.
+    link = fx.get("kind") == "COLOR_LINK"
+    if link and source == LOCAL:
+        key = f"bae_ref_sig_{slot}"
+        if not force and fx.get(key) == "prefix":
+            return
+        for n in fx.node_tree.nodes:
+            if n.get("bae_remote") == slot:
+                n["bae_tap"] = True
+            if n.get("bae_ratio") == slot:
+                n.inputs[1].default_value = (1, 1, 1)
+        if "order" in fx:
+            stack = materials.effects(obj)
+            sampling.bind(materials.tree_for(obj), fx, stack[: stack.index(fx)])
+        fx[key] = "prefix"
+        fx[f"bae_source_{slot}"] = LOCAL
+        fx[f"bae_mode_{slot}"] = 1
+        fx.id_data.update_tag()
+        return
     if source == LOCAL:
         src = obj
         level = 1
@@ -323,11 +343,25 @@ def choose(scene, obj, fx, slot, source=LOCAL, level=1, force=False):
         sampling.cleanup([sample.t])
         raise
     old = [n.node_tree for n in taps]
+    edited = link and materials.edited(fx)
     for n in fx.node_tree.nodes:
         if n.get("bae_ratio") == slot:
             n.inputs[1].default_value = (w / max(sw, 1e-7), h / max(sh, 1e-7), 1)
     for n in taps:
+        if link and "bae_tap" in n:
+            del n["bae_tap"]
         n.node_tree = sample.t
+    if link:
+        tree = fx.node_tree
+        for port in list(tree.interface.items_tree):
+            if (
+                port.item_type == "SOCKET"
+                and port.in_out == "INPUT"
+                and port.name.startswith(sampling.INPUT)
+            ):
+                tree.interface.remove(port)
+        if not edited:
+            materials.seal(tree)
     fx[key] = signature
     fx[f"bae_source_{slot}"] = source
     fx[f"bae_mode_{slot}"] = level

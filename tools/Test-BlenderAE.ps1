@@ -78,6 +78,7 @@ try {
     Invoke-BlenderAECheck -Name 'nativegroups' -Expected 'NATIVEGROUPS PASS'
     Invoke-BlenderAECheck -Name 'righelpers' -Expected 'RIGHELPERS PASS'
     Invoke-BlenderAECheck -Name 'receivelight' -Expected 'RECEIVELIGHT PASS'
+    Invoke-BlenderAECheck -Name 'agent' -Expected 'AGENT PASS'
     if (-not $SkipUI) {
         Invoke-BlenderAECheck -Name 'entry' -Expected 'ENTRY PASS' -Interactive
         Invoke-BlenderAECheck -Name 'workspace' -Expected 'WORKSPACE PASS' -Interactive
@@ -95,6 +96,7 @@ try {
         Invoke-BlenderAECheck -Name 'nullview' -Expected 'NULLVIEW PASS' -Interactive
         Invoke-BlenderAECheck -Name 'viewshading' -Expected 'VIEWSHADING PASS' -Interactive
         Invoke-BlenderAECheck -Name 'lightui' -Expected 'LIGHTUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'agentui' -Expected 'AGENTUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'pinrig' -Expected 'PINRIG PASS' -Interactive
         Invoke-BlenderAECheck -Name 'penui' -Expected 'PENUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'smearui' -Expected 'SMEARUI PASS' -Interactive

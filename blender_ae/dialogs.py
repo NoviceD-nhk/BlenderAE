@@ -581,7 +581,10 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
                 else "共享三维空间，保留外部相机和灯光"
             )
         elif self.kind == "help":
+            from . import agent_bridge
+
             u.use_property_split = False
+            agent_bridge.draw(u)
             for k, val in [
                 ("空格", "播放或暂停"),
                 ("V / H / Z / C", "选择、抓手、缩放、环绕视图"),

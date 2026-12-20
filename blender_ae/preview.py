@@ -129,7 +129,7 @@ def capture_scene(ctx, target, w, h, *, camera=True):
 
 
 def capture(ctx, image):
-    from . import live_mix
+    from . import agent_bridge, live_mix
 
     global capturing
     s = ctx.scene
@@ -151,6 +151,7 @@ def capture(ctx, image):
         # Never retain an entire EEVEE viewport until Python shutdown. Blender
         # frees its image cache before unloading extension modules on exit.
         thumbs[key] = live_mix.poster(s, image, w, h)
+        agent_bridge.thumbnail(ctx, thumbs[key])
         workspace.later(workspace.redraw, 0.04)
     except (RuntimeError, ValueError, TypeError, BufferError) as err:
         print("项目缩略图暂不可用", err, flush=True)

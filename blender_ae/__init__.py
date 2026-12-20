@@ -5,6 +5,7 @@ import bpy
 from bpy.app.handlers import persistent
 
 from . import (
+    agent_bridge,
     canvas,
     clip_store,
     commands,
@@ -26,6 +27,7 @@ from . import (
 
 _CLASSES = (
     model.classes()
+    + agent_bridge.CLASSES
     + dialogs.CLASSES
     + commands.CLASSES
     + input.CLASSES
@@ -198,6 +200,7 @@ def after_load(*args):
 def free_viewports(*_):
     from . import fx_clip, keys, layer_clip
 
+    agent_bridge.stop()
     layer_clip.clear()
     fx_clip.clear()
     keys.clipboard = None

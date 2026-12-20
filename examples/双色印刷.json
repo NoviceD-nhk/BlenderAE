@@ -1,0 +1,16 @@
+{
+  "name": "双色印刷",
+  "controls": [
+    {"name": "暗部墨色", "default": [0.012, 0.026, 0.09, 1], "description": "最暗处的颜色"},
+    {"name": "亮部纸色", "default": [1, 0.71, 0.26, 1], "description": "最亮处的颜色"},
+    {"name": "着色强度", "min": 0, "max": 1, "default": 0.85, "description": "向左保留原色，向右切换到双色印刷"}
+  ],
+  "nodes": [
+    {"id": "luma", "type": "ShaderNodeRGBToBW", "label": "提取原图明暗", "inputs": {"0": "$source"}},
+    {"id": "ink", "type": "ShaderNodeMix", "label": "映射两种油墨", "settings": {"data_type": "RGBA"},
+     "inputs": {"0": "luma.0", "6": "$暗部墨色", "7": "$亮部纸色"}},
+    {"id": "mix", "type": "ShaderNodeMix", "label": "与原色混合", "settings": {"data_type": "RGBA"},
+     "inputs": {"0": "$着色强度", "6": "$source", "7": "ink.2"}}
+  ],
+  "output": "mix.2"
+}

@@ -193,10 +193,12 @@ def draw(c, ctx):
         c.btn(x, y + 1, 42, h0 - 2, "完成", "viewer", "SELECT", bg=None, size=10.6)
         x += 46
         divider()
+    from . import agent_bridge
+
     right = w - 9
     reserve = 272 if t == "BRUSH" else 115 if t in FORMS else 80
     for title, cmd, span in (
-        ("帮助", ("help",), 45),
+        ("帮助 · AI 已开", ("help",), 86) if agent_bridge.active() else ("帮助", ("help",), 45),
         ("对齐", ("fold", "dock:align"), 48),
         ("动画控制", ("motion_panel",), 70),
         ("效果和预设", ("viewer", "EFFECTS"), 80),

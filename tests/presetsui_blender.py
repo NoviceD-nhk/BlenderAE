@@ -50,6 +50,7 @@ def run():
     idx = previews.index()
     expected = (
         set(catalog.SHADER_PRESETS)
+        | set(catalog.MASK_PRESETS)
         | set(catalog.TRANSITIONS)
         | set(catalog.ANIM)
         | set(catalog.TEXT_PRESETS)

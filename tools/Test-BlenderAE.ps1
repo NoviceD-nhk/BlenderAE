@@ -31,12 +31,26 @@ function Invoke-BlenderAECheck {
     }
     $options += @('-P',"tests/${Name}_blender.py")
     $proc = Start-Process -FilePath $blender -ArgumentList $options -WorkingDirectory $root -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-    # The catalog run builds hundreds of independent node graphs in one process.
-    $limit = if ($Name -eq 'catalog') { 420000 } else { 180000 }
-    if (-not $proc.WaitForExit($limit)) {
+    # Cold shader compilation varies by GPU. Allow a running suite to report
+    # further frames without spending the next test's timeout on earlier frames.
+    $maxIdle = if ($Name -eq 'catalog') { 420 } else { 180 }
+    $elapsed = [System.Diagnostics.Stopwatch]::StartNew()
+    $lastProgress = 0
+    $bytes = -1
+    while (-not $proc.WaitForExit(5000)) {
+        $length = (Get-Item -LiteralPath $stdout).Length
+        if ($length -gt $bytes) {
+            $lastProgress = $elapsed.Elapsed.TotalSeconds
+            $bytes = $length
+        }
+        if ($elapsed.Elapsed.TotalSeconds -lt 900 -and $elapsed.Elapsed.TotalSeconds - $lastProgress -lt $maxIdle) {
+            continue
+        }
         # Only stop the isolated test process we just launched.
         $proc.Kill()
         $proc.WaitForExit()
+        Write-Host (Get-Content -LiteralPath $stdout -Tail 16 | Out-String)
+        Write-Host (Get-Content -LiteralPath $stderr -Tail 16 | Out-String)
         throw "验证超时 $Name"
     }
     $proc.WaitForExit()

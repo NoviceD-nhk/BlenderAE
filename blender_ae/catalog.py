@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from .recipes import SHADER_PRESETS, TRANSITIONS
+from .recipes import MASK_PRESETS, SHADER_PRESETS, TRANSITIONS
 from .text_recipes import TEXT_PRESETS
 
 
@@ -644,7 +644,7 @@ def status(code):
         return "可用" if code == "E01.00" else "近似"
     if code in FX:
         return "近似"
-    if any(code in d for d in (ANIM, SHADER_PRESETS, TRANSITIONS, TEXT_PRESETS)):
+    if any(code in d for d in (ANIM, SHADER_PRESETS, MASK_PRESETS, TRANSITIONS, TEXT_PRESETS)):
         return "近似"
     return "待实现"
 
@@ -725,6 +725,10 @@ def apply(scene, row, code):
         from . import presets
 
         return presets.apply(scene, row, code)
+    if code in MASK_PRESETS:
+        from . import scoop
+
+        return scoop.apply(scene, row, code)
     if code in SHADER_PRESETS or code in TRANSITIONS:
         from . import looks
 

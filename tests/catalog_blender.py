@@ -9,7 +9,7 @@ import bpy
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import blender_ae as ba
-from blender_ae import animation, catalog, engine, materials, property_groups
+from blender_ae import animation, catalog, engine, materials, paths, property_groups
 
 
 def drop_sample(row, code):
@@ -106,6 +106,18 @@ for code in [*catalog.TRANSITIONS, *catalog.SHADER_PRESETS]:
         assert abs(socket.default_value - 100) < 0.01, code
         s.frame_set(50)
         assert abs(socket.default_value) < 0.01, code
+    check_timeline(r, code)
+    drop_sample(r, code)
+for code in catalog.MASK_PRESETS:
+    r = engine.create(s, "SOLID")
+    s.frame_set(3)
+    n = catalog.apply(s, r, code)
+    assert paths.indices(n) == (0, 1, 2, 3)
+    ch = dict(paths.channels(r.obj))
+    assert all(paths.count(n, i) == 4 for i in paths.indices(n))
+    assert ch["mask:p2:0"].times()[0] == 3
+    assert ch["mask:p3:opacity"].values() == [95]
+    assert all(link.is_valid for link in n.node_tree.links)
     check_timeline(r, code)
     drop_sample(r, code)
 print("LOOKS", len(catalog.SHADER_PRESETS), len(catalog.TRANSITIONS), flush=True)

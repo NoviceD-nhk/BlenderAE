@@ -8,7 +8,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).parent))
 from frame_probe import FrameProbe
 
-from blender_ae import materials
+from blender_ae import deform, materials, paths
 
 p = FrameProbe("creative")
 p.image(0.8, 0.4, 0.2, ((p.x > 0.25) & (p.x < 0.75) & (p.y > 0.55) & (p.y < 0.81)))
@@ -36,13 +36,21 @@ for code in ("P05.19", "P05.20"):
 p.image()
 for code in ("P05.21", "P05.24"):
     p.scene.frame_set(0)
-    p.add(code)
-    assert p.render(0)[..., 3].mean() < 0.01
-    a = p.render(50)
+    n = p.add(code)
+    assert paths.indices(n) == (0, 1, 2, 3)
+    assert not materials.effects(p.row.obj)
+    ctrl = dict(paths.channels(p.row.obj))
+    assert not ctrl["mask:0"].times()
+    assert ctrl["mask:p2:handle:2"].times() == [0, 90, 179]
+    a, b, c = p.render(0), p.render(90), p.render(179)
+    print("SCOOP", code, a[..., 3].mean(), abs(a[..., 3] - b[..., 3]).mean(), flush=True)
+    assert abs(a[..., 3] - b[..., 3]).mean() > 0.01
+    assert abs(a[..., 3] - c[..., 3]).mean() < 0.002
     assert 0.18 < a[..., 3].mean() < 0.35
     assert (a[40, 5, 3] > 0.8) == (code == "P05.21")
     assert (a[5, 64, 3] > 0.8) == (code == "P05.24")
-    p.clear()
+    deform.remove(p.row, "ALL_MASKS")
+    assert not deform.mask_node(p.row.obj)
 p.scene.frame_set(0)
 base = p.render()
 for i in [0, 1, 2, 18, 25, 26]:

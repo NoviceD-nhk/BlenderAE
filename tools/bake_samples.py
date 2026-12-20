@@ -138,7 +138,9 @@ def material(code):
             row.obj.scale[:2] = (0.65, 0.65)
         return row, (2, 8, 14, 19) if catalog.ANIM[code][1] in {"in", "out"} else (3, 14, 25, 36)
     times = (0,)
-    if code in catalog.TRANSITIONS or code.startswith(("P33", "P35")):
+    if code in catalog.MASK_PRESETS:
+        times = (0, 29, 59, 91)
+    elif code in catalog.TRANSITIONS or code.startswith(("P33", "P35")):
         times = (4, 9, 14, 19)
     elif code in catalog.SHADER_PRESETS and any(len(step) == 3 for step in looks.steps(code)):
         times = (
@@ -182,6 +184,7 @@ def run():
             render(src, photo(src), (0,))
     codes = (
         set(catalog.SHADER_PRESETS)
+        | set(catalog.MASK_PRESETS)
         | set(catalog.TRANSITIONS)
         | set(catalog.ANIM)
         | set(catalog.TEXT_PRESETS)

@@ -302,11 +302,9 @@ SHADER_PRESETS.update(
         ],
     }
 )
-for i in range(4):
-    SHADER_PRESETS[f"P05.{21 + i}"] = [
-        ("SCOOP", {"位置": i // 2 + 1, "曲度": 9 if i % 2 == 0 else 7.5}, {"进度": [0, 100]})
-    ]
-for i, src in {30: 19, 31: 20, 32: 21, 33: 22, 36: 23, 37: 24, 38: 25, 39: 26}.items():
+MASK_PRESETS = {f"P05.{i}": i for i in range(21, 25)}
+MASK_PRESETS.update({f"P08.{i}": src for i, src in ((32, 21), (33, 22), (36, 23), (37, 24))})
+for i, src in {30: 19, 31: 20, 38: 25, 39: 26}.items():
     SHADER_PRESETS[f"P08.{i}"] = SHADER_PRESETS[f"P05.{src}"]
 SHADER_PRESETS["P08.53"] = SHADER_PRESETS["P07.12"]
 SHADER_PRESETS["P06.04"] = [("TIME_DIFF", {"时间偏移量": 2, "对比度": 200, "绝对差值": False})]

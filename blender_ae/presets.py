@@ -28,8 +28,6 @@ def schedule(mode, direction, width, height):
                 add("S", i, (0, -1))
     elif mode in ("fade", "slowfade"):
         add("T", 3, 0, 1)
-    elif mode == "fade_both":
-        add("T", 3, (0, 0), (0.16, 1), (0.84, 1), (1, 0))
     elif mode == "bungee":
         add(
             "P",
@@ -99,11 +97,10 @@ def schedule(mode, direction, width, height):
                 }[mode],
             )
             scale(0.005, 1)
-    elif mode in ("blink", "flicker", "switch"):
+    elif mode in ("blink", "flicker"):
         values = {
             "blink": [1, 0, 1],
             "flicker": [0, 1, 0.12, 0.72, 0.25, 0.95, 0.6, 1],
-            "switch": [1, 0, 1, 1, 0, 0, 1, 0, 1],
         }[mode]
         if direction in ("loop", "run"):
             values[0] = values[-1]
@@ -116,24 +113,11 @@ def schedule(mode, direction, width, height):
         scale(1, 1.08, 1)
     elif mode == "pulse":
         scale(1, 1.2, 1, 1.08, 1)
-    elif mode == "bounce":
-        scale(1, 1.22, 0.91, 1.05, 1, 1)
-    elif mode == "jelly":
-        add("S", 0, 1, 0.89, 1.13, 0.94, 1)
-        add("S", 1, 1, 1.13, 0.9, 1.08, 1)
-    elif mode in ("jitter", "shake"):
+    elif mode == "jitter":
         for i, offsets in enumerate(([0, -1, 2, 1, -2, 1, 0], [0, 1, -0.5, -1, 1, -1, 0])):
             add("P", i, *[p * 0.01 * width for p in offsets], interpolation="LINEAR")
-        if mode == "shake":
-            add("R", 2, 0, 6, -7, 3, -5, 0)
     elif mode == "wiggle":
         add("R", 2, 0, 11, -8, 5, -5, 0)
-    elif mode == "drift":
-        add("P", 0, 0, 0.15 * width, interpolation="LINEAR")
-        add("P", 1, 0, 0.12 * height, interpolation="LINEAR")
-    elif mode.startswith("scroll_"):
-        axis = 0 if mode.endswith("x") else 1
-        add("P", axis, 0, width if axis == 0 else height, interpolation="LINEAR")
     if not keys:
         raise ValueError("该动画预设还没有实现")
     return keys
@@ -160,8 +144,6 @@ def apply(scene, row, code):
     duration = min(last - start, max(1, nearest(rate(scene) * (1.5 if mode == "slowfade" else 0.72))))
     if direction in {"run", "loop"}:
         duration = min(last - start, max(1, nearest(rate(scene) * (2 if mode == "spin" else 1.25))))
-    if mode in ("drift", "scroll_x", "scroll_y", "fade_both"):
-        duration = last - start
     repeats = math.ceil((last - start) / duration) if direction in ("run", "loop") else 1
     if repeats * len(slots) > 20000:
         raise ValueError("请先裁短图层时段再添加循环动画")

@@ -8,8 +8,10 @@ placement and keyframe handles on differently sized destination planes.
 import bpy
 import numpy as np
 
-from . import animation, keys, layerfx, materials, model, warp
+from . import animation, catalog, keys, layerfx, materials, model, warp
 from .timing import rate
+
+MOTIONS = frozenset(catalog.MOTION_PRESETS.values())
 
 
 def geometry(n):
@@ -17,7 +19,7 @@ def geometry(n):
 
 
 def managed(m):
-    return layerfx.kind_of(m) in layerfx.CORNERS | layerfx.SHADOWS
+    return layerfx.kind_of(m) in layerfx.CORNERS | layerfx.SHADOWS | MOTIONS
 
 
 def entries(obj):
@@ -122,6 +124,8 @@ def validate(row, record):
     if record.kind in layerfx.CORNERS:
         if obj.type != "MESH" or not obj.get("bae_size") or min(obj["bae_size"]) <= 0:
             raise ValueError("变形需要有宽度和高度的平面图层")
+    elif record.kind in MOTIONS and obj.type not in {"MESH", "FONT", "CURVE"}:
+        raise ValueError("请先选择文字、平面或三维模型图层")
     elif record.kind in layerfx.SHADOWS:
         if (
             not materials.tree_for(obj)
@@ -172,6 +176,10 @@ def reframe(t, obj, rec, scale, offset):
         for name, factor in (("BA.ShadowDistance", 1.0), ("BA.ShadowRadius", 0.215)):
             if node := t.nodes.get(name):
                 node.inputs[1].default_value = pixel * factor
+    if t.get("bae_time_motion"):
+        t["bae_trim_range"] = ""
+        if px := t.nodes.get("BA.PixelSize"):
+            px.outputs[0].default_value = pixel
     if t.get("bae_extent"):
         t["bae_extent"] = size
     if t.get("bae_liquid"):
@@ -211,7 +219,7 @@ def put(scene, row, record, created, first):
     offset = scene.frame_current + scene.frame_subframe - scale * first if first is not None else 0.0
     try:
         ratio = reframe(t, obj, record, scale, offset)
-        m = obj.modifiers.new(layerfx.NAMES[record.kind], "NODES")
+        m = obj.modifiers.new(layerfx.NAMES.get(record.kind, record.label), "NODES")
         m.node_group = t
     except Exception:
         release(t)
@@ -222,6 +230,11 @@ def put(scene, row, record, created, first):
         pivot, _ = animation.anchor_info(obj)
         if pivot:
             obj.modifiers.move(obj.modifiers.find(m.name), obj.modifiers.find(pivot.name))
+    elif record.kind in MOTIONS:
+        from . import trim
+
+        obj["bae_behavior"] = True
+        trim.sync(scene, row, m)
     else:
         layerfx.shadow_material(obj)
     params = {p.key: p for p in record.ports}
@@ -234,7 +247,7 @@ def put(scene, row, record, created, first):
 
 
 def move(obj, items, before):
-    for group in (layerfx.CORNERS, layerfx.SHADOWS):
+    for group in (layerfx.CORNERS, layerfx.SHADOWS, MOTIONS):
         all_items = [m for m in obj.modifiers if layerfx.kind_of(m) in group]
         chosen = [m for m in items if m in all_items]
         if not chosen:

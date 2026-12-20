@@ -12,6 +12,9 @@ from .timing import Span, nearest, rate
 KEY = "bae_markers"
 CUE = "距标记（秒）"
 FADE = "重叠进度"
+SINCE = "入点后时间"
+UNTIL = "出点前时间"
+FPS = "图层合成帧率"
 
 COLORS = ("d8d8d8", "ee8073", "f4c572", "93cb87", "86b6e8", "c6a4dd")
 
@@ -105,13 +108,30 @@ def sync(scene, row):
     if not row.obj or not row.obj.get("bae_behavior"):
         return
     for mod in row.obj.modifiers:
-        if mod.type == "NODES" and mod.node_group and mod.node_group.get("bae_layerfx") == "TRIM_PATHS":
+        if (
+            mod.type == "NODES"
+            and mod.node_group
+            and (mod.node_group.get("bae_layerfx") == "TRIM_PATHS" or mod.node_group.get("bae_time_motion"))
+        ):
             from . import trim
 
             trim.sync(scene, row, mod)
     points = None
     for fx in materials.effects(row.obj):
         kind = fx.get("kind", "")
+        if fx.node_tree.get("bae_span_clock"):
+            fps = rate(scene)
+            signature = repr((row.first, row.end, row.stretch, row.origin, fps))
+            if fx.get("bae_curve_key") == signature:
+                continue
+            for label, edge, sign in ((SINCE, row.first, 1), (UNTIL, row.end, -1)):
+                if socket := fx.inputs.get(label):
+                    keys = [(edge, 0), (edge + fps, sign)]
+                    curve(socket, keys, 0, scene.frame_current_final, True)
+            if socket := fx.inputs.get(FPS):
+                socket.default_value = fps
+            fx["bae_curve_key"] = signature
+            continue
         if kind.startswith("MARK_") and (socket := fx.inputs.get(CUE)):
             if points is None:
                 times = [m["time"] for m in marks(row)]
@@ -160,7 +180,7 @@ def apply(scene, row, code):
     kind = BEHAVIOR[code]
     fx = materials.add(row.obj, kind)
     fx["bae_preset"] = code
-    if kind.startswith(("MARK_", "BELOW_")):
+    if kind.startswith(("MARK_", "BELOW_")) or fx.node_tree.get("bae_span_clock"):
         row.obj["bae_behavior"] = True
         sync(scene, row)
     return fx

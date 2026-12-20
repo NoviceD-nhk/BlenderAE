@@ -49,7 +49,7 @@ def automatic(code):
         return "RECT"
     if code in catalog.AUDIO:
         return "SOUND"
-    if 15 <= int(code[1:3]) <= 32:
+    if code in catalog.TEXT_PRESETS or 15 <= int(code[1:3]) <= 32:
         return "TEXT"
     return "SOLID"
 

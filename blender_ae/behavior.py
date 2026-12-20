@@ -21,8 +21,78 @@ def sample(g, uv):
     return color
 
 
+def timed(g, k):
+    from .time_motion import impulse
+
+    p = g.parameter
+    g.t["bae_span_clock"] = True
+    age = signal(g, markers.SINCE, 0)
+    if k.startswith("SCROLL_"):
+        speed = p("滚动速度", 100, -1.0e6, 1.0e6)
+        describe(g, "滚动速度", "px/s")
+        x, y = g.xy
+        shift = g.mul(age, speed)
+        # Offset the source sample in the opposite direction to the
+        # visible travel. The backing texture stays anchored to the layer.
+        if k == "SCROLL_VERTICAL":
+            y = g.frac(g.add(y, g.div(shift, g.size[1])))
+        else:
+            x = g.frac(g.minus(x, g.div(shift, g.size[0])))
+        color, g.opacity = g.sample(g.combine(x, y))
+        return color
+
+    if k in {"FADE_FRAMES", "FADE_MSEC"}:
+        remain = signal(g, markers.UNTIL, 0)
+        frames = k == "FADE_FRAMES"
+        factor = signal(g, markers.FPS, g.fps) if frames else 1000
+        low, high = 15 if frames else 500, 1.0e6 if frames else 1.0e8
+
+        def ease(name, dt):
+            length = p(name, low, 0, high)
+            value = g.clip(g.div(g.mul(factor, dt), g.maximum(0.00001, length)))
+            return g.choose(g.op("GREATER_THAN", length, 0), 1, value)
+
+        alpha = g.minimum(ease("淡入时长", age), ease("淡出时长", remain))
+        describe(g, ("淡入时长", "淡出时长"), "帧" if frames else "ms")
+    elif k == "BLINK_LAYER":
+        top = g.mul(0.01, p("最高不透明度", 100, 0, 100))
+        bottom = g.mul(0.01, p("最低不透明度", 0, 0, 100))
+        speed = p("频率", 1, 0, 1000)
+        phase = p("相位偏移", -0.25, -10000, 10000)
+        describe(g, ("最高不透明度", "最低不透明度"), "%")
+        describe(g, "频率", "Hz")
+        wave = g.sine(g.mul(360 * RAD, g.add(g.mul(age, speed), phase)))
+        alpha = g.choose(g.mul(0.5, g.add(1, wave)), bottom, top)
+    else:
+        which = "闪烁概率" if k == "RANDOM_FLASH" else "开启概率"
+        chance = g.mul(0.01, p(which, 50, 0, 100))
+        speed = p("每秒变化次数", 4, 0, 1000)
+        seed = p("随机种子", 3, 0, 100000)
+        describe(g, which, "%")
+        time = g.mul(age, speed)
+        if k == "RANDOM_FLASH":
+            width = g.mul(0.01, p("闪烁宽度", 50, 0, 100))
+            describe(g, "闪烁宽度", "%")
+            alpha = g.inv(impulse(g, time, chance, width, seed))
+        else:
+            sample = g.white(g.combine(g.op("FLOOR", time), seed, 41))
+            alpha = g.op("LESS_THAN", sample, chance)
+    g.opacity = g.mul(g.opacity, alpha)
+    return g.color
+
+
 def build(g):
     k = g.kind
+    if k in {
+        "SCROLL_HORIZONTAL",
+        "SCROLL_VERTICAL",
+        "BLINK_LAYER",
+        "FADE_FRAMES",
+        "FADE_MSEC",
+        "RANDOM_FLASH",
+        "RANDOM_SWITCH",
+    }:
+        return timed(g, k)
     if k == "RANDOM_COLOR":
         base = g.parameter("基色", (0.08, 0.36, 0.95))
         speed = g.parameter("每秒变化次数", 3, 0, 1000)

@@ -424,6 +424,14 @@ def insert(scene, targets, records, *, duplicate=False):
                 paths.rebuild(row.obj, mask)
             else:
                 materials.rewire(row.obj, order)
+            if any(
+                n.node_tree.get("bae_span_clock") or n["kind"].startswith(("MARK_", "BELOW_"))
+                for n in built
+            ):
+                from . import markers
+
+                row.obj["bae_behavior"] = True
+                markers.sync(scene, row)
     except Exception:
         for row, key in reversed(created):
             materials.change(row.obj, key, "delete")

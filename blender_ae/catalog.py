@@ -427,7 +427,25 @@ PRESET_FILTERS = {
     "LOWER_SATURATION": "P05.26",
 }
 FILTER_MODULE.update(dict.fromkeys(PRESET_FILTERS, "creative"))
+MOTION_PRESETS = {
+    "P04.03": "DRIFT_TIME",
+    "P04.11": "SPIN_TIME",
+    "P04.13": "RANDOM_BOUNCE",
+    "P04.16": "JELLY",
+    "P04.17": "WIGGLE_POS",
+    "P04.18": "WIGGLE_ROT",
+    "P04.19": "WIGGLE_SCALE",
+    "P04.21": "WIGGLERAMA",
+}
+
 BEHAVIOR = {
+    "P04.00": "SCROLL_HORIZONTAL",
+    "P04.01": "SCROLL_VERTICAL",
+    "P04.02": "BLINK_LAYER",
+    "P04.05": "FADE_FRAMES",
+    "P04.06": "FADE_MSEC",
+    "P04.10": "RANDOM_FLASH",
+    "P04.23": "RANDOM_SWITCH",
     "P04.22": "RANDOM_COLOR",
     "P04.04": "BELOW_IN",
     "P04.07": "BELOW_OUT",
@@ -457,24 +475,6 @@ for i, mode in enumerate(
     ("blink", "bob", "breathe", "flicker", "jitter", "pulse", "spin", "wiggle", "yoyo")
 ):
     ANIM[f"P01.{i:02}"] = (mode, "loop")
-for i, mode in {
-    0: "scroll_x",
-    1: "scroll_y",
-    2: "blink",
-    3: "drift",
-    5: "fade_both",
-    6: "fade_both",
-    10: "flicker",
-    11: "spin",
-    13: "bounce",
-    16: "jelly",
-    17: "jitter",
-    18: "wiggle",
-    19: "pulse",
-    21: "shake",
-    23: "switch",
-}.items():
-    ANIM[f"P04.{i:02}"] = (mode, "run")
 for i, mode in {
     3: "inset",
     4: "drop",
@@ -527,7 +527,11 @@ PARTIAL = {
 }
 
 TIPS = {
-    "P20.01": "使用合成的当前时间码。本机核对的「显示合成时间」使用相同的时间函数。",
+    "P04.05": "淡入和淡出分别从图层的入点和出点计算，默认各 15 帧。",
+    "P04.06": "淡入和淡出分别从图层的入点和出点计算，默认各 500 毫秒。",
+    "P04.00": "水平滚动并循环平铺图层内容，速度以像素每秒计算。",
+    "P04.01": "垂直滚动并循环平铺图层内容，速度以像素每秒计算。",
+    "P20.01": "使用当前合成的时间码，与「显示合成时间」共用时间函数。",
     "P20.02": "按空格分词。修改词典和选中词颜色，设置文字中需要高亮的词。",
     "P20.03": "用当前合成的帧率显示时间码，与「当前时间格式」共用计算方式。",
     "P07.09": "先用 Keylight 的吸管点幕布。需要去除边缘色时再开启高级溢出抑制器。极致模式可以取消关联后另选颜色。",
@@ -628,7 +632,13 @@ def status(code):
         return "部分"
     if code in TRIM:
         return "近似"
-    if code in VECTORS or code in CONTROLLERS or code in LETTER_PRESETS or code in BEHAVIOR:
+    if (
+        code in VECTORS
+        or code in CONTROLLERS
+        or code in LETTER_PRESETS
+        or code in BEHAVIOR
+        or code in MOTION_PRESETS
+    ):
         return "近似"
     if code in AUDIO:
         return "可用" if code == "E01.00" else "近似"
@@ -678,6 +688,12 @@ def apply(scene, row, code):
         from . import trim
 
         return trim.apply(scene, row, code)
+    if code in MOTION_PRESETS:
+        if not row or not row.obj or row.locked:
+            raise ValueError("请先选中未锁定的画面图层")
+        from . import time_motion
+
+        return time_motion.apply(scene, row, code)
     if code in BEHAVIOR:
         from . import markers
 

@@ -97,6 +97,16 @@ def _run(ctx, cmd):
     p = s.bae
     r = model.active(s)
     t = s.frame_current
+    if op == "puppet":
+        from . import point_tools, puppet_ui
+
+        if args[0] == "END":
+            point_tools.stop(s)
+            return UI
+        return OK if puppet_ui.start(ctx, *args) else UI
+    if op == "motion_page":
+        p.motion_page = args[0]
+        return UI
     if op in {"fx_stack", "fx_reset", "fx_color", "fx_popup"}:
         if op != "fx_stack":
             if not r or not r.obj or r.locked:

@@ -81,21 +81,32 @@ def corners(obj):
 def adjust_mesh(obj):
     # A plane needs one tessellation, even with multiple pins or corner effects.
     have_grid = False
+    detail_needed = max(
+        (
+            m.node_group.get("bae_quality", 5)
+            for m in obj.modifiers
+            if m.show_viewport and m.type == "NODES" and m.node_group and m.node_group.get("bae_puppet")
+        ),
+        default=0,
+    )
     for m in obj.modifiers:
         if m.type != "NODES" or not m.node_group:
             continue
         t = m.node_group
         if t.get("bae_pins"):
+            sub = next((n for n in t.nodes if n.bl_idname == "GeometryNodeSubdivideMesh"), None)
+            if sub:
+                sub.inputs["Level"].default_value = 0 if have_grid else max(5, detail_needed)
             have_grid |= m.show_viewport
-        elif kind_of(m) in CORNERS:
+        elif kind_of(m) in CORNERS or t.get("bae_puppet"):
             sub = t.nodes.get("BA.Subdivide")
             if sub:
                 detail = t.nodes.get("BA.GridDetail")
                 if detail:
-                    detail.integer = 0 if have_grid else t.get("bae_quality", 5)
+                    detail.integer = 0 if have_grid else max(detail_needed, t.get("bae_quality", 5))
                 else:
                     sub.inputs["Level"].default_value = (
-                        0 if have_grid else (5 if len(obj.data.vertices) <= 4 else 3)
+                        0 if have_grid else max(detail_needed, 5 if len(obj.data.vertices) <= 4 else 3)
                     )
             have_grid |= m.show_viewport
 

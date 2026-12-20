@@ -160,6 +160,7 @@ class BAEProject(bpy.types.PropertyGroup):
     graph_center: FloatProperty()
     graph_span: FloatProperty(min=0)
     dock_motion: BoolProperty(default=False)
+    motion_page: StringProperty(default="HOME")
     anchor_pick: IntProperty(default=4, min=0, max=8)
     ease_in: FloatProperty(default=33, min=0, max=100)
     ease_out: FloatProperty(default=33, min=0, max=100)

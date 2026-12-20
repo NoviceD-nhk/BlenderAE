@@ -693,6 +693,10 @@ def mod_controls(m):
                     if m.node_group.get("bae_layerfx") and kind == "VECTOR":
                         ch.indices = (0, 1)
                         ch.unit = "m"
+                    if m.node_group.get("bae_puppet"):
+                        from . import puppet
+
+                        puppet.decorate(m.node_group, s, ch)
                     if m.node_group.get("bae_lettering"):
                         if s.name in {"不透明度", "起始边距"}:
                             ch.unit, ch.step = "%", 0.5

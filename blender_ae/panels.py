@@ -591,6 +591,8 @@ def inspector(c, ctx, r):
                 c.btn(88, y, 70, 18, label, "table", r.name, uid, bg=None, col=BLUE, size=10)
                 if not edited:
                     c.label(161, y + 9, tables[uid].get("bae_filename", "未选择"), DIM, 9.5, w - 167)
+            if tracking_mod and tracking_mod.node_group and tracking_mod.node_group.get("bae_puppet"):
+                c.btn(87, y, 89, 18, "调整控制点", "puppet", "EDIT", uid[2:], bg=None, col=BLUE, size=10)
             if uid in corner_ids:
                 controls_name = {
                     "BEZIER_WARP": "调整曲线",

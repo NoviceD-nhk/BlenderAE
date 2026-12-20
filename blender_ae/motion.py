@@ -241,8 +241,14 @@ def draw(c, ctx):
     bg = "373737"
     c.rect(0, 0, w, h, bg)
     c.rect(0, 0, w, 27, ui.PANEL)
-    c.tab(10, 0, 54, "动画控制", True, "motion_panel")
+    c.tab(10, 0, 49, "动画控制", p.motion_page == "HOME", "motion_page", "HOME")
+    c.tab(73, 0, 27, "绑定", p.motion_page == "BIND", "motion_page", "BIND")
     c.menu(w - 21, 12, "motion_panel")
+    if p.motion_page == "BIND":
+        from . import puppet_ui
+
+        puppet_ui.page(c, ctx, w, 28)
+        return
     c.rect(0, 27, w, 46, "272727")
     c.rect(12, 39, 20, 20, "090909")
     c.stroke(12, 39, 20, 20, ui.DIM, 0.8)

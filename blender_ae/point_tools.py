@@ -688,6 +688,11 @@ def draw():
     if not r or not ctx.region_data:
         return
     pen = ctx.scene.bae.tool == "PEN"
+    if ctx.scene.bae.tool == "PUPPET":
+        from . import puppet_ui
+
+        puppet_ui.overlay(ctx, r)
+        return
     c = canvas.Canvas(ctx, "POINTS")
     corner = ctx.scene.bae.tool == "CORNER"
     m = surface_modifier(ctx, r)
@@ -802,9 +807,18 @@ class BAE_OT_points(bpy.types.Operator):
                 return delete_pins(ctx, event)
             if state["points"]:
                 state["points"].pop()
-                state["tangents"].pop()
+                if state.get("tangents"):
+                    state["tangents"].pop()
             workspace.redraw(ctx)
             return {"CANCELLED"}
+        if ctx.scene.bae.tool == "PUPPET":
+            from . import puppet_ui
+
+            try:
+                return puppet_ui.invoke(self, ctx, r, event)
+            except ValueError as exc:
+                self.report({"WARNING"}, str(exc))
+                return {"CANCELLED"}
         pos = unproject(ctx, r.obj, event.mouse_x, event.mouse_y)
         if pos is None:
             return {"CANCELLED"}

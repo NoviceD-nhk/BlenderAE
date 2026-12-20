@@ -5,3 +5,4 @@ __pycache__/
 *.blend[0-9]*
 /dist/
 *.log
+/示例工程/小R/

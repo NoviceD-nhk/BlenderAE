@@ -125,6 +125,10 @@
 3. 要保留前景中的绿色饰品，在本层用钢笔画一个闭合蒙版，图层蒙版的模式设「无」，回效果控件选「内部蒙版 → 蒙版 1」。选「外部蒙版」可以切去灯架等杂物。
 4. 叠两次抠像时，上一个设「中间结果」，下一个可以把「来源阿尔法」设为「添加到内部蒙版」。中间结果保留原始 RGB，最终结果再处理溢色和边缘。
 
+使用组合预设时，在「效果和预设」里搜索「Keylight + 抠像清除器 + 高级溢出抑制器」。Keylight 自动切换到「中间结果」，后面依次接抠像清除器和默认关闭的高级溢出抑制器。点吸管选好幕布，边缘偏绿或偏蓝时再点第三项的 fx 开关。「极致」模式默认关联前面最近的已启用 Keylight，取消「关联屏幕颜色」可以单独选色。默认开关和操作次序依据 [Adobe 组合预设说明](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/work-with-keying-effects/keying-effects.html)，极致模式参考 [Ultra Key 参数](https://helpx.adobe.com/premiere/desktop/add-video-effects/effects-and-transitions-library/ultra-key-effect-parameters.html)。
+
+抠像清除器按八个相邻像素的颜色、透明度恢复细节。视频和独立预合成上的「减少震颤」还会参考前后帧，在运动区域减弱修正。静帧、调整层只做空间取样。标准溢出抑制会参考前面的 Keylight。独立使用时以局部像素估计蓝绿溢色，可能误伤相近的前景色，建议切到「极致」手动取色。
+
 按照本机随附的 Keylight 1.2v22 使用手册及 [Foundry 指南](https://thefoundry.s3.amazonaws.com/products/keylight/ae/documentation/Keylight_1.2v12_AE.pdf#page=13)中的行为独立重建。普通层有 56 项控件和 11 种视图。调整层采用相同的颜色和边缘运算，内部、外部蒙版引用仅在普通层开放。偏差、中间边缘、去斑、颜色替换与原厂算法有差别，邻近处理共用八点取样，多个大半径叠加时尤其明显。多次串联抠像和邻域滤镜可能使首次着色器编译变慢。
 
 ## 颜色配置文件转换器

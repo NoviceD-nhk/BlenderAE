@@ -50,7 +50,10 @@ def run():
     model.select(s, a)
     a.obj.color = (0.04, 0.71, 0.14, 0.68)
     p.tab = "FX"
-    n = catalog.apply(s, a, "E11.08")
+    spill = catalog.apply(s, a, "P07.09")
+    n, clean, last = materials.effects(a.obj)
+    assert spill == last and spill.mute and n.inputs["视图"].default_value == 10
+    assert spill.inputs["图层参数 · 屏幕颜色"].links[0].from_node == n
     ch = next(((tag, v) for tag, v in materials.fx_controls(n) if v.label == "屏幕颜色"))
     tag, c = ch
     c.insert(0)

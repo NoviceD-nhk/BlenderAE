@@ -9,6 +9,7 @@ from . import materials
 from .deform import Graph, new_socket
 
 ALPHA = {
+    "SPILL",
     "CHANNEL_INVERT",
     "KEY",
     "KEY_DIFF",
@@ -518,14 +519,14 @@ def keys(g):
     k = g.kind
     p = g.parameter
     src = g.color
-    if k in {"SPILL", "SPILL_SIMPLE"}:
+    if k == "SPILL":
+        from . import spill
+
+        return spill.spill(g)
+    if k == "SPILL_SIMPLE":
         r, green, b = g.parts(src)
-        average = g.maximum(r, b) if k == "SPILL_SIMPLE" else g.add(g.mul(r, 0.4), g.mul(b, 0.6))
-        excess = g.maximum(0, g.minus(green, average))
+        excess = g.maximum(0, g.minus(green, g.maximum(r, b)))
         reduce = g.mul(excess, p("去绿强度", 0.88))
-        if k == "SPILL":
-            add = g.mul(reduce, p("补偿", 0.32))
-            r, b = g.add(r, add), g.add(b, add)
         return g.combine(r, g.minus(green, reduce), b)
     if k == "ALPHA_INVERT":
         g.opacity = g.inv(g.opacity)

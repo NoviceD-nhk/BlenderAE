@@ -313,8 +313,9 @@ def rewire(obj, stack):
             t.links.new(alpha, post.inputs[0])
             alpha = post.outputs[0]
         t.links.new(alpha, alpha_dest)
-    from . import sampling
+    from . import sampling, spill
 
+    spill.route(t, stack)
     sampling.route(t, stack)
     for n in stack:
         if n.node_tree.get("bae_temporal"):
@@ -335,7 +336,7 @@ def rewire(obj, stack):
         blending.sync_transparency(obj)
 
 
-def add(obj, kind):
+def add(obj, kind, *, defer=False):
     if obj and obj.get("bae_adjust_tree"):
         from . import adjustment
 
@@ -420,7 +421,10 @@ def add(obj, kind):
         paths.migrate(obj, t.nodes.get("BA.Mask"))
         if built.get("bae_guide"):
             paths.ensure_guide(obj, t.nodes.get("BA.Mask"))
-    rewire(obj, stack + [n])
+    if defer:
+        n["order"] = len(stack)
+    else:
+        rewire(obj, stack + [n])
     if built.get("bae_local_data"):
         from . import paintdata, references
 
@@ -500,6 +504,13 @@ def fx_controls(n, *, shown=False):
                     ch.choices or ch.label in {"锁定两种偏差", "边缘颜色阿尔法"}
                 ):
                     ch.keyable = False
+                if n.get("kind") == "SPILL":
+                    from . import spill
+
+                    if shown and not spill.shown(n, ch.label):
+                        continue
+                    if ch.label in {"方法", spill.LINK}:
+                        ch.keyable = False
                 if not basic_color.decorate(n, socket, ch, shown):
                     continue
             elif n.node_tree.get("bae_signal"):

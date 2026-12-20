@@ -61,7 +61,9 @@ for code in ("P06.00", "P07.07", "P07.08", "P07.09", "P07.12", "P07.14", "P14.12
     fx = p.add(code)
     a = p.render()
     if code == "P07.09":
-        assert [n["kind"] for n in materials.effects(p.row.obj)] == ["KEYLIGHT", "KEY_CLEAN", "SPILL"]
+        stack = materials.effects(p.row.obj)
+        assert [n["kind"] for n in stack] == ["KEYLIGHT", "KEY_CLEAN", "SPILL"]
+        assert stack[-1].mute and stack[0].inputs["视图"].default_value == 10
     elif code == "P07.14":
         assert np.allclose(a[9:-9, 9:-9, 3], 1, atol=0.01)
     elif code == "P34.08":

@@ -13,7 +13,7 @@ PRESETS = {
     "EXPOSURE": ("颜色校正", "曝光度", "curve"),
     **{
         catalog.FX[code]: (catalog.RECORDS[code].category, catalog.RECORDS[code].label, "SHADERFX")
-        for code in ("E06.04", "E06.22", "E06.03", "E04.06")
+        for code in ("E06.04", "E06.22", "E06.03", "E04.06", "E11.00")
     },
     "CUSTOM": materials.LIBRARY["CUSTOM"],
     **{
@@ -234,6 +234,9 @@ def rewire(obj, stack):
         n.location = (-40 - (len(stack) - 1 - i) * 240, 100)
         t.links.new(socket, n.inputs[0])
         socket = n.outputs[0]
+    from . import spill
+
+    spill.route(t, stack)
     t.links.new(socket, t.nodes["BA.Result"].inputs[7])
 
 
@@ -241,13 +244,16 @@ def group(kind):
     from . import basic_color
 
     t, src, out = make((PRESETS.get(kind) or LEGACY.get(kind))[1] if kind != "CUSTOM" else "自制合成效果")
-    if kind in {"SPACE", "KEYLIGHT"}:
-        from . import icc_fx, keylight
+    if kind in {"SPACE", "KEYLIGHT", "SPILL", "KEY_CLEAN"}:
+        from . import icc_fx, keylight, spill
 
         try:
-            if kind == "KEYLIGHT":
+            if kind in {"KEYLIGHT", "KEY_CLEAN"}:
                 g = keylight.Composite(t, kind, src, out)
-                g.finish(keylight.build(g))
+                g.finish(keylight.build(g) if kind == "KEYLIGHT" else spill.cleaner(g))
+            elif kind == "SPILL":
+                g = basic_color.Adjust(t, kind, src, out)
+                g.finish(spill.spill(g))
             else:
                 g = basic_color.Adjust(t, kind, src, out)
                 g.finish(icc_fx.build(g))

@@ -406,7 +406,7 @@ SHADER_PRESETS.update(
         ],
         "P07.07": [("CHANNEL_BLUR", {"蓝色模糊度": 4})],
         "P07.08": [("CHANNEL_BLUR", {"绿色模糊度": 2})],
-        "P07.09": [("KEYLIGHT", {}), ("KEY_CLEAN", {}), ("SPILL", {})],
+        "P07.09": [("KEYLIGHT", {"视图": 10}), ("KEY_CLEAN", {}), ("SPILL", {"关联屏幕颜色": True})],
         "P07.12": [
             ("COMBINER", {"自": 3}),
             ("CHANNEL_BLUR", {"绿色模糊度": 4, "蓝色模糊度": 4}),

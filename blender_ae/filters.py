@@ -406,14 +406,9 @@ def matte(g):
         offset = g.mul(-0.01, p("移动边缘", 0, -100, 100))
         g.opacity = spread(g.add(feather, g.mul(g.abs(offset), 6)), offset, g.inv(contrast))
     else:
-        radius = p("其他边缘半径", 10, 0, 100)
-        intensity = g.mul(0.01, p("Alpha 对比度", 0, 0, 100))
-        amount = g.mul(0.01, p("强度", 100, 0, 100))
-        _, soft = g.gaussian(radius, radius)
-        diff = g.abs(g.minus(soft, src))
-        edge = g.mul(4, g.mul(src, g.inv(src)))
-        alpha = g.choose(g.mul(edge, g.inv(diff)), src, soft)
-        g.opacity = g.choose(amount, src, g.feather(alpha, 0.5, g.inv(intensity)))
+        from . import spill
+
+        return spill.cleaner(g)
     return g.color
 
 

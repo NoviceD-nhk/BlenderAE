@@ -55,7 +55,7 @@ def apply(scene, row, code):
     try:
         for item in recipe:
             kind, values = item[:2]
-            n = materials.add(row.obj, kind)
+            n = materials.add(row.obj, kind, defer=code == "P07.09")
             added.append(n)
             if hasattr(n, "node_group"):
                 channels = {ch.label: ch for _, ch in materials.mod_controls(n)}
@@ -99,6 +99,9 @@ def apply(scene, row, code):
                     if len(values) > 2 and label not in {"随机种子", "相位", "方向"}:
                         for frame in ch.times():
                             ch.ease(frame, "BEZIER")
+        if code == "P07.09":
+            added[-1].mute = True
+            materials.rewire(row.obj, materials.effects(row.obj))
     except Exception:
         for n in reversed(added):
             key = "m:" + n.name if hasattr(n, "node_group") else n["bae_fx"]

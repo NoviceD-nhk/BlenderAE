@@ -5,6 +5,7 @@ scope are in README.md. The list contains no plug-in code or preset data.
 """
 
 import csv
+import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -26,6 +27,66 @@ with Path(__file__).with_name("catalog.tsv").open(encoding="utf8", newline="") a
         r["id"]: Item(r["id"], r["category"], r["label"], r["alias"])
         for r in csv.DictReader(stream, delimiter="\t")
     }
+
+# Adobe publishes two language tables. Keep common editor labels searchable
+# alongside alternate translations and a few spellings in the English table.
+# The English public list transposes two letters in the Cycore effect name.
+OFFICIAL_EN = {"E17.03": "CC Burn Flim"}
+OFFICIAL_ZH = {
+    "E00.01": "Cryptomatte",
+    "E00.03": "场深度",
+    "E02.15": "钝化蒙版",
+    "E03.00": "Mocha AE",
+    "E05.00": "CINEWARE",
+    "E06.21": "灰度系数/基值/增益",
+    "E07.03": "CC 变调器",
+    "E09.11": "棋盘",
+    "E11.08": "Keylight (1.2)",
+    "E16.08": "CC 粒子仿真环境",
+    "P01.01": "Bob 电波循环",
+    "P08.24": "Frenzv",
+    "P09.07": "DNA Helix",
+    "P31.07": "Dot.Com",
+}
+
+ALIASES = {
+    "E00.04": "EXtractoR",
+    "E01.00": "反向播放 音频倒放",
+    "E02.15": "USM 锐化",
+    "E04.10": "设置遮罩 设置蒙版",
+    "E06.26": "Lumetri 调色",
+    "E07.09": "超级边角定位",
+    "E07.16": "四角定位 四角钉 角点定位",
+    "E07.21": "网格扭曲",
+    "E07.35": "扭曲稳定器 Warp Stabilizer VFX",
+    "E09.11": "棋盘格",
+    "E09.17": "渐变 渐变斜坡 Ramp",
+    "E11.08": "绿幕 蓝幕",
+    "E13.02": "分型杂色 分形噪波 分形噪声",
+    "E15.08": "阴影 投射阴影",
+    "E16.07": "CC Particle Systems II",
+    "E16.08": "CC 粒子仿真世界",
+    "E21.00": "应用颜色查找表",
+    "P04.02": "闪烁的不透明度",
+    "P04.14": "图层修剪路径进入",
+    "P04.15": "图层修剪路径离开 修剪路径出场 Trim Paths at Layer Out",
+    "P05.13": "对比度 明亮度",
+    "P05.14": "对比度 饱和度",
+    "P05.31": "堆叠阴影",
+    "P08.23": "Fly to Inset",
+    "P08.24": "Frenzy",
+    "P16.06": "淡化上升字符",
+    "P16.07": "淡化上升线",
+    "P16.08": "单词淡化上升",
+    "P30.01": "子弹头列车",
+    "P30.05": "运输车",
+    "P34.04": "幻灯片 掉落",
+    "P34.05": "幻灯片 直接",
+    "P34.06": "幻灯片 俯冲",
+    "P34.07": "幻灯片 可变",
+    "P34.14": "伸缩覆盖 水平",
+    "P34.15": "伸缩覆盖 垂直",
+}
 
 # A mapping means that the named operation actually runs, not that binary
 # interchange or a pixel-identical renderer exists. Keep unsupported rows inert.
@@ -372,7 +433,6 @@ BEHAVIOR = {
 }
 PRESET_FILTERS.update({kind: code for code, kind in BEHAVIOR.items()})
 FILTER_MODULE.update(dict.fromkeys(BEHAVIOR.values(), "behavior"))
-BASIC = {"INVERT", "CHECK", "BRIGHT", "HUE", "EXPOSURE", "MONO"}
 AUDIO = {f"E01.{i:02d}" for i in range(10)} | {f"P13.{i:02d}" for i in range(7)} | {"P08.16"}
 VECTORS = {k for k in RECORDS if k[:3] in {"P09", "P10", "P11", "P12"}}
 CONTROLLERS = {k for k in RECORDS if k.startswith("E08.")} | {
@@ -456,9 +516,109 @@ ANIM.update(
 )
 
 
+# Meaningful limitations shown before application, including implementations
+# which deliberately implement only a subset of the original controls.
+PARTIAL = {
+    "E03.00": "支持双向平面跟踪和四角数据。无法读写 Mocha 工程。",
+    "E05.00": "读取部分未压缩 C4D6 场景，用 Blender 渲染。复杂材质和生成器有限制。",
+    "E06.26": "提供基础调色与风格调整，未覆盖全部曲线及二级调色模块。",
+    "E07.28": "用局部亮度梯度估计帧间运动，大幅位移时可能出现重影。",
+    "E07.35": "提供位置、相似和透视稳定，区域变形使用局部网格。",
+    "E11.08": "提供基于所选幕布颜色的抠像。仅覆盖部分 Keylight 控件。",
+    "E12.01": "支持从视频跟踪区域生成蒙版。无法读写 Mocha 工程。",
+    "E12.02": "用邻近像素修整硬边，缺少完整的跨帧边缘分析。",
+    "E12.03": "用邻近像素处理软边，缺少完整的跨帧边缘分析。",
+    "E13.10": "用局部采样抑制杂色。未覆盖原版的全部分析和时间滤波选项。",
+    "E15.00": "支持常规、近似平面和三脚架场景。解算需要清晰且连续的跟踪点。",
+    "E19.03": "使用局部运动估计，快速遮挡或切镜时可能重影。",
+    "E19.07": "局部梯度估计适合小位移。高速运动和遮挡可能重影。",
+    "E21.03": "支持线性 sRGB、sRGB 和两种伽马曲线。不能直接载入 ICC 文件。",
+}
+
+TIPS = {
+    "E07.16": "选择平面图层，拖动预览中的四个角。可在效果控件里给四个点分别打帧。",
+    "E07.09": "拖动四个控制点改变透视，也可在效果控件里调整位置。",
+    "E07.21": "在预览里拖动网格点。提高网格密度可细化形变。",
+    "E15.08": "由所选图层的透明度生成阴影，调方向、距离和柔和度。勾选「仅阴影」可隐藏原图。",
+    "E15.09": "阴影方向由光源点决定。平面图层按自身轮廓计算。",
+    "E13.02": "在纯色或素材层上生成纹理。给演化打帧，纹理会随图层缩放。",
+    "E01.00": "仅倒放声音，画面时间不变。",
+    "E01.09": "在无声图层上合成音调。已有声音时替换输入音频。",
+    "E09.02": "选择带声音的图层作为采样源，调节频率范围与显示方式。",
+    "E09.03": "从合成内带声音的图层读取实际采样，显示振幅随时间的变化。",
+    "E09.20": "按源像素寻找与填充点相连的区域。采样不含上游特效。",
+    "E19.01": "在视频或独立画面的预合成上使用，前后各最多采样五帧。",
+    "E19.02": "最多八个残影。要对位置动画取样，请先将动画放入独立画面的预合成。",
+    "E19.06": "选择另一图层作时间置换图，由九个时间位置插值。",
+    "E21.00": "选择本地颜色查找表文件。查找表会保存在工程中。",
+}
+
+
+@lru_cache(maxsize=None)
+def hint(code):
+    if code in PARTIAL:
+        return PARTIAL[code]
+    if code in TIPS:
+        return TIPS[code]
+    if code.startswith("E00."):
+        return "选择含对应通道的 EXR 图像或序列。保持源文件可读。"
+    if code in VECTORS:
+        return "创建独立的形状图层，进入合成后可继续调整形状和动画。"
+    if code in TRIM:
+        return "选择有路径的平面形状层，在图层的入点或出点生成修剪动画。"
+    if code in CONTROLLERS:
+        return "在效果控件中创建可绑定的控制参数。"
+    if code in AUDIO:
+        return "在音轨上处理立体声。改变参数后会重新计算这条音轨。"
+    if code in LETTER_FX:
+        return "在合成里生成可编辑的文字。"
+    if code.startswith("P") and 15 <= int(code[1:3]) <= 32:
+        return "选中文字层，以当前时间为起点应用动画预设。"
+    if code in LETTER_PRESETS or code in TEXT_PRESETS:
+        return "在文字图层上使用。文字内容和动画可以继续编辑。"
+    if code in SIMULATION:
+        return "在图层上生成模拟效果。调整后可在时间轴里预览。"
+    if code.startswith("P"):
+        return "应用到选中的图层，可在时间轴和效果控件中调整。"
+    if code.startswith("E19."):
+        return "使用视频或有内部动画的独立预合成，音轨保持原有时间。"
+    if code.startswith("E10."):
+        return "在全景图像或视频上使用。"
+    if code in SPATIAL:
+        return "选择平面图层，调整纹理坐标以改变画面。"
+    return "应用到选中的图层。可在效果控件中修改参数、添加关键帧。"
+
+
+@lru_cache(maxsize=2)
+def statistics(prefix):
+    states = [status(code) for code in RECORDS if code.startswith(prefix)]
+    return {s: states.count(s) for s in ("可用", "近似", "部分", "待实现")}
+
+
+@lru_cache(maxsize=None)
+def search_text(code):
+    item = RECORDS[code]
+    category = item.category
+    if code[:3] in {"P00", "P01", "P02"}:
+        category += " Adobe Express"
+    return normalize(
+        " ".join(
+            [
+                category,
+                item.label,
+                item.alias,
+                OFFICIAL_EN.get(code, ""),
+                OFFICIAL_ZH.get(code, ""),
+                ALIASES.get(code, ""),
+                code,
+            ]
+        )
+    )
+
+
 def status(code):
-    if code == "E05.00":
-        return "近似"
+    if code in PARTIAL and (code in FX or code == "E05.00"):
+        return "部分"
     if code in TRIM:
         return "近似"
     if code in VECTORS or code in CONTROLLERS or code in LETTER_PRESETS or code in BEHAVIOR:
@@ -466,7 +626,7 @@ def status(code):
     if code in AUDIO:
         return "可用" if code == "E01.00" else "近似"
     if code in FX:
-        return "可用" if FX[code] in BASIC else "近似"
+        return "近似"
     if any(code in d for d in (ANIM, SHADER_PRESETS, TRANSITIONS, TEXT_PRESETS)):
         return "近似"
     return "待实现"
@@ -479,12 +639,12 @@ def coverage(prefix):
 
 
 def normalize(text):
-    return "".join(c for c in text.casefold() if c.isalnum())
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
 
 
 @lru_cache(maxsize=80)
 def search(tab, query="", all_items=False):
-    query = normalize(query)
+    terms = [word for word in map(normalize, query.split()) if word]
     for_preset = tab == "PRESET"
     result = []
     for code, item in RECORDS.items():
@@ -492,7 +652,7 @@ def search(tab, query="", all_items=False):
             continue
         if not all_items and not query and status(code) == "待实现":
             continue
-        if query and query not in normalize(item.category + item.label + item.alias):
+        if terms and not all(term in search_text(code) for term in terms):
             continue
         result.append(item)
     return tuple(result)

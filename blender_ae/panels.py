@@ -181,8 +181,8 @@ def draw_right(c, ctx):
                     18,
                     18,
                     "FILTER",
-                    "pending",
-                    col=BLUE if p.include_pending else DIM,
+                    "catalog_filter",
+                    col=BLUE if p.library_filter else DIM,
                     size=13,
                 )
             y += 28
@@ -199,15 +199,17 @@ def draw_right(c, ctx):
                 continue
             groups.setdefault(cat, []).append((key, name, symbol))
     else:
-        if p.library_tab == "EFFECT":
+        if p.library_tab == "EFFECT" and not p.library_filter:
             for key in ("NOISE", "FINE", "CLOUD", "GAMMA"):
                 cat, name, symbol = materials.LIBRARY[key]
                 if not query or (key != "NOISE" and query in (name + key).casefold()):
                     groups.setdefault("常用", []).append((key, name, symbol))
                     if key == "NOISE":
                         state[key] = "近似"
-        for r in catalog.search(p.library_tab, query, p.include_pending):
+        for r in catalog.search(p.library_tab, query, True):
             state[r.code] = catalog.status(r.code)
+            if p.library_filter and state[r.code] != p.library_filter:
+                continue
             groups.setdefault(r.category, []).append(
                 (r.code, r.label, "ACTION" if r.code.startswith("P") else "SHADERFX")
             )
@@ -284,7 +286,14 @@ def draw_right(c, ctx):
                     edge - start - ((59 if len(mark) > 3 else 36) if mark else 6),
                 )
                 if mark:
-                    c.label(edge - 4, cy, mark, QUIET if disabled else "9facae", 9.1, align="RIGHT")
+                    c.label(
+                        edge - 4,
+                        cy,
+                        mark,
+                        QUIET if disabled else ("d7b47e" if mark == "部分" else "9facae"),
+                        9.1,
+                        align="RIGHT",
+                    )
                 c.hit(5, y, edge - 5, line, *cmd)
             y += line
     if not groups:
@@ -298,20 +307,24 @@ def draw_right(c, ctx):
     elif adjusting or p.library_tab == "MODEL":
         c.label(10, base + 9.5, "双击添加，或拖到图层", DIM, 9.9, w - 16)
     else:
-        count, total = catalog.coverage("P" if p.library_tab == "PRESET" else "E")
+        prefix = "P" if p.library_tab == "PRESET" else "E"
+        stats = catalog.statistics(prefix)
         if footer:
             c.label(9, base + 9.5, footer, DIM, 9.6, w - 14)
+        elif not query and not p.library_filter:
+            pieces = [f"目录 {sum(stats.values())} 项"]
+            pieces.extend(f"{k} {v}" for k, v in stats.items() if v)
+            c.label(9, base + 9.5, "    ".join(pieces), DIM, 9.6, w - 14)
+            c.hit(0, base, w, 18, "catalog_filter")
         else:
-            c.label(9, base + 9.5, f"已接入 {count} / {total}", DIM, 9.6, w - 86)
-            c.label(
-                w - 11,
-                base + 9.5,
-                "隐藏待实现" if p.include_pending else "显示待实现",
-                BLUE if p.include_pending else DIM,
-                9.6,
-                align="RIGHT",
-            )
-        c.hit(w - 74, base, 74, 18, "pending")
+            text = p.library_filter or "匹配"
+            c.label(9, base + 9.5, f"{text}   {len(state)} 项", DIM, 9.6, w - 88)
+            if p.library_filter:
+                c.btn(
+                    w - 73, base, 70, 18, "清除筛选", "catalog_filter", "全部", bg=None, col=BLUE, size=10
+                )
+            elif w > 162:
+                c.label(w - 8, base + 9.5, "右键查看说明", QUIET, 9.6, align="RIGHT")
 
 
 def project(c, ctx):

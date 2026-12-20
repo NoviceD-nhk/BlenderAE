@@ -641,6 +641,13 @@ class BAE_OT_input(bpy.types.Operator):
         if ty == "RIGHTMOUSE" and c.role == "TOOLS":
             return UI
         if ty == "RIGHTMOUSE":
+            if c.role == "RIGHT" and cmd and cmd[0] in {"effect", "catalog_info"}:
+                from . import catalog
+
+                key = "E13.02" if cmd[1] == "NOISE" else cmd[1]
+                if key in catalog.RECORDS:
+                    return commands.run(ctx, ("catalog_info", key), self.report)
+                return UI
             if cmd and cmd[0] == "mark":
                 return commands.run(ctx, ("edit_mark", *cmd[1:]), self.report)
             if cmd and cmd[0] in {

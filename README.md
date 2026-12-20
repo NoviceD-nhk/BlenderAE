@@ -330,7 +330,10 @@
 
 ## 效果目录与实现范围
 
-[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 290 个效果、687 项动画预设。计数包括标为「近似」的实现。默认隐藏「待实现」，可搜索或点「显示待实现」查看。名称相同不代表能够导入原厂工程、插件或预设文件。
+[官方效果列表](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effect-list.html)和[动画预设概述](https://helpx.adobe.com/cn/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)用于整理离线中英文索引。当前索引包含 290 个效果和 687 项动画预设。已接入 290 个效果、687 项动画预设。这个数字统计能执行的入口，包含「部分」与「近似」。没有打包或调用原厂插件，无法直接导入 AE 工程和 .ffx 文件。
+
+- 名称和顺序按中英文官方目录核对，并由离线测试检查。效果列表的英文页标注更新于 2026 年 5 月 13 日。范围以这两份公开目录为准，不包含个人另装的第三方插件、用户预设或某个安装版本额外带的变体。
+- 搜索支持中英文、编辑器常用译名和分开的关键词。右键查看用法和已知限制，点漏斗或底部的统计按实现程度筛选。标有「部分」的项目仅提供一部分功能，例如 CINEWARE 对场景格式的支持。若有「待实现」项，会单独标出且禁止拖放。
 
 - 「近似」表示用 Blender 节点或关键帧实现主要行为。参数集、抗锯齿、色彩空间、柔和度和跨帧处理可能与 AE 有差异。色彩配置文件转换支持线性 sRGB、sRGB 和两种伽马曲线。Keylight、降噪、遮罩优化和 CC 效果只覆盖部分功能。
 - 平面图像的滤镜按 UV 采样。模型材质按表面纹理坐标计算，不会把整个三维物体的渲染轮廓转成像素。边角定位使用几何节点，和材质类滤镜分阶段计算。多层大范围滤镜叠用会增加 EEVEE 的着色器编译开销。

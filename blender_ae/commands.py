@@ -411,20 +411,59 @@ def _run(ctx, cmd):
             p.library_scroll = 0
     elif op == "library":
         p.library_tab = args[0]
+        p.library_filter = ""
         p.library_scroll = 0
         p.query = ""
-    elif op == "pending":
-        p.include_pending = not p.include_pending
-        p.library_scroll = 0
+    elif op == "catalog_filter":
+        if args:
+            p.library_filter = "" if args[0] == "全部" else args[0]
+            p.library_scroll = 0
+        else:
+
+            def draw(menu, context):
+                stats = catalog.statistics("P" if p.library_tab == "PRESET" else "E")
+                for state, count in [("全部", sum(stats.values())), *stats.items()]:
+                    if not count:
+                        continue
+                    b = menu.layout.operator(
+                        "bae.action",
+                        text=f"{state}     {count} 项",
+                        icon="CHECKMARK" if (p.library_filter or "全部") == state else "BLANK1",
+                    )
+                    b.action, b.uid = "catalog_filter", state
+
+            ctx.window_manager.popup_menu(draw, title="按实现程度筛选", icon="FILTER")
     elif op == "catalog_info":
-        info = catalog.RECORDS[args[0]]
+        code = args[0]
+        info = catalog.RECORDS[code]
+        status = catalog.status(code)
 
         def draw(menu, context):
-            menu.layout.label(text=info.category + "  /  " + info.label)
-            menu.layout.label(text=info.alias)
-            menu.layout.label(text="已收录名称，尚无 Blender 实现")
+            import textwrap
 
-        ctx.window_manager.popup_menu(draw, title="待实现", icon="INFO")
+            layout = menu.layout
+            layout.label(text=info.alias)
+            layout.label(text=info.category + "    ·    " + status)
+            alt = catalog.OFFICIAL_ZH.get(code)
+            if alt and alt not in {info.alias, info.label}:
+                layout.label(text="目录名称    " + alt)
+            layout.separator()
+            if status == "待实现":
+                layout.label(text="已收录名称，尚无 Blender 实现")
+                return
+            for line in textwrap.wrap(catalog.hint(code), width=26):
+                layout.label(text=line)
+            if status == "近似":
+                layout.label(text="独立实现，参数与画面可能有差异。")
+            layout.separator()
+            b = layout.operator(
+                "bae.action",
+                text="应用到选中图层" if code not in catalog.VECTORS else "创建形状图层",
+                icon="ADD",
+            )
+            b.action, b.uid = "add", code
+
+        ctx.window_manager.popup_menu(draw, title=info.label, icon="INFO")
     elif op in {"fold", "stack_fold"}:
         parts = set(p.folded.split("|"))
         parts.symmetric_difference_update(args)

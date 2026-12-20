@@ -111,6 +111,22 @@ def run():
     assert hit(("effect", "E03.00"), "RIGHT")
     from blender_ae import catalog
 
+    assert catalog.status("E03.00") == "部分"
+    from ui_events import event
+
+    xy = hit(("effect", "E03.00"), "RIGHT")
+    event("MOUSEMOVE", xy, "NOTHING")
+    yield 0.12
+    yield from press("RIGHTMOUSE", xy)
+    yield from press("ESC", xy)
+    commands._run(C, ("catalog_filter", "部分"))
+    p.query = "阴影"
+    workspace.redraw()
+    yield 0.25
+    assert not any(item[-1] == ("effect", "E15.08") for item in panel("RIGHT")[1].hits)
+    yield from gesture(hit(("catalog_filter", "全部"), "RIGHT"))
+    yield from wait_hit(("effect", "E15.08"), "RIGHT")
+    assert not p.library_filter and not paint.errors, paint.errors
     pending = next((r for r in catalog.RECORDS.values() if catalog.status(r.code) == "待实现"), None)
     if pending:
         p.query = pending.label

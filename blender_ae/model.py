@@ -145,7 +145,7 @@ class BAEProject(bpy.types.PropertyGroup):
     ease_out: FloatProperty(default=33, min=0, max=100)
     stagger: IntProperty(default=3, min=0, max=10000)
     library_tab: StringProperty(default="EFFECT")
-    include_pending: BoolProperty(default=False)
+    library_filter: StringProperty(default="")
     folded: StringProperty()
     show_help: BoolProperty(default=False)
     show_grid: BoolProperty(default=False)

@@ -47,7 +47,7 @@ for raw in [
         raise AssertionError("damaged file accepted")
 p.row = engine.load(s, clip)
 src = p.row.source
-assert catalog.status("E05.00") == "近似" and cineware.enabled(p.row)
+assert catalog.status("E05.00") == "部分" and cineware.enabled(p.row)
 assert catalog.apply(s, p.row, "E05.00").name == p.row.name
 assert len(src.bae.layers) == 5
 cam, parent, shape, cube, light = src.bae.layers

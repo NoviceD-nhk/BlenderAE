@@ -963,6 +963,10 @@ class BAE_OT_input(bpy.types.Operator):
                 else:
                     ui.key_selection.clear()
             return commands.run(ctx, ("context",), self.report)
+        if ty == "ESC" and ui.previews.audition.playing:
+            ui.previews.audition.stop()
+            workspace.redraw(ctx)
+            return UI
         if c.role == "RIGHT" and p.library_chosen and (ty == "ESC" or ty == "LEFTMOUSE" and not cmd):
             from . import fx_apply
 

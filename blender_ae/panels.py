@@ -290,6 +290,10 @@ def draw_right(c, ctx):
                     c.icon(26, cy, icons.node(key), tint, 13.5)
                 elif key in catalog.VECTORS:
                     c.icon(30, cy, key, "ffffff", 15)
+                elif key in previews.CONTROL_ICONS:
+                    c.icon(30, cy, previews.CONTROL_ICONS[key], TEXT, 14)
+                elif key in catalog.AUDIO:
+                    previews.audition.waveform(c, 30, cy, key)
                 elif key in previews.index():
                     sample = previews.cursor.get(c.id) if c.sample_open else None
                     c.swatch(30, cy, key, sample[1] if sample and sample[0] == key else None)

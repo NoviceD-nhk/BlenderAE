@@ -89,6 +89,7 @@ try {
             Copy-Item -LiteralPath "$work\corner.png" -Destination "$root\docs\边角定位.png" -Force
             Copy-Item -LiteralPath "$work\grid.png" -Destination "$root\docs\网格变形.png" -Force
             Copy-Item -LiteralPath "$work\shadow.png" -Destination "$root\docs\投影.png" -Force
+            Copy-Item -LiteralPath "$work\listenfx.png" -Destination "$root\docs\音频试听.png" -Force
             Copy-Item -LiteralPath "$work\presetfx.png" -Destination "$root\docs\预设预览.png" -Force
             Copy-Item -LiteralPath "$work\vectors.png" -Destination "$root\docs\形状预设.png" -Force
             Copy-Item -LiteralPath "$work\levelsw.png" -Destination "$root\docs\色阶.png" -Force

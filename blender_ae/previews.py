@@ -11,11 +11,29 @@ import gpu
 import numpy as np
 from gpu_extras.batch import batch_for_shader
 
+from . import audition
+
 PATH = Path(__file__).with_name("previews.dat")
 W, H, COLS = 96, 54, 16
 SMALL = H // 2
 cursor = {}
 _shader = None
+CONTROL_ICONS = {
+    "E08.00": "ORIENTATION_GLOBAL",
+    "E08.01": "UI_SPIN",
+    "E08.02": "CHECKMARK",
+    "E08.03": "COLOR",
+    "E08.04": "DOWNARROW_HLT",
+    "E08.05": "UI_STAGGER",
+    "E08.06": "PIVOT_CURSOR",
+    "E08.07": "UI_CONTROLS",
+    "P04.08": "UI_ANCHOR",
+    "P04.24": "MOD_NOISE",
+    "P04.25": "UI_GRAPH",
+    "P04.26": "DRIVER_DISTANCE",
+    "P07.13": "UI_EYEDROPPER",
+    "P08.54": "UI_MOVE",
+}
 
 
 @lru_cache(maxsize=1)
@@ -93,6 +111,7 @@ def draw(cards):
 def shutdown():
     global _shader
     cursor.clear()
+    audition.shutdown()
     _shader = None
     atlas.cache_clear()
     header.cache_clear()
@@ -138,7 +157,10 @@ def detail(c, y, groups, p, state):
         key = (
             p.library_anchor
             if p.library_anchor in choices
-            else next((k for k in choices if k in index() or k in catalog.VECTORS), choices[0])
+            else next(
+                (k for k in choices if k in index() or k in catalog.VECTORS or k in catalog.AUDIO),
+                choices[0],
+            )
         )
         idx = None
     name, cat, symbol = entries[key]
@@ -159,6 +181,10 @@ def detail(c, y, groups, p, state):
         c.preview_index = idx
     elif key in catalog.VECTORS:
         c.icon(57, y + 32, key, "ffffff", 46)
+    elif key in CONTROL_ICONS:
+        c.icon(57, y + 32, CONTROL_ICONS[key], TEXT, 34)
+    elif key in catalog.AUDIO:
+        audition.detail(c, y, key)
     elif symbol == "SHADERFX":
         c.label(57, y + 32, "fx", DIM, 19, align="CENTER")
     else:
@@ -166,10 +192,15 @@ def detail(c, y, groups, p, state):
     width = c.width - 120
     c.label(114, y + 14, name, TEXT, 11.0, width)
     c.label(114, y + 31, cat, DIM, 10.1, width)
+    if key in catalog.AUDIO:
+        c.rect(0, y + 64, c.width, 0.7, BORDER)
+        return y + 68
     if count and count > 1:
         info = f"第 {times[idx]} 帧   {idx + 1} / {count}"
     elif count:
         info = "效果示例"
+    elif key in CONTROL_ICONS:
+        info = "表达式控制" if key.startswith("P") else "可链接到图层属性"
     else:
         info = state.get(key) or "图层效果"
     c.label(114, y + 48, info, BLUE if count and count > 1 else QUIET, 10.0, width)

@@ -164,6 +164,11 @@ def lake(w=960, h=540, variant="image"):
     ]:
         v = abs(x - a) / d
         col[(v < 1) & (y > b + d * 0.60 * v) & (y < b + d * (0.48 + 0.18 * v))] = rgb("121c39")
+    if variant == "ids":
+        ids = np.where(y < 0.355, 2, 3)
+        ids[sun] = 4
+        ids[left | right | mast | hull] = 1
+        return ids
     alpha = np.ones_like(y)
     if variant in {"alpha", "key", "blue"}:
         # Cut-out with round silhouette and asymmetric diagonal slot.
@@ -173,4 +178,58 @@ def lake(w=960, h=540, variant="image"):
         else:
             col[~inside] = rgb("02dd16" if variant == "key" else "040cff")
     col = np.where(col <= 0.04045, col / 12.92, ((col + 0.055) / 1.055) ** 2.4)
+    if variant == "grain":
+        rng = np.random.default_rng(439)
+        grain = rng.normal(0, 0.08, (h // 2, w // 2, 3)).repeat(2, 0).repeat(2, 1)
+        col = np.clip(col + grain, 0, 1).astype(np.float32)
+    if variant == "fringe":
+        alpha = np.clip((0.44 - np.hypot((x - 0.5) * w / h, y - 0.5)) / 0.17, 0, 1)
+        col = col * alpha[..., None] + (1 - alpha[..., None]) * np.array([0.045, 0.18, 0.88], np.float32)
     return np.concatenate((col * alpha[..., None], alpha[..., None]), axis=2)
+
+
+def channel_example(folder):
+    """Synthetic multilayer source for matte, identifier and depth controls."""
+    import OpenImageIO as oi
+
+    path = folder / "sample_layers.exr"
+    if path.exists():
+        return str(path)
+    w, h = 480, 270
+    ids = lake(w, h, "ids")[::-1]
+    pixels = lake(w, h)[::-1]
+    channels = [
+        "R",
+        "G",
+        "B",
+        "A",
+        "Z",
+        "ViewLayer.IndexOB.X",
+        "ViewLayer.IndexMA.X",
+        "ViewLayer.Normal.X",
+        "ViewLayer.Normal.Y",
+        "ViewLayer.Normal.Z",
+        *["ViewLayer.CryptoObject00." + k for k in "rgba"],
+    ]
+    spec = oi.ImageSpec(w, h, len(channels), oi.FLOAT)
+    spec.channelnames = channels
+    spec.attribute("cryptomatte/ae105af/name", "ViewLayer.CryptoObject")
+    spec.attribute(
+        "cryptomatte/ae105af/manifest",
+        '{"Boat":"3f800000","Sea":"40000000","Sky":"40400000","Sun":"40800000"}',
+    )
+    spec.alpha_channel = 3
+    spec.z_channel = 4
+    out = oi.ImageOutput.create(str(path))
+    assert out.open(str(path), spec)
+    image = np.zeros((h, w, len(channels)), np.float32)
+    image[..., :4] = pixels
+    image[..., 4] = np.choose(ids, [0, 1, 6, 15, 20])
+    image[..., 5] = ids
+    image[..., 6] = np.where(ids < 3, 4, 9)
+    image[..., 7:10] = np.eye(3, dtype=np.float32)[ids % 3]
+    image[..., 10] = ids
+    image[..., 11] = 1
+    assert out.write_image(image)
+    out.close()
+    return str(path)

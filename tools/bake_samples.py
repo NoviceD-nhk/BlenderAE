@@ -79,6 +79,9 @@ def title(code):
         seconds = 2.4
     if code in catalog.ANIM:
         seconds = 0.72
+    if code in {"P20.00", "P20.04", "P32.00", "P32.01", "P32.02", "P32.03", "P20.07"}:
+        scale = 2.85 if code in {"P20.00", "P20.04", "P32.00"} else 1.53
+        r.obj.scale = (scale,) * 3
     if code in catalog.LETTER_PRESETS:
         seconds = 3.6 if code in {"P32.00", "P32.03"} else 2.0
     return r, tuple(min(119, round(30 * seconds * f)) for f in (0.07, 0.32, 0.58, 0.87))
@@ -187,6 +190,9 @@ def run():
         | set(catalog.BEHAVIOR)
         | set(catalog.MOTION_PRESETS)
     )
+    if any(x.startswith("E") for x in prefixes):
+        codes.update(catalog.FX)
+        codes.add("E05.00")
     if "multiline" in prefixes:
         prefixes.remove("multiline")
         prefixes.append("P24.")
@@ -205,8 +211,13 @@ def run():
             flush=True,
         )
         s.frame_set(0)
-        row, times = material(code)
-        catalog.apply(s, row, code)
+        if code.startswith("E"):
+            from sample_effects import example
+
+            row, times = example(s, code, photo, film, WORK)
+        else:
+            row, times = material(code)
+            catalog.apply(s, row, code)
         if code == "P07.09":
             # The preset requires a screen pick, so demonstrate it with the
             # exact green used by the fixture. Do not alter catalog defaults.

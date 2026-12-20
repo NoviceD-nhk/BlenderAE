@@ -58,7 +58,11 @@ def run():
         | set(catalog.BEHAVIOR)
         | set(catalog.MOTION_PRESETS)
     )
-    assert not expected - idx.keys(), expected - idx.keys()
+    expected.update(catalog.FX)
+    expected.add("E05.00")
+    assert set(idx) == expected, (expected - idx.keys(), idx.keys() - expected)
+    assert set(previews.CONTROL_ICONS) == catalog.CONTROLLERS
+    assert (expected | catalog.CONTROLLERS | catalog.AUDIO | set(catalog.VECTORS)) == set(catalog.RECORDS)
     assert not idx.keys() - catalog.RECORDS.keys()
     for page_id, (_, _, rows) in enumerate(previews.header()[1]):
         data = previews.decode(page_id)
@@ -107,6 +111,51 @@ def run():
     event("MOUSEMOVE", (reg.x + round(reg.width * 0.6), y), "NOTHING")
     yield 0.45
     bpy.ops.screen.screenshot(filepath=str(WORK / "presetfx.png"))
+    from unittest.mock import patch
+
+    import aud
+    import numpy as np
+    from ui_events import press
+
+    from blender_ae import audition
+
+    rate, seconds, clips = audition.header()
+    assert rate == 24000 and seconds == 3 and set(clips) == catalog.AUDIO | {"dry"}
+    for code in clips:
+        actual = audition.sound(code).data()
+        assert actual.shape == (rate * seconds, 2) and 0.001 < np.abs(actual).max() < 0.2
+        assert len(clips[code][-1]) == 192
+    # Decode through Blender, but route the device into a test double, never speakers.
+    p.query = "忙音"
+    workspace.redraw()
+    xy = yield from wait_hit(("effect", "P13.01"), "RIGHT")
+    with patch.object(aud, "Device") as dev:
+        handle = dev.return_value.play.return_value
+        handle.status = aud.STATUS_PLAYING
+        handle.position = 0.6
+        event("MOUSEMOVE", xy, "NOTHING")
+        yield 0.25
+        assert not dev.called
+        play = yield from wait_hit(("audition", "P13.01"), "RIGHT")
+        yield from gesture(play)
+        assert audition.playing["key"] == "P13.01" and dev.return_value.play.call_count == 1
+        assert s.frame_current == initial
+        yield from press("ESC", play)
+        assert not audition.playing and handle.stop.called
+        yield from gesture(hit(("library", "EFFECT"), "RIGHT"))
+        p.query = "音频"
+        workspace.redraw()
+        xy = yield from wait_hit(("effect", "E01.02"), "RIGHT")
+        event("MOUSEMOVE", xy, "NOTHING")
+        yield 0.24
+        assert not audition.playing
+        bpy.ops.screen.screenshot(filepath=str(WORK / "listenfx.png"))
+        play = yield from wait_hit(("audition", "dry"), "RIGHT")
+        yield from gesture(play)
+        assert audition.playing["key"] == "dry"
+        handle.status = aud.STATUS_STOPPED
+        yield 0.2
+        assert not audition.playing and not bpy.app.timers.is_registered(audition.tick)
     yield from gesture(hit(toggle, "RIGHT"))
     assert not panel("RIGHT")[1].sample_open and not paint.errors, paint.errors
     assert previews.atlas.cache_info().maxsize == 8

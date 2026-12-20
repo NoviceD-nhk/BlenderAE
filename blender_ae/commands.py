@@ -625,7 +625,15 @@ def _run(ctx, cmd):
         else:
             p.query = ""
             p.library_scroll = 0
+    elif op == "audition":
+        from . import audition
+
+        audition.toggle(args[0])
+        return UI
     elif op == "library":
+        from . import audition
+
+        audition.stop()
         fx_apply.clear(p)
         p.library_tab = args[0]
         p.library_filter = ""
@@ -700,6 +708,10 @@ def _run(ctx, cmd):
         finish(ctx)
         return OK
     elif op in {"fold", "stack_fold"}:
+        if args and args[0] in {"dock:samples", "dock:library"}:
+            from . import audition
+
+            audition.stop()
         parts = set(p.folded.split("|"))
         parts.symmetric_difference_update([fx_stack.fold_token(r, args[0])] if op == "stack_fold" else args)
         p.folded = "|".join(sorted(parts))

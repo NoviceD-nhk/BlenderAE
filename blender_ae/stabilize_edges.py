@@ -81,9 +81,8 @@ def attribute(i):
     return "bae_synthesis_" + str(i)
 
 
-def build(label):
-    t = bpy.data.node_groups.new("人工合成边缘 · " + label, "ShaderNodeTree")
-    t["bae_synthesis"] = True
+def graph(label):
+    t = bpy.data.node_groups.new(label, "ShaderNodeTree")
     new_socket(t, "Vector", "NodeSocketVector")
     for output in (False, True):
         new_socket(t, "Color", "NodeSocketColor", output)
@@ -92,6 +91,12 @@ def build(label):
     Graph.__init__(g, t)
     g.start = materials.node(t, "NodeGroupInput", -850, 100)
     g.end = materials.node(t, "NodeGroupOutput", 550, 100)
+    return t, g
+
+
+def build(label):
+    t, g = graph("人工合成边缘 · " + label)
+    t["bae_synthesis"] = True
     uv = g.start.outputs["Vector"]
 
     def uniform(key):
@@ -139,26 +144,43 @@ def build(label):
     return t
 
 
-def sync(obj, enabled):
+def release(group):
+    if group and not group.users:
+        from . import sampling
+
+        taps = [n.node_tree for n in group.nodes if "bae_remote" in n]
+        bpy.data.node_groups.remove(group)
+        sampling.cleanup(taps)
+
+
+def sync(obj, enabled, role=0):
     mat = materials.tree_for(obj)
     if not mat or not (src := mat.nodes.get("BA.Image")):
         return
     edge = mat.nodes.get(NAME)
+    old = edge.node_tree if edge else None
     if enabled:
+        if old and old.get("bae_objective", 0) == role:
+            return old
+        from . import stabilize_motion
+
+        group = build(obj.name) if not role else stabilize_motion.build(obj.name, role)
         if not edge:
             edge = materials.node(mat, "ShaderNodeGroup", -820, 320, "Edges")
-            edge.node_tree = build(obj.name)
-            edge.label = "稳定、人工合成边缘"
-            materials.rewire(obj, materials.effects(obj))
-        return edge.node_tree
+        # The node survives a role change, its new sampler has no source yet.
+        if "bae_ref_sig_0" in edge:
+            del edge["bae_ref_sig_0"]
+        edge.node_tree = group
+        edge.label = stabilize_motion.OBJECTIVES[role - 1] if role else "稳定、人工合成边缘"
+        materials.rewire(obj, materials.effects(obj))
+        release(old)
+        return group
     if edge:
-        old = edge.node_tree
         mat.nodes.remove(edge)
         origin = mat.nodes.get("BA.FrameMix") or src
         mat.links.new(origin.outputs["Alpha"], mat.nodes["BA.Multiply"].inputs[1])
         materials.rewire(obj, materials.effects(obj))
-        if not old.users:
-            bpy.data.node_groups.remove(old)
+        release(old)
 
 
 def update(row, mesh, uv, result, view, i, settings):

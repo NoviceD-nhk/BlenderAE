@@ -402,6 +402,20 @@ def removing(scene, row):
     for owner in scene.bae.layers:
         if owner.name == row.name:
             continue
+        if owner.obj and owner.obj.get("bae_tracker"):
+            from . import stabilize_edges, stabilize_motion
+
+            for m in owner.obj.modifiers:
+                if (
+                    m.type == "NODES"
+                    and m.node_group
+                    and m.node_group.get(stabilize_motion.TARGET_ID) == row.name
+                ):
+                    m.node_group[stabilize_motion.TARGET_ID] = ""
+            tree = materials.tree_for(owner.obj)
+            node = tree.nodes.get(stabilize_edges.NAME) if tree else None
+            if node and uid(node, 0) == row.name:
+                choose(scene, owner.obj, node, 0, NONE)
         for fx in materials.effects(owner.obj):
             for i, _ in enumerate(slots(fx)):
                 if uid(fx, i) == row.name:

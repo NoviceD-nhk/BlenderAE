@@ -791,6 +791,14 @@ def mod_controls(m):
 
                         tracking.decorate(m.node_group, s, ch)
                     yield f"mod:{m.name}:{s.identifier}", ch
+                    if (
+                        m.node_group.get("bae_layerfx") == "STABILIZE"
+                        and s.name == "目标"
+                        and ch.values()[0] >= 4
+                    ):
+                        from . import stabilize_motion
+
+                        yield f"mod:{m.name}:target", stabilize_motion.target_control(m)
         if m.node_group.get("bae_grid"):
             from . import warp
 
@@ -930,9 +938,10 @@ def change(obj, uid, action):
 
                 layerfx.adjust_mesh(obj)
                 if layerfx.kind_of(n) == "STABILIZE" and not n.show_viewport:
-                    from . import stabilize_edges
+                    from . import stabilize_edges, stabilize_motion
 
                     stabilize_edges.sync(obj, False)
+                    stabilize_motion.pair(obj, False)
         else:
             n.mute = not n.mute
             if (
@@ -963,9 +972,10 @@ def change(obj, uid, action):
             art = layerfx.kind_of(n) == "VECTOR_ART"
             obj.modifiers.remove(n)
             if group and group.get("bae_layerfx") == "STABILIZE":
-                from . import stabilize_edges
+                from . import stabilize_edges, stabilize_motion
 
                 stabilize_edges.sync(obj, False)
+                stabilize_motion.pair(obj, False)
             if group and group.get("bae_geometry_simulation"):
                 from . import references, simgeo
 

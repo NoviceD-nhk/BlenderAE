@@ -19,7 +19,7 @@ def geometry(n):
 
 
 def managed(m):
-    return layerfx.kind_of(m) in layerfx.CORNERS | layerfx.SHADOWS | MOTIONS
+    return layerfx.kind_of(m) in layerfx.CORNERS | layerfx.SHADOWS | MOTIONS | {"STABILIZE"}
 
 
 def entries(obj):
@@ -59,6 +59,12 @@ def reset(m):
             ch.disable()
             ch.holder.value = port.default_value
     tree = m.node_group
+    if layerfx.kind_of(m) == "STABILIZE":
+        from . import stabilize_motion
+
+        tree[stabilize_motion.TARGET_ID] = ""
+        m.id_data.update_tag()
+        return
     if obj := warp.data_object(tree):
         mesh = obj.data
         animation.isolate(mesh)
@@ -121,6 +127,8 @@ def validate(row, record):
     obj = row.obj
     if row.locked or not obj or row.kind == "ADJUST":
         raise ValueError("请选择可编辑的画面图层")
+    if record.kind == "STABILIZE" and row.kind != "MOVIE":
+        raise ValueError("变形稳定器需要视频图层")
     if record.kind in layerfx.CORNERS:
         if obj.type != "MESH" or not obj.get("bae_size") or min(obj["bae_size"]) <= 0:
             raise ValueError("变形需要有宽度和高度的平面图层")
@@ -226,7 +234,51 @@ def put(scene, row, record, created, first):
         raise
     created.append((row, key(m)))
     m.show_viewport = m.show_render = not record.muted
-    if record.kind in layerfx.CORNERS:
+    if record.kind == "STABILIZE":
+        from . import shot, stabilize_motion
+
+        obj["bae_tracker"] = True
+        t.nodes["BA.TrackMaterial"].inputs["Material"].default_value = obj.active_material
+        aux = warp.data_object(t)
+        aux.data["bae_track_stamp"] = ""
+        tex = materials.tree_for(obj).nodes.get("BA.Image")
+        if record.origin != row.name:
+            from pathlib import Path
+
+            path = (
+                Path(bpy.path.abspath(tex.image.filepath, library=tex.image.library))
+                if tex and tex.image
+                else None
+            )
+            t[stabilize_motion.TARGET_ID] = ""
+            if (
+                not path
+                or not path.exists()
+                or t.get("bae_analysis") != f"{path}|{path.stat().st_mtime_ns}"
+            ):
+                for k in (
+                    "bae_shot_id",
+                    "bae_count",
+                    "bae_shot",
+                    "bae_analysis",
+                    "bae_error",
+                    "bae_donors",
+                ):
+                    if k in t:
+                        del t[k]
+                t["bae_note"] = "素材已更改，请开始分析"
+                from . import tracking
+
+                uv = shot.grid(tracking.GRID, (1.0, 1.0))
+                pts = (uv - 0.5) * obj["bae_size"]
+                mesh = aux.data
+                mesh.vertices.foreach_set("co", np.c_[pts, np.zeros(len(pts))].astype(np.float32).ravel())
+                indices = np.empty(len(mesh.loops), np.int32)
+                mesh.loops.foreach_get("vertex_index", indices)
+                mesh.uv_layers[0].uv.foreach_set("vector", uv[indices].astype(np.float32).ravel())
+                mesh.update()
+        obj.modifiers.move(obj.modifiers.find(m.name), 0)
+    elif record.kind in layerfx.CORNERS:
         pivot, _ = animation.anchor_info(obj)
         if pivot:
             obj.modifiers.move(obj.modifiers.find(m.name), obj.modifiers.find(pivot.name))

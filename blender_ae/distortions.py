@@ -227,6 +227,7 @@ def route(t, src, stack):
     if (
         src.name != "BA.FrameMix"
         and not t.nodes.get("BA.Edges")
+        and not t.nodes.get("BA.ReverseCoord")
         and not uv
         and not maps
         and not any(n.node_tree.get("bae_filter") for n in stack)
@@ -249,7 +250,11 @@ def route(t, src, stack):
             if socket is not None:
                 t.links.new(current, socket)
     if src.name in {"BA.Image", "BA.FrameMix"}:
-        t.links.new(current, src.inputs["Vector"])
+        if add := t.nodes.get("BA.ReverseCoord"):
+            t.links.new(current, add.inputs[0])
+            t.links.new(add.outputs[0], src.inputs["Vector"])
+        else:
+            t.links.new(current, src.inputs["Vector"])
         if edge := t.nodes.get("BA.Edges"):
             t.links.new(current, edge.inputs["Vector"])
     elif src.name == "BA.Flat":

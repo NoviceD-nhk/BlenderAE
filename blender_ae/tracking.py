@@ -22,6 +22,7 @@ from . import (
     paths,
     shot,
     stabilize_edges,
+    stabilize_motion,
     warp,
     workspace,
 )
@@ -82,7 +83,12 @@ def visible(controls):
     if "取景" not in opts:
         return controls
     disabled = set()
-    if opts["取景"] != 4:
+    goal = opts.get("目标", 1)
+    if goal != 1:
+        disabled.update(("取景", "附加缩放", "最大缩放", "动作安全边距", "更少的裁剪 ↔ 平滑更多"))
+    if goal < 4:
+        disabled.add("目标图层")
+    if opts["取景"] != 4 or goal != 1:
         disabled.update((*stabilize_edges.CROP, "合成输入范围", "合成边缘羽化"))
     if opts["取景"] != 3:
         disabled.update(("最大缩放", "动作安全边距"))
@@ -136,6 +142,7 @@ def add(obj, kind):
     try:
         data = g.geometry
         if kind == STABILIZE:
+            g.option("目标", 1, stabilize_motion.OBJECTIVES)
             g.option("结果", 1, ("平滑运动", "无运动"))
             g.parameter("平滑度", 50, 0, 1000)
             g.option("方法", 4, ("位置", "位置、缩放和旋转", "透视", "子空间变形"))
@@ -181,86 +188,134 @@ def add(obj, kind):
         warp.release(auxiliary)
         raise
     if kind == STABILIZE:
-        obj.modifiers.move(obj.modifiers.find(m.name), 0)
+        at = max(
+            (j + 1 for j, v in enumerate(obj.modifiers) if v != m and layerfx.kind_of(v) == STABILIZE),
+            default=0,
+        )
+        obj.modifiers.move(obj.modifiers.find(m.name), at)
     obj["bae_tracker"] = True
     return m
 
 
+def solved(scene, row, m):
+    t = m.node_group
+    result = shot.get(t)
+    aux = warp.data_object(t)
+    if not result or not aux:
+        return
+    pts = aux.data
+    if len(pts.vertices) != GRID[0] * GRID[1] or not pts.uv_layers:
+        return
+    opts = values(m, scene.frame_current_final)
+    if "方法" not in opts:
+        return
+    goal = int(opts.get("目标", 1))
+    i = result.index(film.frame_at(scene, row, scene.frame_current_final))
+    settings = (
+        row.media_fps,
+        opts["结果"] == 2,
+        int(opts["方法"]),
+        opts["平滑度"],
+        bool(opts["保留缩放"]),
+        opts["局部变形"],
+        opts.get("更少的裁剪 ↔ 平滑更多", 100) if goal == 1 and opts["取景"] in {2, 3} else 100,
+        opts.get("果冻效应波纹", 1),
+    )
+    return t, result, aux, opts, goal, i, settings
+
+
 def refresh(scene, row):
-    """Only update the embedded UV grid. Decoding belongs to the analysis command."""
+    """Update the last enabled stabilizer. A paired inverse restores footage UVs
+    while effects and masks see the steady coordinates of the first instance.
+    """
+    sm = stabilize_motion
     obj = row.obj
-    found = False
-    synthesis = False
-    for m in obj.modifiers:
-        if m.type != "NODES" or not m.node_group or not m.node_group.get("bae_tracking"):
-            continue
-        found = True
-        t = m.node_group
-        if layerfx.kind_of(m) != STABILIZE or not (m.show_viewport or m.show_render):
-            continue
-        result = shot.get(t)
-        aux = warp.data_object(t)
-        if not result or not aux:
-            continue
-        pts = aux.data
-        if len(pts.vertices) != GRID[0] * GRID[1] or not pts.uv_layers:
-            continue
-        opts = values(m, scene.frame_current_final)
-        if "方法" not in opts:
-            continue
-        i = result.index(film.frame_at(scene, row, scene.frame_current_final))
-        settings = (
-            row.media_fps,
-            opts["结果"] == 2,
-            int(opts["方法"]),
-            opts["平滑度"],
-            bool(opts["保留缩放"]),
-            opts["局部变形"],
-            opts.get("更少的裁剪 ↔ 平滑更多", 100) if opts["取景"] in {2, 3} else 100,
-            opts.get("果冻效应波纹", 1),
-        )
-        view = result.view(*settings)
-        output = (
+    trackers = [
+        m for m in obj.modifiers if m.type == "NODES" and m.node_group and m.node_group.get("bae_tracking")
+    ]
+    if not trackers and "bae_tracker" in obj:
+        del obj["bae_tracker"]
+    stack = [
+        data
+        for m in trackers
+        if layerfx.kind_of(m) == STABILIZE
+        and (m.show_viewport or m.show_render)
+        and (data := solved(scene, row, m))
+    ]
+    if not stack:
+        sm.pair(obj, False)
+        stabilize_edges.sync(obj, False)
+        return
+    t, result, aux, opts, goal, i, settings = stack[-1]
+    pts = aux.data
+    view = result.view(*settings)
+    # Reversible objectives never crop or rescale the footage.
+    output = (
+        (
             int(opts["取景"]),
             opts["最大缩放"] * 0.01,
             opts["附加缩放"] * 0.01,
             opts.get("动作安全边距", 0) * 0.01,
         )
-        synthesis = output[0] == 4
-        config = (
-            tuple(opts.get(k, 0) for k in ("合成输入范围", "合成边缘羽化", *stabilize_edges.CROP))
-            if synthesis
-            else ()
-        )
-        tex = materials.tree_for(obj).nodes.get("BA.Image")
-        media = tex.image.session_uid if synthesis and tex and tex.image else 0
-        stamp = repr((t.get("bae_shot_id"), i, settings, output, config, media))
-        installed = materials.tree_for(obj).nodes.get(stabilize_edges.NAME)
-        if pts.get("bae_track_stamp") == stamp and bool(installed) == synthesis:
-            continue
-        coords = shot.grid(GRID, result.size)
-        xy, uv = view.plane(coords, i, *output)
-        xy = (xy / result.size - 0.5) * obj["bae_size"]
-        positions = np.c_[xy, np.zeros(len(xy))].astype(np.float32)
-        pts.vertices.foreach_set("co", positions.ravel())
-        idx = np.empty(len(pts.loops), np.int32)
-        pts.loops.foreach_get("vertex_index", idx)
-        pts.uv_layers[0].uv.foreach_set("vector", (uv / result.size)[idx].astype(np.float32).ravel())
-        if synthesis:
-            t["bae_donors"] = stabilize_edges.update(row, pts, uv, result, view, i, config) or 0
-        elif "bae_donors" in t:
-            del t["bae_donors"]
-        pts["bae_track_stamp"] = stamp
-        pts.update()
-        pts.update_tag()
-        aux.update_tag()
-        zoom = view.scale(output[1], output[3]) if output[0] == 3 else 1.0
-        if t.get("bae_auto_scale") != zoom:
-            t["bae_auto_scale"] = zoom
-    if not synthesis:
+        if goal == sm.STABLE
+        else (1, 1.0, 1.0, 0.0)
+    )
+    synthesis = output[0] == 4
+    forward = (
+        next((x for x in reversed(stack[:-1]) if x[4] == sm.REVERSIBLE), None)
+        if goal == sm.INVERSE
+        else None
+    )
+    paired = (forward[0].get("bae_shot_id"), forward[5], forward[6]) if forward else None
+    config = (
+        tuple(opts.get(k, 0) for k in ("合成输入范围", "合成边缘羽化", *stabilize_edges.CROP))
+        if synthesis
+        else ()
+    )
+    mat = materials.tree_for(obj)
+    tex = mat.nodes.get("BA.Image")
+    media = tex.image.session_uid if synthesis and tex and tex.image else 0
+    stamp = repr(
+        (t.get("bae_shot_id"), i, settings, output, config, media, goal, paired, tuple(obj["bae_size"]))
+    )
+    if goal in {sm.TARGET, sm.OVER}:
+        sm.reference(scene, row, t, goal)
+    elif not synthesis:
         stabilize_edges.sync(obj, False)
-    if not found and "bae_tracker" in obj:
-        del obj["bae_tracker"]
+    sm.pair(obj, forward is not None)
+    installed = mat.nodes.get(stabilize_edges.NAME)
+    if pts.get("bae_track_stamp") == stamp and (
+        not synthesis or installed and installed.node_tree.get("bae_synthesis")
+    ):
+        return
+    coords = shot.grid(GRID, result.size)
+    xy, uv = view.plane(coords, i, *output)
+    if goal == sm.INVERSE:
+        xy, uv = coords, xy
+        if forward:
+            first = forward[1]
+            restored = first.view(*forward[6]).original(uv / result.size * first.size, forward[5])
+            sm.offsets(pts, restored / first.size - uv / result.size)
+    elif goal in {sm.TARGET, sm.OVER}:
+        sm.offsets(pts, (xy - coords) / result.size)
+        xy = uv = coords
+    xy = (xy / result.size - 0.5) * obj["bae_size"]
+    positions = np.c_[xy, np.zeros(len(xy))].astype(np.float32)
+    pts.vertices.foreach_set("co", positions.ravel())
+    idx = np.empty(len(pts.loops), np.int32)
+    pts.loops.foreach_get("vertex_index", idx)
+    pts.uv_layers[0].uv.foreach_set("vector", (uv / result.size)[idx].astype(np.float32).ravel())
+    if synthesis:
+        t["bae_donors"] = stabilize_edges.update(row, pts, uv, result, view, i, config) or 0
+    elif "bae_donors" in t:
+        del t["bae_donors"]
+    pts["bae_track_stamp"] = stamp
+    pts.update()
+    pts.update_tag()
+    aux.update_tag()
+    zoom = view.scale(output[1], output[3]) if output[0] == 3 else 1.0
+    if t.get("bae_auto_scale") != zoom:
+        t["bae_auto_scale"] = zoom
 
 
 def region_data(row, config, reference, size):
@@ -562,7 +617,16 @@ def panel(c, y, w, row, m):
         error = t.get("bae_error", 0.0)
         message = f"{count} 帧   ·   平均误差 {error:.2f} px"
         if kind == STABILIZE:
-            if "bae_donors" in t:
+            goal = next(
+                (round(ch.values()[0]) for _, ch in materials.mod_controls(m) if ch.label == "目标"), 1
+            )
+            if goal != 1:
+                message += "   ·   " + (
+                    "请选择目标图层"
+                    if goal >= 4 and t.get("bae_missing_target")
+                    else stabilize_motion.OBJECTIVES[goal - 1]
+                )
+            elif "bae_donors" in t:
                 message += f"   ·   取样 {t['bae_donors']} 帧"
             else:
                 message += f"   ·   自动缩放 {t.get('bae_auto_scale', 1.0) * 100:.1f}%"

@@ -208,6 +208,11 @@ class Source(Shader):
             color = self.mix(attr.outputs["Alpha"], color, attr.outputs["Color"])
         pic = self.mat.nodes.get("BA.Image")
         flat = self.mat.nodes.get("BA.Flat")
+        steady = uv
+        if pic and (offset := self.mat.nodes.get("BA.ReverseOffset")):
+            move = self.make("Attribute")
+            move.attribute_name = offset.attribute_name
+            uv = self.vec("ADD", uv, move.outputs["Vector"])
         if flat:
             src = self.instance(flat, uv)
             color = src.outputs[0]
@@ -226,13 +231,18 @@ class Source(Shader):
             update_movie(pic, tex)
             color = tex.outputs["Color"]
             alpha = tex.outputs["Alpha"]
-        if mix_frames and (edge := self.mat.nodes.get("BA.Edges")):
+        if (
+            mix_frames
+            and (edge := self.mat.nodes.get("BA.Edges"))
+            and not (getattr(self, "mode", 0) == 1 and edge.node_tree.get("bae_objective"))
+        ):
             fill = self.make("Group")
             fill.node_tree = edge.node_tree
             self.wire(uv, fill.inputs["Vector"])
             self.wire(color, fill.inputs["Color"])
             self.wire(alpha, fill.inputs["Alpha"])
             color, alpha = fill.outputs["Color"], fill.outputs["Alpha"]
+        uv = steady
         if clip or self.mat.nodes.get("BA.Bounds"):
             from . import bounds
 

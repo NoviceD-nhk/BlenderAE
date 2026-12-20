@@ -282,11 +282,15 @@ class View:
         crop = 1.0 if frame_mode == 4 else min(1.0, zoom / self.zoom)
         xy = center + (coordinates - center) * crop
         stable = center + (xy - center) / zoom
+        return xy, self.original(stable, i)
+
+    def original(self, stable, i):
+        delta = self.offset[i] if self.offset is not None else None
         uv = ft.project(self.inverse[i], stable)
         if delta is not None:
             for _ in range(2):
                 uv = ft.project(self.inverse[i], stable - sample_field(delta, uv, self.size))
-        return xy, uv
+        return uv
 
 
 def save(tree, shot):

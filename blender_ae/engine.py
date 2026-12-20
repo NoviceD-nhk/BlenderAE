@@ -24,7 +24,7 @@ SHAPES = {
 SOUND = {".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus"}
 MOVIES = {".mov", ".mp4", ".avi", ".mkv", ".webm", ".m4v", ".mpeg", ".mpg", ".mxf"}
 STILLS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp", ".exr", ".tga", ".hdr"}
-EXTS = ";".join(sorted(SOUND | MOVIES | STILLS | {".psd", ".psb", ".c4d"}))
+EXTS = ";".join(sorted(SOUND | MOVIES | STILLS | {".psd", ".psb", ".c4d", ".ai"}))
 
 
 def configure(scene, *, width=1920, height=1080, fps=30, duration=300):
@@ -327,6 +327,10 @@ def load(scene, path, first=None):
     name = os.path.basename(filepath)
     suffix = os.path.splitext(name)[1].lower()
     first = scene.frame_current if first is None else first
+    if suffix == ".ai":
+        from . import ai_art
+
+        return ai_art.load(scene, filepath, first)
     if suffix == ".c4d":
         from . import cineware
 

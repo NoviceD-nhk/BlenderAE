@@ -1052,7 +1052,7 @@ class BAE_OT_input(bpy.types.Operator):
             from . import motion_tools
 
             operation = (*cmd, event.alt, event.ctrl)
-            if cmd[1] in motion_tools.DIALOGS and not event.ctrl:
+            if (cmd[1] in motion_tools.DIALOGS or cmd[1] == "break") and not event.ctrl:
                 return start_drag(self, ctx, event, c, ("menu", cmd, operation), x, y)
             return commands.run(ctx, operation, self.report)
         if kind == "stagger" and (event.alt or event.shift):

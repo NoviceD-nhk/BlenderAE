@@ -49,7 +49,7 @@ TOOLS = {
     "reverse": ("反转顺序", "Reverse", "反转选中的图层，其他层位置不变"),
     "rename": ("重命名", "Rename", "批量改名，添加前后缀和编号"),
     "textbreak": ("拆文字", "Text Break", "按字符、单词或行拆为可编辑文字层"),
-    "break": ("拆形状", "Break", "分离多路径形状，原图层会保留"),
+    "break": ("拆形状", "Break", "分离多路径形状，按 Alt 导入 AI"),
     "sort": ("整理", "Sort", "把项目素材按类型归入文件夹"),
     "trash": ("清除", "Trash", "移除本工具的驱动，保留原始关键帧"),
 }
@@ -144,6 +144,9 @@ def start(ctx, t, alt=False, ctrl=False):
         p.motion_fast = " ".join(fav)
         canvas.status["text"] = "已添加到常用工具" if t in fav else "已从常用工具移除"
         return True
+    if t == "break" and (alt or not model.picked(ctx.scene)):
+        bpy.ops.bae.load("INVOKE_DEFAULT", filter_glob="*.ai")
+        return False
     if t in DIALOGS:
         bpy.ops.bae.motion_tool("INVOKE_DEFAULT", tool=t, reverse=alt)
         return False

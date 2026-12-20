@@ -253,6 +253,14 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         op.prior_keys = set(ui.key_selection)
         op.prior_target = ui.key_selection.target
         op.initial_keys = op.prior_keys if event.shift else set()
+    elif k == "tone_plot":
+        from . import curve_editor
+
+        if p.layers[cmd[1]].locked:
+            return UI
+        if event.ctrl:
+            return commands.run(ctx, ("tone_action", cmd[2], "remove", cmd[3], cmd[4]), op.report)
+        op.tone_edit = curve_editor.Edit(ctx, cmd, x, y)
     elif k in {"graph_key", "graph_handle"}:
         from . import curve_edit, keys
 
@@ -465,6 +473,8 @@ def move(op, ctx, event, x, y):
         keys.marquee(s, c, (op.start_x, op.start_y), (x, y), op.initial_keys)
     elif kind in {"graph_key", "graph_handle"}:
         op.curve_edit.move(s, event, dx, dy)
+    elif kind == "tone_plot":
+        op.tone_edit.move(ctx, event, x - op.last_x, y - op.last_y)
     elif kind == "key":
         if op.retime.drag(
             s,
@@ -486,6 +496,8 @@ def cancel_drag(op, ctx):
         from . import footage
 
         footage.seek(ctx, op.old_source)
+    elif kind == "tone_plot":
+        op.tone_edit.cancel()
     elif kind == "value" and op.moved:
         _, uid, tag, i = op.cmd
         if uid:
@@ -607,6 +619,12 @@ def release(op, ctx, event):
             workspace.redraw(ctx)
             return UI
         return commands.run(ctx, ("select_none",), op.report)
+    if kind == "tone_plot":
+        if op.tone_edit.finish():
+            finish(ctx, sync=False)
+            return OK
+        workspace.redraw(ctx)
+        return UI
     if kind == "value" and not op.moved:
         if op.widget:
             workspace.redraw(ctx)
@@ -792,6 +810,8 @@ class BAE_OT_input(bpy.types.Operator):
                 if key in catalog.RECORDS:
                     return commands.run(ctx, ("catalog_info", key), self.report)
                 return UI
+            if cmd and cmd[0] == "tone_plot":
+                return commands.run(ctx, ("tone_action", cmd[2], "remove", cmd[3], cmd[4]), self.report)
             if cmd and cmd[0] == "mark":
                 return commands.run(ctx, ("edit_mark", *cmd[1:]), self.report)
             if cmd and cmd[0] in {
@@ -902,6 +922,7 @@ class BAE_OT_input(bpy.types.Operator):
             "dial",
             "range_stop",
             "level_stop",
+            "tone_plot",
             "value",
             "scroll",
             "divider",

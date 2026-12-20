@@ -92,6 +92,13 @@ def _run(ctx, cmd):
                 fx_stack.focus(p, r, [args[0]])
             args = [{"fx_reset": "reset", "fx_color": "labels", "fx_popup": "menu"}[op]]
         return OK if fx_stack.run(ctx, *args) else UI
+    if op == "tone_action" and r and r.obj and not r.locked:
+        from . import curve_editor
+
+        if curve_editor.action(ctx, r, *args):
+            finish(ctx, sync=False)
+            return OK
+        return UI
     if op == "hist_channels" and r and r.obj:
         n = next((fx for fx in materials.effects(r.obj) if fx["bae_fx"] == args[0]), None)
         if n:

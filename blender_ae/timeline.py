@@ -68,17 +68,19 @@ def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
         c.rect(x, y + 6.8, w, 0.65, BLUE)
     if axis:
         on = bool(channel.fcurves(i))
+        labels = getattr(channel, "axis_labels", "RGBA" if channel.is_color else "XYZW")
+        width = 24 if len(labels[i]) > 1 else 12
         c.label(
-            x + 5,
+            x + width / 2 - 1,
             y,
-            ("RGBA" if channel.is_color else "XYZW")[i],
+            labels[i],
             BLUE if on else DIM,
             9.6,
             align="CENTER",
         )
-        c.hit(x - 2, y - 8, 13, 16, "axis", row.name, tag, i)
-        x += 12
-        w -= 12
+        c.hit(x - 2, y - 8, width + 1, 16, "axis", row.name, tag, i)
+        x += width
+        w -= width
     if hot:
         c.rect(x - 1, y - 8.5, w + 2, 17, FIELD)
         c.stroke(x - 1, y - 8.5, w + 2, 17, BLUE)

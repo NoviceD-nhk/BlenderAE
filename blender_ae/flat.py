@@ -47,7 +47,10 @@ def eligible(rows):
         if (
             (r.matte_id and r.matte_id not in ids)
             or not r.managed
-            or any(materials.edited(n) for n in materials.effects(o))
+            or any(
+                materials.edited(n) or n.node_tree.get("bae_curves") and animation.bag(n.node_tree)
+                for n in materials.effects(o)
+            )
         ):
             return False
     return True

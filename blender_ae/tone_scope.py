@@ -191,6 +191,36 @@ def apply(pixels, n):
     return True
 
 
+def curve_signature(t):
+    if not t.get("bae_curves"):
+        return ()
+    return tuple(
+        (p.location.x, p.location.y, p.handle_type)
+        for k in range(5)
+        for p in tonality.curve(t, k)[1].points
+    )
+
+
+def process(current, n):
+    from . import fx_mix
+
+    amount = n.inputs[fx_mix.AMOUNT].default_value * 0.01 if fx_mix.active(n) else 1.0
+    if amount <= 0:
+        return True
+    if fx_mix.refs(n) or materials.edited(n):
+        return False
+    old = current.copy() if amount < 1 else None
+    if not apply(current, n):
+        return False
+    if old is not None:
+        contribution = amount * current[:, 3:4]
+        alpha = (1 - amount) * old[:, 3:4] + contribution
+        weight = contribution / np.maximum(alpha, 1e-8)
+        current[:, :3] = old[:, :3] + weight * (current[:, :3] - old[:, :3])
+        current[:, 3:4] = alpha
+    return True
+
+
 def samples(row, fx):
     """Return a 4 x 256 count table and the domain represented."""
     from . import fx_mix
@@ -205,7 +235,12 @@ def samples(row, fx):
             tuple(
                 getattr(i, "default_value", 0) for i in n.inputs if i.type in {"VALUE", "INT", "BOOLEAN"}
             ),
-            n.node_tree.get("bae_curve_version", 0),
+            fx_mix.refs(n),
+            curve_signature(n.node_tree),
+            materials.edited(n),
+            row.id_data.frame_current_final
+            if n.node_tree.get("bae_curves") and n.node_tree.animation_data
+            else None,
         )
         for n in prior
     )
@@ -216,7 +251,7 @@ def samples(row, fx):
     if prior:
         current = values.copy()
         for n in prior:
-            if fx_mix.refs(n) or not apply(current, n):
+            if not process(current, n):
                 break
         else:
             values, label = current, "效果输入"

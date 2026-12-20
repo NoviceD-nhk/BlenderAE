@@ -45,6 +45,10 @@ def menu(self, ctx):
 
 @persistent
 def frame_start(scene, *args):
+    if scene.get("bae_shot") or hasattr(scene, "bae") and scene.bae.version:
+        from . import curve_motion
+
+        curve_motion.refresh(scene)
     if scene.get("bae_shot"):
         from . import projected
 

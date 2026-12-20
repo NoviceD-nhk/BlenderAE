@@ -126,6 +126,9 @@
 
 - 「反相」可选 RGB、HLS、YIQ 各分量及 Alpha。将「与原始图像混合」拖至 100% 恢复原图。Alpha 选项只反转素材透明度，图层自身的 T 不透明度仍在效果后生效。见 [Adobe 通道效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/channel-effects.html)。
 - [色阶](docs/色阶.png)的上排三角形控制输入黑色、灰度系数和输入白色，下排控制输出黑色和输出白色。点击直方图切换彩色叠加与当前通道。切换通道后，各通道调整会共存。「色阶（单独控件）」允许同时展开多个通道、打帧或关联表达式控件。图像在 Blender 浮点空间中处理，「为 32 bpc 颜色关闭」保留超出黑白场的数值。
+- [曲线](docs/曲线.png)默认是直线。直接点击曲线加点，拖动改亮度，Shift 微调，右键或 Ctrl 单击删除中间点，Esc 取消拖动。可切换 RGB、红、绿、蓝或 Alpha，直接拖动彩色曲线也能选通道。「输入」「输出」采用 0 至 255，可拖动或输入。图上方秒表控制整个通道，控制点旁的秒表独立管理该点。展开 U 查看打过帧的控制点。
+- 「铅笔」逐级绘制 256 个值，点击「平滑」柔化突变。「自动」依据当前直方图的 0.5%、50%、99.5% 分位点估算，结果与 Adobe 使用的参考图像库有差异。「重置」只拉直当前通道。改变已设动画曲线的点数时，铅笔或文件载入会按原关键帧时刻重采样到 256 级，帧间改用线性过渡。铅笔动画由图上方秒表控制，时间轴不展开 256 行，关闭秒表后可点「曲线」拟合回控制点。
+- 「载入」「保存」使用 [Photoshop 曲线和映射规范](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)。ACV 读版本 1 和 4，写版本 4，每通道 2 至 19 个不同输入亮度的点。铅笔或密集控制点使用 AMP。保存的文件记录当前帧的通道映射，整个动画保存在工程中。插值由 Blender 原生曲线节点计算。
 - 直方图按最多 512 × 256 个像素抽样。素材为原图，效果输入会计入支持的前序色阶、曲线、亮度和对比度及 RGB 反相。前序包含任意其他节点时显示素材。调整图层可使用 EEVEE 的下方画面，缺少采样时保留数值和手柄。控制逻辑参考 [Adobe 颜色校正说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)。
 - [色相/饱和度](docs/色相和饱和度.png)的「通道控制」可选主通道或六个色域。转动圆盘或直接输入角度。选择单个色域后，上方色带表示输入，下方显示调整结果。两条竖线控制范围，两边三角形调节羽化。展开「通道范围」也可逐项输入角度和打帧。打开「彩色化」可给灰度画面着色。
 - 「黑色和白色」按六个色域混合灰度并支持「淡色」。「亮度和对比度」出厂值均为 0。「曝光度」按档位调节主通道或独立 RGB，支持偏移和灰度系数。默认使用 Blender 的线性工作值，勾选「不使用线性光转换」时按 sRGB 编码近似。参数含义参考 [Adobe 颜色校正说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)，亮度曲线、色域权重和色彩空间运算是本地近似。
@@ -166,7 +169,7 @@
 
 ## 颜色查找表与滤镜
 
-双击「应用颜色 LUT」会打开文件选择器。支持 .cube、.3dl、.look 和 .csp。重新选择时点效果控件里的「选择 LUT」。使用 Blender 5.3 自带的 OpenColorIO 读取文件，在 0 到 1 的区间生成 64³ 个浮点采样并打包进 .blend。可以选 sRGB 或线性取样，超范围输入和突变曲线可能与原始查找表有差别。「PS 任意映射」读取 1、3、4 通道的 8 位 .amp，支持相位和 Alpha。Cineon 采用 [10 位对数转换](https://colour.readthedocs.io/en/latest/generated/colour.models.log_encoding_Cineon.html)，默认黑场 95，白场 685。
+双击「应用颜色 LUT」会打开文件选择器。支持 .cube、.3dl、.look 和 .csp。重新选择时点效果控件里的「选择 LUT」。使用 Blender 5.3 自带的 OpenColorIO 读取文件，在 0 到 1 的区间生成 64³ 个浮点采样并打包进 .blend。可以选 sRGB 或线性取样，超范围输入和突变曲线可能与原始查找表有差别。「PS 任意映射」读取 1 至 5 张 8 位 .amp 映射表，3 张时按 RGB 读取，其余按总曲线、红、绿、蓝、Alpha 的顺序读取，支持相位。Cineon 采用 [10 位对数转换](https://colour.readthedocs.io/en/latest/generated/colour.models.log_encoding_Cineon.html)，默认黑场 95，白场 685。
 
 参照 [Adobe 实用工具](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/utility-effects.html)、[颜色校正](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)和[风格化效果](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/stylize-effects.html)。「范围扩散」放在模糊前面，给矩形素材的滤镜增加透明边界。「中间值」和旧版按九个采样点近似，半径大时与完整邻域计算有差别。「吸管填充」以图层中心为原点取样。「杂色 HLS 自动」和「闪光灯」跟随图层时间。
 

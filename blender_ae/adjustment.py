@@ -228,6 +228,10 @@ def owners(obj):
 
 
 def rewire(obj, stack):
+    if any(n.node_tree.get("bae_curves") for n in stack):
+        obj["bae_tone_curves"] = True
+    elif "bae_tone_curves" in obj:
+        del obj["bae_tone_curves"]
     t = tree(obj)
     if not t or not t.nodes.get("BA.Input") or not t.nodes.get("BA.Result"):
         raise ValueError("调整图层主链已被修改")

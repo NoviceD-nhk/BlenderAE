@@ -69,6 +69,9 @@ def curves(g):
         node.name = name
         node.label = label
         node.mapping.initialize()
+        # Native curve tables span 256 intervals. Align them with all 256
+        # byte codes 0..255, even for alternating black/white AMP samples.
+        node.mapping.clip_max_x = 256 / 255
         node.mapping.update()
         node.width = 255
     g.opacity = g.clip(alpha.outputs[0])
@@ -94,9 +97,13 @@ def set_points(t, index, values, style="AUTO"):
     for x, y in values[1:-1]:
         points.new(x, y).handle_type = style
     mapping.update()
+    t["bae_curve_version"] = t.get("bae_curve_version", 0) + 1
     t.update_tag()
 
 
 def reset(t):
+    from . import curve_motion
+
     for index in range(5):
+        curve_motion.discard(t, index)
         set_points(t, index, [(0, 0), (1, 1)])

@@ -152,6 +152,10 @@ def reset(n):
         from . import tonality
 
         tonality.reset(n.node_tree)
+        n["bae_pencil"] = False
+        for name in list(n.keys()):
+            if name.startswith("bae_curve_selected"):
+                del n[name]
     if n.node_tree.get("bae_icc"):
         from . import icc_fx
 

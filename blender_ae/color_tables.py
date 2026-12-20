@@ -17,12 +17,13 @@ def read(path, kind):
     if p.suffix.lower().lstrip(".") not in EXTS[kind] or not p.is_file():
         raise ValueError("请选择有效的 " + "、".join(EXTS[kind]) + " 文件")
     if kind == "AMP":
-        if p.stat().st_size not in {256, 768, 1024}:
-            raise ValueError("请使用 1、3 或 4 通道的 Photoshop .amp 映射")
-        rows = np.frombuffer(p.read_bytes(), dtype=np.uint8).reshape((-1, 256))
+        from .curve_files import tables
+
+        with p.open("rb") as f:
+            rows = tables(f.read(1281))
         table = np.ones((4, 256, 4), np.float32)
-        table[:3, :, :3] = rows[:3, :, None] / 255
-        table[3, :, :3] = (rows[3] if len(rows) == 4 else np.arange(256))[:, None] / 255
+        table[:3, :, :3] = rows[1:4, rows[0]][:, :, None] / 255
+        table[3, :, :3] = rows[4, :, None] / 255
         return p.name, table
     import PyOpenColorIO as ocio
 

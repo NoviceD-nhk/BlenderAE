@@ -626,6 +626,12 @@ def inspector(c, ctx, r):
                         col=BLUE if ch.fcurves() else DIM,
                         size=13,
                     )
+                if getattr(ch, "axis_labels", None):
+                    span = (w - 40) / 2
+                    for i, val in enumerate(ch.values()):
+                        value_field(c, 29 + i * span, y + 10, span - 4, r, tag, ch, i, val, CARD, axis=True)
+                    y += 20
+                    continue
                 value_width = min(110, max(55, w * 0.41)) if ch.choices else 78 if ch.is_color else 56
                 locator = (
                     vector
@@ -668,6 +674,10 @@ def inspector(c, ctx, r):
                 effect = stack_entries[uid]
                 if effect.node_tree.get("bae_levels"):
                     y = tone_chart.chart(c, r, effect, y, w)
+                elif effect.node_tree.get("bae_curves"):
+                    from . import curve_editor
+
+                    y = curve_editor.panel(c, r, effect, y, w)
             if uid in hue_effects and not ch.added:
                 from . import tone_widgets
 
@@ -675,7 +685,7 @@ def inspector(c, ctx, r):
                     y = tone_widgets.wheel(c, r, tag, ch, y, w)
                 if ch.label.endswith("亮度") and ch.label != "着色亮度":
                     y = tone_widgets.scales(c, r, hue_effects[uid], y, w)
-            if vector:
+            if vector and not getattr(ch, "axis_labels", None):
                 if y >= c.top - 3 and y < c.bottom - 8:
                     span = (w - 29) / len(ch.indices)
                     for i, val in zip(ch.indices, ch.values()):

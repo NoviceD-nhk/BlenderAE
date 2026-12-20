@@ -285,19 +285,19 @@ def draw(c, ctx):
         c.label(w - 8, y, f"{round(val)}" + (" 帧" if name == "stagger" else "%"), ui.TEXT, 10, 37, "RIGHT")
         y += min(42, max(23, (h - y - 95) / 3))
     controls = [
-        ("OBJECT_ORIGIN", "空对象", "null"),
-        ("SEQ_STRIP_META", "错开图层", "stagger"),
-        ("FCURVE", "应用缓动", "curve"),
+        ("UI_NULL", "空对象", "null"),
+        ("UI_STAGGER", "错开图层", "stagger"),
+        ("UI_EASE", "应用缓动", "curve"),
     ]
     for i, (glyph, name, op) in enumerate(controls):
         cx = w * (i + 0.5) / 3
         tall = y + 52 < h - 39
         cmd = (op, "user") if op == "curve" else (op,)
         if tall:
-            c.icon(cx, y + 12, glyph, ui.TEXT, 21)
+            c.icon(cx, y + 12, glyph, ui.BLUE if c.hover == cmd else ui.TEXT, 22)
         c.label(
             cx,
-            y + (34 if tall else 9),
+            y + (35 if tall else 9),
             name,
             ui.BLUE if c.hover == cmd else ui.TEXT,
             10.6,

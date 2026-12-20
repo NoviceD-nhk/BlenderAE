@@ -185,7 +185,7 @@ def toolbar(c, ctx):
     actions = [
         ("新建图层", ("create_menu",), "ADD", 68),
         ("导入", ("load",), "IMPORT", 47),
-        ("预合成", ("nest",), "GROUP", 57),
+        ("预合成", ("nest",), "UI_COMP", 57),
         ("分割", ("split",), "SPLIT_VERTICAL", 46),
     ]
     if not editing and not any(workspace.role(a) == "TOOLS" for a in ctx.screen.areas):
@@ -226,7 +226,7 @@ def ruler(c, ctx, left, tr):
     c.search(102, 32, left - 206, p.layer_filter, "layer_search")
     for i, (glyph, op) in enumerate(
         (
-            ("SEQ_STRIP_META", "columns"),
+            ("UI_COLUMNS", "columns"),
             ("ZOOM_SELECTED", "reveal"),
             ("ACTION", "context"),
             ("FCURVE", "motion_panel"),
@@ -245,7 +245,7 @@ def ruler(c, ctx, left, tr):
     for x in (56, 80, 103, flags - 26, flags, stretch, mode, matte):
         if x < left:
             c.rect(x, 59, 0.72, 12, BORDER)
-    c.icon(flags - 18, 65, "LIGHT_SUN", DIM, 11.6)
+    c.icon(flags - 18, 65, "UI_SUN", DIM, 11.6)
     c.label(flags - 6, 64.8, "fx", DIM, 10.8, align="CENTER")
     c.label(flags + 6, 65, "伸缩", DIM, 10.8, 42)
     if mode > stretch:
@@ -377,7 +377,7 @@ def layer_row(c, p, r, i, y, left, tr, bg):
             y,
             13,
             ROW,
-            "LIGHT_SUN",
+            "UI_SUN",
             "collapse",
             r.name,
             col=GOLD if r.kind == "COMP" else QUIET,
@@ -652,7 +652,7 @@ def draw_time(c, ctx):
     c.rect(0, bottom, w, FOOT, TOP)
     c.rect(0, bottom, w, 0.7, BORDER)
     for i, (glyph, action) in enumerate(
-        (("SEQ_STRIP_META", "columns"), ("ACTION", "settings"), ("CURVE_BEZCURVE", "motion_panel"))
+        (("UI_COLUMNS", "columns"), ("ACTION", "settings"), ("UI_EASE", "motion_panel"))
     ):
         c.iconbtn(
             2 + 17 * i,

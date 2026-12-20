@@ -13,23 +13,23 @@ shader = None
 cells = {}
 
 LAYER = {
-    "CAMERA": "OUTLINER_OB_CAMERA",
-    "LIGHT": "OUTLINER_OB_LIGHT",
-    "NULL": "OUTLINER_OB_EMPTY",
-    "MESH": "OUTLINER_OB_MESH",
-    "TEXT": "OUTLINER_OB_FONT",
-    "IMAGE": "FILE_IMAGE",
-    "MOVIE": "FILE_MOVIE",
-    "PSD": "IMAGE_DATA",
-    "SOLID": "IMAGE_RGB",
-    "SOUND": "OUTLINER_OB_SPEAKER",
+    "CAMERA": "UI_CAMERA",
+    "LIGHT": "UI_LIGHT",
+    "NULL": "UI_NULL",
+    "MESH": "UI_CUBE",
+    "TEXT": "UI_TYPE",
+    "IMAGE": "UI_STILL",
+    "MOVIE": "UI_FILM",
+    "PSD": "UI_STILL",
+    "SOLID": "UI_SOLID",
+    "SOUND": "UI_SPEAKER",
     "FIELD": "OUTLINER_OB_FORCE_FIELD",
-    "SHAPE": "CURVE_DATA",
+    "SHAPE": "UI_SHAPE",
     "OBJECT": "OBJECT_DATA",
-    "COMP": "SEQ_STRIP_META",
-    "FLAT": "SEQ_STRIP_META",
-    "GEOMETRY": "GEOMETRY_NODES",
-    "ADJUST": "SEQ_STRIP_MODIFIER",
+    "COMP": "UI_COMP",
+    "FLAT": "UI_COMP",
+    "GEOMETRY": "UI_NODES",
+    "ADJUST": "UI_CONTROLS",
 }
 EFFECT = {
     "NOISE": "MOD_NOISE",
@@ -145,12 +145,12 @@ def layer(row):
         name = row.obj["bae_shape"]
         return {
             "SPHERE": "MESH_UVSPHERE",
-            "CUBE": "MESH_CUBE",
+            "CUBE": "UI_CUBE",
             "TORUS": "MESH_TORUS",
             "CYLINDER": "MESH_CYLINDER",
             "CONE": "MESH_CONE",
-            "RECT": "MESH_PLANE",
-            "ELLIPSE": "MESH_CIRCLE",
+            "RECT": "UI_RECT",
+            "ELLIPSE": "UI_ELLIPSE",
         }.get(name, LAYER.get(row.kind, "OBJECT_DATA"))
     return LAYER.get(row.kind, "OBJECT_DATA")
 
@@ -207,29 +207,72 @@ def init():
         return
     import numpy as np
 
+    height = 864
     text, bits = (Path(__file__).with_name("icons.dat")).read_bytes().split(b"\n", 1)
     masks = np.frombuffer(zlib.decompress(bits), dtype=np.uint8).reshape((270, 432))
     for i, name in enumerate(text.decode("ascii").split()):
-        cells[name] = ((i % 16) / 16, (i // 16) * 27 / 640, ((i % 16) + 1) / 16, ((i // 16) + 1) * 27 / 640)
-    rgba = np.ones((640, 432, 4), dtype=np.float32)
+        cells[name] = (
+            (i % 16) / 16,
+            (i // 16) * 27 / height,
+            ((i % 16) + 1) / 16,
+            ((i // 16) + 1) * 27 / height,
+        )
+    rgba = np.ones((height, 432, 4), dtype=np.float32)
     rgba[:270, :, 3] = masks.astype(np.float32) / 255.0
     names, data = Path(__file__).with_name("vectors.dat").read_bytes().split(b"\n", 1)
     tiles = np.frombuffer(zlib.decompress(data), dtype=np.uint8).reshape((-1, 20, 20, 4))
     for i, code in enumerate(names.decode("ascii").split()):
         x, y = 4 + (i % 16) * 27, 413 + (i // 16) * 27
         rgba[y : y + 20, x : x + 20, :] = tiles[i].astype(np.float32) / 255
-        cells[code] = ((x + 0.5) / 432, (y + 0.5) / 640, (x + 19.5) / 432, (y + 19.5) / 640)
+        cells[code] = ((x + 0.5) / 432, (y + 0.5) / height, (x + 19.5) / 432, (y + 19.5) / height)
     for i, (name, image) in enumerate(thumbnails(np)):
         x = (i % 6) * 68 + 4
         y = (i // 6) * 44 + 274
         rgba[y : y + 40, x : x + 60, :3] = np.clip(image, 0, 1)
-        cells["sample_" + name] = ((x + 0.5) / 432, (y + 0.5) / 640, (x + 59.5) / 432, (y + 39.5) / 640)
+        cells["sample_" + name] = (
+            (x + 0.5) / 432,
+            (y + 0.5) / height,
+            (x + 59.5) / 432,
+            (y + 39.5) / height,
+        )
     from . import symbols
 
     rgba[540:, :, 3] = 0.0
     symbols.fill(rgba, cells, np)
+    aliases = {
+        "ADD": "ADD",
+        "REMOVE": "REMOVE",
+        "X": "CLOSE",
+        "ZOOM_OUT": "ZOOM_OUT",
+        "ZOOM_IN": "ZOOM_IN",
+        "VIEWZOOM": "SEARCH",
+        "ZOOM_SELECTED": "REVEAL",
+        "HIDE_OFF": "VISIBILITY",
+        "SETTINGS": "CONTROLS",
+        "FILTER": "FILTER",
+        "VIEW_CAMERA": "CAMERA",
+        "MATERIAL": "MATERIAL",
+        "TRASH": "TRASH",
+        "FILE_FOLDER": "FOLDER",
+        "NEWFOLDER": "FOLDER",
+        "FILE_IMAGE": "STILL",
+        "IMPORT": "IMPORT",
+        "SPLIT_VERTICAL": "SPLIT",
+        "RENDER_RESULT": "STILL_CAMERA",
+        "PLAY": "PLAY",
+        "PAUSE": "PAUSE",
+        "REW": "BEGIN",
+        "FF": "END",
+        "FRAME_NEXT": "PLAY_NEXT",
+        "FRAME_PREV": "PLAY_PREV",
+        "PIVOT_CURSOR": "CROSS",
+        "FCURVE": "GRAPH",
+        "ACTION": "KEYS",
+        "NODETREE": "NODES",
+    }
+    cells.update({name: cells["UI_" + k] for name, k in aliases.items()})
     texture = gpu.types.GPUTexture(
-        (432, 640), format="RGBA8", data=gpu.types.Buffer("FLOAT", rgba.size, rgba.ravel())
+        (432, height), format="RGBA8", data=gpu.types.Buffer("FLOAT", rgba.size, rgba.ravel())
     )
     shader = gpu.shader.from_builtin("IMAGE_COLOR")
 

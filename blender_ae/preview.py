@@ -259,12 +259,12 @@ def draw(c, ctx):
             h - 20,
             18,
             18,
-            "GRID",
+            "UI_CHECKER",
             "preview_grid",
             size=13,
             col=ui.BLUE if s.render.film_transparent and p.show_grid else ui.DIM,
         )
-        c.iconbtn(209, h - 20, 18, 18, "VIEW3D", "full", size=13, col=ui.DIM)
+        c.iconbtn(209, h - 20, 18, 18, "UI_FULL", "full", size=13, col=ui.DIM)
     if w > 425:
         c.rect(238, h - 17, 0.7, 12, ui.LINE)
         c.iconbtn(244, h - 20, 19, 18, "RENDER_RESULT", "snapshot", size=13, col=ui.DIM)

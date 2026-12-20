@@ -161,7 +161,7 @@ def draw(c, ctx):
         (
             ("IMPORT", "load"),
             ("NEWFOLDER", "source_folder"),
-            ("SEQ_STRIP_META", "new_comp"),
+            ("UI_COMP", "new_comp"),
             ("SETTINGS", "settings"),
         )
     ):

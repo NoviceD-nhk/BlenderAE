@@ -177,7 +177,7 @@ class Source(Shader):
     def base(self):
         return self.make("ObjectInfo").outputs["Color"]
 
-    def build(self, prefix, *, mask_enabled=True, clip=False):
+    def build(self, prefix, *, mask_enabled=True, clip=False, mix_frames=True):
         prefix = [n for n in prefix if not n.mute]
         uv = self.coord
         from . import fx_mix
@@ -206,6 +206,11 @@ class Source(Shader):
             src = self.instance(flat, uv)
             color = src.outputs[0]
             alpha = src.outputs[1]
+        elif mix_frames and (mix := self.mat.nodes.get("BA.FrameMix")):
+            tap = self.make("Group")
+            tap.node_tree = mix.node_tree
+            self.wire(uv, tap.inputs[0])
+            color, alpha = tap.outputs["Color"], tap.outputs["Alpha"]
         elif pic:
             tex = self.make("TexImage", uv)
             tex.name = "BA.Image"
@@ -266,7 +271,11 @@ def bind(mat, target, prefix):
     edited = materials.edited(target)
     src = Source(new_input(), mat)
     try:
-        src.build(prefix, mask_enabled=target.get("kind") not in {"DISPLACE_TIME", "TIMEWARP"})
+        src.build(
+            prefix,
+            mask_enabled=target.get("kind") not in {"DISPLACE_TIME", "TIMEWARP"},
+            mix_frames=not tree.get("bae_temporal"),
+        )
         if tree.get("bae_wrap_uv") and (texture := src.t.nodes.get("BA.Image")):
             # A discontinuous longitude across a stereo seam otherwise selects
             # a mip level that includes pixels from both eyes.

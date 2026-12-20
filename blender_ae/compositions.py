@@ -223,6 +223,11 @@ def copy_materials(src, obj, path):
                     n.node_tree = flat.copy_clock(n.node_tree)
                     n.node_tree["bae_instance"] = True
                     flat.write_clock(n.node_tree, path + [(src.id_data, src)])
+            if mix := m.node_tree.nodes.get("BA.FrameMix"):
+                from . import frame_mix
+
+                mix.node_tree = frame_mix.copy(mix.node_tree)
+                mix.node_tree["bae_instance"] = True
             sampled = any(n.node_tree.get("bae_filter") for n in materials_effects(m))
             for n in materials_effects(m):
                 if n.node_tree.animation_data or sampled:
@@ -290,18 +295,26 @@ def remove_proxies(scene, uid):
             groups.update(n.node_tree for n in materials_effects(m) if n.node_tree.get("bae_instance"))
             pic = m.node_tree.nodes.get("BA.Flat") if m.node_tree else None
             image_group = pic.node_tree if pic else None
+            if m.node_tree and (mix := m.node_tree.nodes.get("BA.FrameMix")):
+                groups.add(mix.node_tree)
             mask = m.node_tree.nodes.get("BA.Mask") if m.node_tree else None
             if mask and mask.node_tree.get("bae_instance"):
                 groups.add(mask.node_tree)
             bpy.data.materials.remove(m)
             if image_group and not image_group.users:
                 flat.release(image_group)
-    for tree in groups:
-        if tree.users == 0:
+    for tree in sorted(groups, key=lambda t: bool(t.get("bae_frame_mix"))):
+        if tree.users == 0 and tree.get("bae_frame_mix"):
+            from . import frame_mix
+
+            frame_mix.release(tree)
+        elif tree.users == 0:
             bpy.data.node_groups.remove(tree)
 
 
 def update_media(scene, path, child, obj):
+    if child.frame_mix or child.source and child.source.get("bae_frame_mix"):
+        scene["bae_frame_mix"] = True
     if child.kind == "MOVIE" and not obj.get("bae_audio_only") and obj.active_material:
         t = obj.active_material.node_tree
         n = t.nodes.get("BA.Image") if t else None

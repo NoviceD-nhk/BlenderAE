@@ -196,4 +196,14 @@ p.fx = materials.effects(p.row.obj)[0]
 assert abs(p.render(3)[32, 40, 0] - 0.8) < 0.02
 p.clear()
 assert abs(p.render(3)[32, 40, 0] - 0.6) < 0.02
+from blender_ae import frame_mix
+
+engine.change_span(s, p.row, Span.read(p.row).retime(200))
+assert frame_mix.set_mode(s, p.row.name) == "帧混合"
+assert abs(p.render(3)[32, 40, 0] - 0.3) < 0.01
+assert frame_mix.set_mode(s, p.row.name) == "像素运动"
+assert abs(p.render(1)[32, 40, 0] - 0.1) < 0.01
+assert abs(p.render(6)[32, 40, 0] - 0.6) < 0.01
+assert frame_mix.set_mode(s, p.row.name) == "关闭"
+assert abs(p.render(3)[32, 40, 0] - 0.2) < 0.01
 p.finish("exr")

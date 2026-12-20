@@ -151,6 +151,11 @@ def fork_movies(tree, row, effect, cache):
         return cache[tree]
     if tree.get("bae_external"):
         return tree
+    if tree.get("bae_frame_mix"):
+        from . import frame_mix
+
+        cache[tree] = frame_mix.copy(tree, internal=True)
+        return cache[tree]
     cache[tree] = tree
     children = {}
     for n in tree.nodes:
@@ -197,7 +202,12 @@ def copy_clock(t):
     def branch(tree):
         if tree in cache:
             return cache[tree]
-        local = tree.copy()
+        if tree.get("bae_frame_mix"):
+            from . import frame_mix
+
+            local = frame_mix.copy(tree, internal=True)
+        else:
+            local = tree.copy()
         cache[tree] = local
         for n in local.nodes:
             child = getattr(n, "node_tree", None)
@@ -218,7 +228,12 @@ def release(tree):
             break
         pending -= free
         for item in free:
-            bpy.data.node_groups.remove(item)
+            if item.get("bae_frame_mix"):
+                from . import frame_mix
+
+                frame_mix.release(item)
+            else:
+                bpy.data.node_groups.remove(item)
 
 
 def map_group(t, source, uv, color, x, y, alpha=None, *, linked=None, row=None):
@@ -337,7 +352,16 @@ def card(t, g, r, canvas, i):
     amount = scalar.outputs[0]
     amount.default_value = obj.color[3]
     transfer(ch["T"], amount, False)
-    if image:
+    if mix := original.nodes.get("BA.FrameMix"):
+        from . import frame_mix
+
+        t["bae_has_mix"] = True
+        texture = materials.node(t, "ShaderNodeGroup", -80, y)
+        texture.node_tree = frame_mix.copy(mix.node_tree, internal=True)
+        link(source_uv, texture.inputs["Vector"])
+        color = texture.outputs["Color"]
+        alpha = texture.outputs["Alpha"]
+    elif image:
         texture = materials.node(t, "ShaderNodeTexImage", -80, y)
         texture.image = image.image
         texture.extension = "CLIP"
@@ -540,6 +564,8 @@ def compile_tree(scene, row):
     output = materials.node(t, "NodeGroupOutput", max(base.node.location.x, alpha.node.location.x) + 245, 0)
     t.links.new(base, output.inputs[0])
     t.links.new(alpha, output.inputs[1])
+    if t.get("bae_has_mix"):
+        scene["bae_frame_mix"] = True
     for group in owned(t):
         compositions.native_time_curve(group, [(scene, row)])
     return t

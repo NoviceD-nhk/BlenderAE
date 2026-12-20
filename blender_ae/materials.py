@@ -229,7 +229,12 @@ def rewire(obj, stack):
 
         return adjustment.rewire(obj, stack)
     t = tree_for(obj)
-    src = t.nodes.get("BA.Flat") or t.nodes.get("BA.Image") or t.nodes.get("BA.Info")
+    src = (
+        t.nodes.get("BA.Flat")
+        or t.nodes.get("BA.FrameMix")
+        or t.nodes.get("BA.Image")
+        or t.nodes.get("BA.Info")
+    )
     dest = t.nodes.get("BA.Surface")
     if not src or not dest:
         raise ValueError("材质主链已更改，保留原有接线")
@@ -263,7 +268,7 @@ def rewire(obj, stack):
                 t.links.new(t.nodes["BA.Info"].outputs["Alpha"], post.inputs[1])
             if src.name == "BA.Flat":
                 alpha = src.outputs[1]
-            elif src.name == "BA.Image":
+            elif src.name in {"BA.Image", "BA.FrameMix"}:
                 alpha = src.outputs["Alpha"]
             else:
                 if not neutral:

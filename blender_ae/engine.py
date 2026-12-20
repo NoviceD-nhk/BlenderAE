@@ -406,6 +406,10 @@ def update_media(scene, row):
 
         levels.bind(strip, row, row.obj)
     if row.kind != "MOVIE" or not row.obj:
+        if row.obj and row.frame_mix:
+            from . import frame_mix
+
+            frame_mix.sync(row)
         return
     t = materials.tree_for(row.obj)
     node = t.nodes.get("BA.Image") if t else None
@@ -436,6 +440,10 @@ def update_media(scene, row):
     from . import temporal
 
     temporal.refresh(row.obj, scene)
+    if row.frame_mix:
+        from . import frame_mix
+
+        frame_mix.sync(row)
 
 
 def clear_variables(driver):
@@ -605,8 +613,14 @@ def copy_object(src):
                     pic.image = pic.image.copy()
                     pic.image["bae_exr_path"] = ""
                 for n in t.nodes:
-                    if (n.get("bae_fx") or n.name in {"BA.Mask", "BA.Flat", "BA.Matte"}) and n.node_tree:
-                        if n.name == "BA.Flat":
+                    if (
+                        n.get("bae_fx") or n.name in {"BA.Mask", "BA.Flat", "BA.Matte", "BA.FrameMix"}
+                    ) and n.node_tree:
+                        if n.name == "BA.FrameMix":
+                            from . import frame_mix
+
+                            n.node_tree = frame_mix.copy(n.node_tree)
+                        elif n.name == "BA.Flat":
                             from . import flat
 
                             n.node_tree = flat.copy_clock(n.node_tree)
@@ -668,6 +682,7 @@ def layer_state(row):
         "stretch",
         "enabled",
         "audio_switch",
+        "frame_mix",
         "solo",
         "expanded",
         "vis_channels",

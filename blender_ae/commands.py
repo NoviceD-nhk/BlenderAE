@@ -569,6 +569,23 @@ def _run(ctx, cmd):
         return OK
     elif op in {"solid", "adjust"}:
         bpy.ops.bae.create("INVOKE_DEFAULT", form="ADJUST" if op == "adjust" else "SOLID")
+    elif op in {"frame_mix", "frame_blending"}:
+        from . import frame_mix
+
+        if op == "frame_blending":
+            p.frame_blending = not p.frame_blending
+            canvas.status["text"] = (
+                "合成帧混合已开启" if p.frame_blending else "合成帧混合已关闭，保留各图层设置"
+            )
+        else:
+            result = frame_mix.set_mode(s, args[0])
+            if result is None:
+                return UI
+            canvas.status["text"] = (
+                "图层帧混合 · " + result + ("（合成帧混合已关闭）" if not p.frame_blending else "")
+            )
+        finish(ctx)
+        return OK
     elif op == "collapse" and args:
         from . import flat
 

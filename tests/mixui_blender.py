@@ -310,6 +310,29 @@ def run():
     engine.delete(s, shape)
     assert not p.layers[fill].matte_id
     yield from sample("matte-deleted", b)
+
+    from film_fixture import write_video
+
+    path = write_video(
+        WORK / "帧混合.avi", [np.full((64, 96, 3), b, np.uint8) for b in (40, 100, 250)], fps=s.render.fps
+    )
+    r = engine.load(s, path, 0)
+    uid = r.name
+    model.select(s, r)
+    from blender_ae import timeline
+
+    timeline.reveal(C, uid, top=True)
+    workspace.redraw()
+    yield 0.54
+    for i in [1, 2]:
+        yield from gesture(hit(("frame_mix", uid)))
+        yield 0.24
+        assert p.layers[uid].frame_mix == i, (p.layers[uid].frame_mix, i)
+    yield from gesture(hit(("frame_blending",)))
+    assert not p.frame_blending and p.layers[uid].frame_mix == 2
+    yield from gesture(hit(("frame_blending",)))
+    yield from gesture(hit(("frame_mix", uid)))
+    assert p.frame_blending and p.layers[uid].frame_mix == 0 and not paint.errors
     print("MIXUI PASS", flush=True)
 
 

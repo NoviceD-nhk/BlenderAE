@@ -231,23 +231,26 @@ def ruler(c, ctx, left, tr):
     c.label(47, 37, clock(t, fps), BLUE, 13.1, 89, "CENTER")
     c.label(47, 50, f"{t:05}   ({fps:.2f} 帧/秒)", BLUE, 8.9, 92, "CENTER")
     c.hit(2, 27, 91, 29, "goto")
-    c.search(102, 32, left - 206, p.layer_filter, "layer_search")
+    c.search(102, 32, max(0, left - 228), p.layer_filter, "layer_search")
     for i, (glyph, op) in enumerate(
         (
             ("UI_COLUMNS", "columns"),
-            ("ZOOM_SELECTED", "reveal"),
             ("ACTION", "context"),
+            ("ZOOM_SELECTED", "reveal"),
+            ("UI_FILM", "frame_blending"),
             ("UI_GRAPH", "graph"),
         )
     ):
         c.iconbtn(
-            left - 94 + 22 * i,
+            left - 116 + 22 * i,
             30,
             21,
             21,
             glyph,
             op,
-            col=BLUE if op == "graph" and p.graph_open else DIM,
+            col=BLUE
+            if (op == "graph" and p.graph_open) or (op == "frame_blending" and p.frame_blending)
+            else DIM,
             size=15,
         )
     c.rect(0, 57, left, 16, "202020")
@@ -258,12 +261,13 @@ def ruler(c, ctx, left, tr):
     c.icon(71, 65, "UI_LABEL", DIM, 12.5)
     flags, stretch, mode, matte = columns(p, left)
     c.label(90, 65, "#", DIM, 10.5, align="CENTER")
-    c.label(108, 65, "源名称", DIM, 11, max(12, flags - 133))
-    for x in (56, 80, 103, flags - 26, flags, stretch, mode, matte):
+    c.label(108, 65, "源名称", DIM, 11, max(12, flags - 147))
+    for x in (56, 80, 103, flags - 40, flags - 14, flags, stretch, mode, matte):
         if x < left:
             c.rect(x, 59, 0.72, 12, BORDER)
-    c.icon(flags - 18, 65, "UI_SUN", DIM, 11.6)
-    c.label(flags - 6, 64.8, "fx", DIM, 10.8, align="CENTER")
+    c.icon(flags - 32, 65, "UI_SUN", DIM, 11.6)
+    c.icon(flags - 7, 65, "UI_FILM", DIM, 11.6)
+    c.label(flags - 20, 64.8, "fx", DIM, 10.8, align="CENTER")
     c.label(flags + 6, 65, "伸缩", DIM, 10.8, 42)
     if mode > stretch:
         c.label(stretch + 6, 65, "模式", DIM, 10.8, 62)
@@ -355,7 +359,7 @@ def strip(c, r, y, tr):
 def layer_row(c, p, r, i, y, left, tr, bg):
     cy = y + ROW * 0.5
     flags, stretch, mode, matte = columns(p, left)
-    c.hit(58, y, flags - 85, ROW, "select", r.name)
+    c.hit(58, y, flags - 99, ROW, "select", r.name)
     for x, key, glyph, on in (
         (7, "enabled", "UI_VISIBILITY", r.enabled),
         (20, "audio_switch", "UI_SPEAKER", levels.enabled(r)),
@@ -382,16 +386,16 @@ def layer_row(c, p, r, i, y, left, tr, bg):
     c.hit(67, y, 12, ROW, "strip_label", r.name)
     c.label(96, cy, str(i + 1), DIM, 10.1, 17, "RIGHT")
     if r.selected:
-        c.rect(104, y, flags - 131, ROW - 0.7, ui.PICK)
+        c.rect(104, y, max(1, flags - 145), ROW - 0.7, ui.PICK)
     fg = "151515" if r.selected else (QUIET if r.locked or not r.enabled else TEXT)
     c.icon(113, cy, icons.layer(r), fg, 12)
-    c.label(124, cy, r.title, fg, 10.6, flags - 152)
-    for x in (56, 80, 103, flags - 26, flags, stretch, mode, matte):
+    c.label(124, cy, r.title, fg, 10.6, max(2, flags - 166))
+    for x in (56, 80, 103, flags - 40, flags - 14, flags, stretch, mode, matte):
         if x < left:
             c.rect(x, y, 0.6, ROW, "1f1f1f")
     if r.source:
         c.iconbtn(
-            flags - 25,
+            flags - 39,
             y,
             13,
             ROW,
@@ -407,8 +411,20 @@ def layer_row(c, p, r, i, y, left, tr, bg):
         or materials.effects(r.obj)
         or any(materials.modifiers(r.obj))
     ):
-        c.label(flags - 6, cy, "fx", TEXT, 10.5, align="CENTER")
-        c.hit(flags - 13, y, 13, ROW, "fx_tab", r.name)
+        c.label(flags - 20, cy, "fx", TEXT, 10.5, align="CENTER")
+        c.hit(flags - 27, y, 13, ROW, "fx_tab", r.name)
+    if r.kind == "MOVIE" or (r.obj and r.obj.get("bae_exr_sequence")):
+        x = flags - 7
+        hot = c.hover == ("frame_mix", r.name)
+        c.rect(x - 5.5, cy - 5.5, 11, 11, ui.HOVER if hot else "292929")
+        col = TEXT if p.frame_blending else QUIET
+        if r.frame_mix:
+            for j in range(9):
+                if r.frame_mix == 2 or j % 3 < 2:
+                    c.rect(x - 4.7 + j, cy + 3.3 - j, 1.5, 1.5, col)
+        elif hot:
+            c.icon(x, cy, "UI_FILM", DIM, 10.5)
+        c.hit(flags - 14, y, 14, ROW, "frame_mix", r.name)
     c.label(
         stretch - 5,
         cy,
@@ -753,6 +769,17 @@ def draw_time(c, ctx):
             col=BLUE if i == 0 and p.column_mode else DIM,
         )
     msg = ui.status.get("text")
+    if c.hover == ("frame_blending",):
+        msg = "启用合成帧混合" if not p.frame_blending else "关闭合成帧混合，保留各图层设置"
+    elif c.hover[:1] == ("frame_mix",) and (hovered := p.layers.get(c.hover[1])):
+        from . import frame_mix
+
+        msg = (
+            "帧混合 · "
+            + frame_mix.LABELS[hovered.frame_mix]
+            + "　单击切换为"
+            + frame_mix.LABELS[(hovered.frame_mix + 1) % 3]
+        )
     c.label(
         68,
         bottom + 8,

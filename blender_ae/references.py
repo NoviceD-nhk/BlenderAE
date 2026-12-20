@@ -154,9 +154,14 @@ def reference(g, label, uv=None, stretch=1, tile=0, optional=False):
         if tile != 0:
             wrapped = g.vec("FRACTION", uv)
             uv = g.vec("ADD", uv, g.scale(g.vec("SUBTRACT", wrapped, uv), tile))
-    node = g.make("Group")
+    if g.t.bl_idname == "CompositorNodeTree":
+        from . import adjust_source
+
+        node = adjust_source.tap(g, i)
+    else:
+        node = g.make("Group")
+        node.node_tree = sampling.new_input()
     node["bae_remote"] = i
-    node.node_tree = sampling.new_input()
     node.label = "原始图层" if label == "-" else label
     g.wire(uv, node.inputs[0])
     return node.outputs[0], node.outputs[1]
@@ -265,6 +270,10 @@ def source_signature(obj, src, level):
 
 
 def choose(scene, obj, fx, slot, source=LOCAL, level=1, force=False):
+    if fx.node_tree.bl_idname == "CompositorNodeTree":
+        from . import adjust_source
+
+        return adjust_source.choose(scene, obj, fx, slot, source, level, force)
     if fx.node_tree.get(f"bae_pixels_{slot}"):
         if source not in {NONE, LOCAL} and (not scene or not scene.bae.layers.get(source)):
             source = fallback(fx, slot)

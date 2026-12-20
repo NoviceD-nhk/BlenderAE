@@ -70,6 +70,7 @@ def spatial(g, sigma):
     # Four directions per octave plus diagonals on the finest grid. Sparse
     # samples bound the cost on large sources. Every tap is evaluated after
     # upstream effects and before the layer's own transform and blending.
+    compositor = g.t.bl_idname == "CompositorNodeTree"
     for octave in range(6):
         limit = g.op("GREATER_THAN", passes, octave + 0.5)
         preference = g.add(1, g.mul(bias, (octave / 5 - 0.5) * 1.8))
@@ -79,8 +80,11 @@ def spatial(g, sigma):
         for i in range(count):
             angle = i * math.tau / count + (math.pi * 0.25 if octave % 2 else 0.0)
             dx, dy = round(math.cos(angle) * radius), round(math.sin(angle) * radius)
-            uv = g.vec("ADD", g.uv, (dx * g.texel[0], dy * g.texel[1], 0))
-            color, a = g.sample(uv, repeat=True)
+            if compositor:
+                color, a = g.neighbor(dx, dy)
+            else:
+                uv = g.vec("ADD", g.uv, (dx * g.texel[0], dy * g.texel[1], 0))
+                color, a = g.sample(uv, repeat=True)
             contribution, mass = k.call(
                 f"第 {octave + 1} 遍 · {i + 1}", 邻近颜色=color, 透明度=a, 邻近权重=w
             )
@@ -132,5 +136,6 @@ def build(g):
     view = grain_view.View(g)
     sigma = view.sampling()
     color = spatial(g, sigma)
-    color = temporal(g, color, sigma)
+    if g.t.bl_idname == "ShaderNodeTree":
+        color = temporal(g, color, sigma)
     return view.output(sharpen(g, color))

@@ -221,7 +221,8 @@ class Composite(basic_color.Adjust):
         self._xy = None
         info = materials.node(t, "CompositorNodeImageInfo", 0)
         self.wire(src.outputs[0], info.inputs[0])
-        self.texel = tuple(self.div(1, x) for x in self.parts(info.outputs["Dimensions"])[:2])
+        self.size = tuple(self.parts(info.outputs["Dimensions"])[:2])
+        self.texel = tuple(self.div(1, x) for x in self.size)
 
     def sample(self, uv, repeat=False):
         n = materials.node(self.t, "CompositorNodeMapUV", 0)

@@ -31,6 +31,13 @@ class Kernel(Shader):
         self.texel = parent.texel
         self.extent = getattr(parent, "extent", None)
 
+    def make(self, name, *args):
+        if name == "SeparateColor" and self.t.bl_idname == "CompositorNodeTree":
+            n = materials.node(self.t, "CompositorNodeSeparateColor", 0)
+            self.wire(args[0], n.inputs[0])
+            return n
+        return super().make(name, *args)
+
     def __getitem__(self, label):
         return self.start.outputs[label]
 

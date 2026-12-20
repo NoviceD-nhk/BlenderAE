@@ -267,10 +267,20 @@ def rewire(obj, stack):
     t.links.new(socket, t.nodes["BA.Result"].inputs[7])
 
 
-def group(kind):
+def group(kind, obj=None):
     from . import basic_color
 
     t, src, out = make((PRESETS.get(kind) or LEGACY.get(kind))[1] if kind != "CUSTOM" else "自制合成效果")
+    if kind == "DENOISE":
+        from . import adjust_grain, denoise
+
+        try:
+            g = adjust_grain.Composite(t, kind, src, out, obj)
+            g.finish(denoise.build(g))
+            return t
+        except Exception:
+            materials.release_graph(t)
+            raise
     if kind == "LUMETRI":
         from . import colorfx, keylight
 
@@ -361,7 +371,7 @@ def add(obj, kind):
         raise ValueError("该效果需要普通画面图层")
     t = tree(obj)
     stack = materials.effects(obj)
-    built = group(kind)
+    built = group(kind, obj)
     n = materials.node(t, "CompositorNodeGroup", -200, 50)
     n.node_tree = built
     n.label = n.node_tree.name.split(".")[0]

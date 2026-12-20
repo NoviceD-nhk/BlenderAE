@@ -39,7 +39,12 @@ def shown(n, name):
 
 def box(g, center, w, h):
     diff = g.vec("SUBTRACT", g.uv, center)
-    px, py = g.parts(g.vec("ABSOLUTE", g.vec("MULTIPLY", diff, (*g.size, 0))))[:2]
+    px, py = g.parts(
+        g.vec(
+            "ABSOLUTE",
+            g.vec("MULTIPLY", diff, g.pixel_scale if hasattr(g, "pixel_scale") else (*g.size, 0)),
+        )
+    )[:2]
     return g.maximum(g.minus(px, g.mul(w, 0.5)), g.minus(py, g.mul(h, 0.5)))
 
 
@@ -50,6 +55,7 @@ def line(g, d):
 class View:
     def __init__(self, g):
         self.g = g
+        self.composite = g.t.bl_idname == "CompositorNodeTree"
         g.t["bae_grain_view"] = True
         options = OPTIONS[g.kind]
         self.mode = g.option("查看模式", 1, options)
@@ -69,8 +75,9 @@ class View:
 
     def sampling(self, ref=None, alpha=None):
         g = self.g
-        g.t["bae_local_data"] = "GRAIN_STATS"
-        timefx.integer(g, "源帧", 0, 0, 100000)
+        if not self.composite:
+            g.t["bae_local_data"] = "GRAIN_STATS"
+            timefx.integer(g, "源帧", 0, 0, 100000)
         number = timefx.integer(g, "样本数量", 8, 1, analysis.COUNT)
         size = timefx.integer(g, "样本大小", 24, 16, 256)
         frame = g.parameter("采样框颜色", WHITE)
@@ -84,15 +91,20 @@ class View:
             n.label = ("取样 " if prefix == analysis.AUTO else "补偿 ") + str(i + 1)
             return n.outputs[0]
 
+        regions = []
         marks = []
         dest = []
         for i in range(analysis.COUNT):
             name = f"样本 {i + 1}"
             pos = photofx.to_uv(g, photofx.point(g, name))
             describe(g, name, section="杂色样本点")
-            center = blend(g, manual, coord(analysis.AUTO, i), pos)
+            auto = g.initial_point(name, i) if self.composite else coord(analysis.AUTO, i)
+            center = blend(g, manual, auto, pos)
             enabled = g.op("GREATER_THAN", number, i + 0.5)
-            marks.append(g.mul(enabled, line(g, box(g, center, size, size))))
+            d = box(g, center, size, size)
+            marks.append(g.mul(enabled, line(g, d)))
+            if self.composite:
+                regions.append(g.mul(enabled, g.op("LESS_THAN", d, 0)))
             if ref is not None:
                 dest.append(g.mul(enabled, line(g, box(g, coord(analysis.COMP, i), size, size))))
         from functools import reduce
@@ -107,6 +119,9 @@ class View:
             stroke = g.choose(selected, reduce(g.maximum, dest), stroke)
             selected = g.maximum(selected, g.test(self.mode, 3))
         self.samples = (selected, blend(g, stroke, image, frame))
+
+        if self.composite:
+            return g.measure(reduce(g.maximum, regions), manual)
 
         def sigma(name, label):
             n = g.make("RGB")

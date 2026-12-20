@@ -29,7 +29,7 @@ def new_input():
 def update_movie(src, dst):
     if not src.image or src.image.source not in {"MOVIE", "SEQUENCE"}:
         return
-    a, b = src.image_user, dst.image_user
+    a, b = src.image_user, getattr(dst, "image_user", dst)
     for tag in ("bae_media_clock", "bae_media_fps"):
         if tag in src:
             dst[tag] = src[tag]

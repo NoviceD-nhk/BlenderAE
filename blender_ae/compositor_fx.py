@@ -159,9 +159,6 @@ def result(g, k):
         p(n, 1, "强度", 0.88)
         p(n, 2, "颜色阈值", 0.22)
         p(n, 3, "邻近阈值", 0.5)
-    elif k == "DENOISE":
-        n = stage("Denoise", src)
-        return g.mix(src, n.outputs[0], "MIX", 0.8, "去噪强度")
     elif k in {"SHADOW", "RADIAL_SHADOW"}:
         alpha = stage("SeparateColor", src).outputs[3]
         black = stage("SetAlpha", None, -210)

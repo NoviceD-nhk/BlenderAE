@@ -374,6 +374,9 @@ class Surface:
             else:
                 source = self.new("CompositorNodeImage")
                 source.image = node.image
+                from . import sampling
+
+                sampling.update_movie(node, source)
                 src = source.outputs[0]
             vector = self.input(scope, node.inputs[0]) if node.inputs[0].is_linked else self.uv
             scope.nodes[node] = self.lookup(src, vector, node.extension)

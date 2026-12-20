@@ -805,6 +805,7 @@ class BAE_OT_input(bpy.types.Operator):
                 "pick_matte",
                 "pick_blend",
                 "fx_color",
+                "sample_color",
                 "catalog_filter",
                 "create_menu",
                 "context",

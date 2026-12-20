@@ -18,8 +18,9 @@ BOTTOM = 22
 
 
 def reset():
-    from . import live_mix
+    from . import eyedropper, live_mix
 
+    eyedropper.reset()
     live_mix.release()
     thumbs.clear()
     asset_thumbs.clear()
@@ -95,6 +96,36 @@ def sample(ctx):
     workspace.later(ready, 0.42)
 
 
+def capture_scene(ctx, target, w, h, *, camera=True):
+    global capturing
+    old = capturing
+    capturing = True
+    try:
+        s = ctx.scene
+        if camera:
+            graph = ctx.evaluated_depsgraph_get()
+            cam = s.camera.evaluated_get(graph)
+            view = cam.matrix_world.normalized().inverted_safe()
+            projection = cam.calc_matrix_camera(
+                graph, x=w, y=h, scale_x=s.render.pixel_aspect_x, scale_y=s.render.pixel_aspect_y
+            )
+        else:
+            view = ctx.region_data.view_matrix
+            projection = ctx.region_data.window_matrix
+        target.draw_view3d(
+            s,
+            ctx.view_layer,
+            ctx.space_data,
+            ctx.region,
+            view,
+            projection,
+            do_color_management=False,
+            draw_background=not s.render.film_transparent,
+        )
+    finally:
+        capturing = old
+
+
 def capture(ctx, image):
     from . import live_mix
 
@@ -111,24 +142,7 @@ def capture(ctx, image):
     try:
         if not image:
             target = gpu.types.GPUOffScreen(w, h, format="RGBA16F")
-            camera = s.camera.evaluated_get(ctx.evaluated_depsgraph_get())
-            projection = camera.calc_matrix_camera(
-                ctx.evaluated_depsgraph_get(),
-                x=w,
-                y=h,
-                scale_x=s.render.pixel_aspect_x,
-                scale_y=s.render.pixel_aspect_y,
-            )
-            target.draw_view3d(
-                s,
-                ctx.view_layer,
-                ctx.space_data,
-                ctx.region,
-                camera.matrix_world.normalized().inverted_safe(),
-                projection,
-                do_color_management=False,
-                draw_background=not s.render.film_transparent,
-            )
+            capture_scene(ctx, target, w, h)
             image = target.texture_color
         while len(thumbs) > 6:
             thumbs.pop(next(iter(thumbs)))
@@ -156,6 +170,7 @@ def draw(c, ctx):
     box = frame(ctx, c)
     editing = bool(workspace.node_area(ctx))
     header = 26 if editing or w < 325 else HEAD
+    image = None
     if box:
         x, y, r, b = box
         c.rect(0, 0, w, y, ui.PANEL)
@@ -177,9 +192,11 @@ def draw(c, ctx):
             if not editing:
                 sample(ctx)
                 capture(ctx, image)
-    from . import viewer
+    from . import eyedropper, viewer
 
     viewer.draw(c, ctx)
+    if eyedropper.state:
+        eyedropper.draw(c, ctx, box, image)
     c.rect(0, 0, w, header, ui.PANEL)
     c.rect(0, header - 0.65, w, 0.65, ui.BORDER)
     c.rect(12, 8, 9, 9, "ac9b7d")

@@ -64,6 +64,7 @@ try {
         Invoke-BlenderAECheck -Name 'hueui' -Expected 'HUEUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'stackui' -Expected 'STACKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'profileui' -Expected 'PROFILEUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'eyedropper' -Expected 'EYEDROPPER PASS' -Interactive
         Invoke-BlenderAECheck -Name 'graphui' -Expected 'GRAPHUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'keysui' -Expected 'KEYSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'demo' -Expected 'DEMO PASS' -Interactive

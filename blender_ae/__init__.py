@@ -9,6 +9,7 @@ from . import (
     commands,
     dialogs,
     engine,
+    eyedropper,
     input,
     markers,
     model,
@@ -26,7 +27,12 @@ _CLASSES = (
     + dialogs.CLASSES
     + commands.CLASSES
     + input.CLASSES
-    + [point_tools.BAE_OT_points, markers.BAE_OT_marker, tracking.BAE_OT_analyze]
+    + [
+        eyedropper.BAE_OT_sample_color,
+        point_tools.BAE_OT_points,
+        markers.BAE_OT_marker,
+        tracking.BAE_OT_analyze,
+    ]
 )
 _previous = None
 

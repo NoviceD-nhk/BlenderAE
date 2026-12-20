@@ -163,8 +163,8 @@ def display(scene, source, x, y, w, h, *, poster=False):
         (("FLOAT_2D", "canvasImage"), ("FLOAT_3D", "displayCube")),
     )
     handle.bind()
-    handle.uniform_sampler("canvasImage", source)
     handle.uniform_sampler("displayCube", table)
+    handle.uniform_sampler("canvasImage", source)
     handle.uniform_float("exposureBAE", 2.0**scene.view_settings.exposure)
     handle.uniform_float("gammaBAE", 1.0 / max(0.01, scene.view_settings.gamma))
     handle.uniform_float("gridBAE", float(scene.bae.show_grid and scene.render.film_transparent))
@@ -244,10 +244,13 @@ class Screen:
     def combine(self, scene, part, base, top):
         handle, batch = mix_shader(part.mode, part.depth, part.atop)
         handle.bind()
-        handle.uniform_sampler("baseImage", self.colors[base])
-        handle.uniform_sampler("topImage", self.target.texture_color if top is None else self.colors[top])
+        # Blender 5.3 GL sets the first active sampler again on every
+        # call. In this shader bind the base last to keep the R16F
+        # coverage pass out of the color channels (see the picker test).
         if part.depth:
             handle.uniform_sampler("coverageBAE", self.alpha)
+        handle.uniform_sampler("topImage", self.target.texture_color if top is None else self.colors[top])
+        handle.uniform_sampler("baseImage", self.colors[base])
         if part.mode in mixmath.DISSOLVE:
             handle.uniform_float("fullSize", (scene.render.resolution_x, scene.render.resolution_y))
         if part.mode == "DANCING_DISSOLVE":

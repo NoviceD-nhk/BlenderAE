@@ -217,6 +217,9 @@ def _run(ctx, cmd):
     if op == "mesh_options":
         bpy.ops.bae.mesh_options("INVOKE_DEFAULT", uid=args[0], modifier=args[1])
         return UI
+    if op == "sample_color":
+        bpy.ops.bae.sample_color("INVOKE_DEFAULT", uid=args[0], tag=args[1])
+        return UI
     if op == "color":
         bpy.ops.bae.color("INVOKE_DEFAULT", uid=args[0], tag=args[1])
         return UI

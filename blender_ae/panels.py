@@ -626,7 +626,7 @@ def inspector(c, ctx, r):
                         col=BLUE if ch.fcurves() else DIM,
                         size=13,
                     )
-                value_width = min(110, max(55, w * 0.41)) if ch.choices else 56
+                value_width = min(110, max(55, w * 0.41)) if ch.choices else 78 if ch.is_color else 56
                 locator = (
                     vector
                     and ch.unit == "m"
@@ -656,7 +656,7 @@ def inspector(c, ctx, r):
                         size=15,
                     )
                 if ch.is_color:
-                    color_field(c, w - 70, y + 10, 56, r, tag, ch)
+                    color_field(c, w - 88, y + 10, 74, r, tag, ch)
                 elif not vector:
                     value_field(
                         c, w - 14 - value_width, y + 10, value_width, r, tag, ch, 0, ch.values()[0], CARD

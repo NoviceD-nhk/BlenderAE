@@ -92,12 +92,21 @@ def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
     c.hit(x - 1, y - 8, w + 2, 16, *cmd)
 
 
-def color_field(c, x, y, w, row, tag, ch):
+def display_hex(values):
     def display(value):
         value = max(0, min(1, value))
         return round(255 * (12.92 * value if value <= 0.0031308 else 1.055 * value ** (1 / 2.4) - 0.055))
 
-    rgb = "".join(f"{display(v):02x}" for v in ch.values()[:3])
+    return "".join(f"{display(v):02x}" for v in values[:3])
+
+
+def color_field(c, x, y, w, row, tag, ch):
+    rgb = display_hex(ch.values())
+    if row.name and not ch.drivers():
+        w -= 20
+        c.iconbtn(
+            x + w + 3, y - 9, 18, 18, "UI_EYEDROPPER", "sample_color", row.name, tag, col=DIM, size=14
+        )
     c.rect(x, y - 7, w, 14, rgb)
     driven = bool(ch.drivers())
     c.stroke(x, y - 7, w, 14, "cf9af8" if driven else QUIET)

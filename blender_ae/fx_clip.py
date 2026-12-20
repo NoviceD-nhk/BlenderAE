@@ -2,19 +2,19 @@
 """Copy an effect instance, including its graph, controls, keys and labels.
 
 The clipboard keeps one unused graph per effect in memory. Plain control data
-can survive a source layer being edited or deleted. No temporary .blend, image
-export or external clipboard is needed.
+can survive editing, deleting the source layer, saving and undoing.
 """
 
 from dataclasses import dataclass
 
 import bpy
 
-from . import animation, keys, materials, model
+from . import animation, clip_store, keys, materials, model
 from . import canvas as ui
 from .timing import rate
 
 clipboard = []
+archive = None
 TAG = "bae_fx_clip"
 
 
@@ -32,17 +32,20 @@ def clip_tree(record):
     tree = bpy.data.node_groups.get(record.tree)
     if tree and tree.get(TAG) == record.token:
         return tree
-    return None
+    return next((t for t in bpy.data.node_groups if t.get(TAG) == record.token), None)
 
 
 def clear():
-    global clipboard
+    global clipboard, archive
     for record in clipboard:
         tree = clip_tree(record)
         if tree:
             del tree[TAG]
             materials.release_graph(tree)
     clipboard = []
+    if archive:
+        archive.retire()
+        archive = None
 
 
 @dataclass
@@ -195,6 +198,8 @@ class Record:
         return cls(row.name, rate(scene), tree.name, token, n["kind"], n.label, n.mute, attrs, ports)
 
     def original(self):
+        if self.token and archive:
+            archive.ensure()
         tree = clip_tree(self) if self.token else bpy.data.node_groups.get(self.tree)
         if not tree:
             raise ValueError("剪贴板里的效果已经失效，请重新复制")
@@ -274,7 +279,8 @@ class Record:
 
 
 def copy(scene, row, selected):
-    global clipboard
+    global clipboard, archive
+    initial = clip_store.ids()
     records = []
     try:
         for n in selected:
@@ -283,8 +289,12 @@ def copy(scene, row, selected):
         for rec in records:
             materials.release_graph(clip_tree(rec))
         raise
+    from . import layer_clip
+
+    layer_clip.clear()
     clear()
     clipboard = records
+    archive = clip_store.Archive(clip_store.ids() - initial, {clip_tree(r).session_uid for r in records})
     keys.clipboard = None
 
 

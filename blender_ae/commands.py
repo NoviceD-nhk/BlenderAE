@@ -92,6 +92,26 @@ def _run(ctx, cmd):
                 fx_stack.focus(p, r, [args[0]])
             args = [{"fx_reset": "reset", "fx_color": "labels", "fx_popup": "menu"}[op]]
         return OK if fx_stack.run(ctx, *args) else UI
+    if op == "clear_parts":
+        canvas.key_selection.clear()
+        fx_stack.focus(p, r, [])
+        return UI
+    if op in {"layer_cut", "layer_copy", "layer_paste", "layer_here"}:
+        from . import layer_clip
+
+        if op in {"layer_copy", "layer_cut"}:
+            count = layer_clip.copy(s, cut=op == "layer_cut")
+            if op == "layer_copy":
+                canvas.status["text"] = f"已复制 {count} 个图层"
+                return UI
+            canvas.status["text"] = f"已剪切 {count} 个图层"
+        else:
+            created = layer_clip.paste(s, at=t if op == "layer_here" else None)
+            canvas.status["text"] = f"已粘贴 {len(created)} 个图层"
+            p.scroll = max(0, (p.layers.find(created[0]) - 3) * 22)
+        canvas.key_selection.clear()
+        finish(ctx)
+        return OK
     if op in {
         "key_copy",
         "key_cut",
@@ -617,6 +637,8 @@ def _run(ctx, cmd):
         return OK
     elif op in {"duplicate", "split", "delete"}:
         ids = [row.name for row in model.selection(s, unlocked=True)]
+        if op == "split" and not ids:
+            ids = [row.name for row in p.layers if not row.locked]
         if not ids:
             return UI
         if op == "split":
@@ -631,15 +653,12 @@ def _run(ctx, cmd):
             for uid in ids:
                 new = engine.duplicate(s, p.layers[uid], t if op == "split" else None)
                 clones[uid] = new.name
-            for uid, new_id in clones.items():
-                new = p.layers[new_id]
-                new.selected = True
-                old_parent = p.layers[uid].obj.parent
-                if old_parent:
-                    for old_id, parent_id in clones.items():
-                        if old_parent == p.layers[old_id].obj:
-                            new.obj.parent = p.layers[parent_id].obj
-                            break
+            from . import layer_clip
+
+            layer_clip.relink({p.layers[k].obj: p.layers[v].obj for k, v in clones.items()})
+            layer_clip.reconnect(s, clones)
+            model.select_ids(s, list(clones.values()), sync=False)
+            engine.refresh(s)
         finish(ctx)
         return OK
     elif op in {"in", "out", "align_in", "align_out"}:
@@ -654,10 +673,8 @@ def _run(ctx, cmd):
         finish(ctx)
         return OK
     elif op == "all":
-        for row in p.layers:
-            row.selected = not row.locked
-        p.focus = next((row.name for row in p.layers if row.selected), "")
-        model.sync_view(s)
+        canvas.key_selection.clear()
+        model.select_ids(s, [row.name for row in p.layers if not row.locked])
     elif op == "select_none":
         model.select(s, None)
         canvas.key_selection.clear()
@@ -820,7 +837,15 @@ class BAE_MT_layer(bpy.types.Menu):
                 b = l.operator("bae.action", text=label)
                 b.action, b.uid = "key_adjacent", mode
             return
+        from . import fx_clip, layer_clip
+
         l.menu("BAE_MT_new")
+        if layer_clip.clipboard:
+            l.operator("bae.action", text="粘贴图层    Ctrl V").action = "layer_paste"
+            l.operator("bae.action", text="在当前时间粘贴    Ctrl Alt V").action = "layer_here"
+        if fx_clip.clipboard and model.active(ctx.scene):
+            b = l.operator("bae.action", text="粘贴效果    Ctrl V")
+            b.action, b.uid = "fx_stack", "paste"
         if keys.clipboard:
             l.operator("bae.action", text="粘贴关键帧    Ctrl V").action = "key_paste"
             l.operator("bae.action", text="反向粘贴    Ctrl Shift V").action = "key_reverse"
@@ -832,7 +857,9 @@ class BAE_MT_layer(bpy.types.Menu):
         for label, op in [
             ("图层设置", "layer_settings"),
             ("添加图层标记    *", "new_mark"),
-            ("复制图层    Ctrl D", "duplicate"),
+            ("剪切图层    Ctrl X", "layer_cut"),
+            ("复制图层    Ctrl C", "layer_copy"),
+            ("创建副本    Ctrl D", "duplicate"),
             ("分割图层    Ctrl Shift D", "split"),
             ("预合成    Ctrl Shift C", "nest"),
             ("时间伸缩", "stretch"),

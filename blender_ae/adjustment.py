@@ -42,13 +42,18 @@ def make(name):
     return t, src, out
 
 
+def copy_tree(original):
+    t = original.copy()
+    animation.isolate(t)
+    for n in t.nodes:
+        if n.get("bae_fx") and n.node_tree:
+            n.node_tree = materials.clone_graph(n.node_tree)
+    return t
+
+
 def attach(scene, row, original=None):
     if original:
-        t = original.copy()
-        animation.isolate(t)
-        for n in t.nodes:
-            if n.get("bae_fx") and n.node_tree:
-                n.node_tree = materials.clone_graph(n.node_tree)
+        t = copy_tree(original)
     else:
         t, src, out = make("调整图层")
         mix = materials.node(t, "ShaderNodeMix", 190, 100, "Result")

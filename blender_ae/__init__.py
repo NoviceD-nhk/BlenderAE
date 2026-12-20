@@ -6,6 +6,7 @@ from bpy.app.handlers import persistent
 
 from . import (
     canvas,
+    clip_store,
     commands,
     dialogs,
     engine,
@@ -162,9 +163,12 @@ def after_load(*args):
 
 @persistent
 def free_viewports(*_):
-    from . import fx_clip
+    from . import fx_clip, keys, layer_clip
 
+    layer_clip.clear()
     fx_clip.clear()
+    keys.clipboard = None
+    clip_store.retired.clear()
     # EEVEE offscreens reference image caches that Blender frees on shutdown.
     from . import footage, preview
 
@@ -173,6 +177,11 @@ def free_viewports(*_):
 
 
 _HANDLERS = [
+    (bpy.app.handlers.undo_pre, clip_store.preserve),
+    (bpy.app.handlers.redo_pre, clip_store.preserve),
+    (bpy.app.handlers.save_pre, clip_store.before_save),
+    (bpy.app.handlers.undo_post, clip_store.restored),
+    (bpy.app.handlers.redo_post, clip_store.restored),
     (bpy.app.handlers.exit_pre, free_viewports),
     (bpy.app.handlers.load_pre, free_viewports),
     (bpy.app.handlers.frame_change_pre, frame_start),

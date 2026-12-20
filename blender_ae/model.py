@@ -121,6 +121,7 @@ class BAEProject(bpy.types.PropertyGroup):
     version: IntProperty()
     layers: CollectionProperty(type=BAELayer)
     focus: StringProperty()
+    picked: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
     width: FloatProperty(default=10, min=0.1)
     auto_camera: BoolProperty(default=True)
     is_source: BoolProperty()
@@ -183,6 +184,26 @@ def selection(scene, *, unlocked=False):
     return [r for r in scene.bae.layers if r.selected and (not unlocked or not r.locked)]
 
 
+def picked(scene):
+    """Selection order, for operations where the first pick goes on top."""
+    rows = {r.name: r for r in selection(scene, unlocked=True)}
+    result = [rows.pop(key) for key in scene.bae.picked.split("|") if key in rows]
+    return result + list(rows.values())
+
+
+def select_ids(scene, ids, *, focus=None, sync=True):
+    p = scene.bae
+    selected = set(ids)
+    for r in p.layers:
+        r.selected = not r.locked and r.name in selected
+    ids = [uid for uid in ids if uid in p.layers and p.layers[uid].selected]
+    p.picked = "|".join(ids)
+    p.focus = focus if focus in ids else next(iter(ids), "")
+    p.inspector_scroll = 0
+    if sync:
+        sync_view(scene)
+
+
 def unique():
     return uuid.uuid4().hex
 
@@ -192,14 +213,22 @@ def select(scene, row, *, toggle=False, extend=False, sync=True):
     if row and row.locked:
         return
     if extend and p.focus and p.layers.find(p.focus) != -1 and row:
-        a, b = sorted([p.layers.find(p.focus), p.layers.find(row.name)])
+        anchor, tip = p.layers.find(p.focus), p.layers.find(row.name)
+        a, b = sorted([anchor, tip])
         for i, r in enumerate(p.layers):
             r.selected = not r.locked and a <= i <= b
+        ids = [r.name for r in p.layers if r.selected]
+        p.picked = "|".join(reversed(ids) if tip < anchor else ids)
     elif toggle and row:
+        ids = [r.name for r in picked(scene) if r.name != row.name]
         row.selected = not row.selected
+        if row.selected:
+            ids.append(row.name)
+        p.picked = "|".join(ids)
     else:
         for r in p.layers:
             r.selected = bool(row and row.name == r.name and not r.locked)
+        p.picked = row.name if row else ""
     if not extend or not p.focus:
         p.focus = row.name if row and row.selected else next((r.name for r in p.layers if r.selected), "")
     p.inspector_scroll = 0

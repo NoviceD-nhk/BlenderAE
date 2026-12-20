@@ -627,7 +627,7 @@ def copy_object(src):
                 from . import warp
 
                 warp.copy_points(m.node_group)
-    if clone.active_material and clone.active_material.get("bae"):
+    if clone.active_material and clone.active_material.get("bae") and not src.get("bae_adjust_tree"):
         if clone.get("bae_sim"):
             from . import simgeo
 
@@ -643,23 +643,19 @@ def copy_object(src):
         stack = materials.effects(clone)
         if any(n.node_tree.get("bae_filter") or n.get("bae_mask_refs") for n in stack):
             materials.rewire(clone, stack)
-    if src.get("bae_controllers"):
+    if src.get("bae_controllers") and not src.get("bae_adjust_tree"):
         from . import expressions
 
         expressions.retarget(src, clone)
     return clone
 
 
-def duplicate(scene, row, cut=None):
+def layer_state(row):
     if row.locked or not row.obj:
         raise ValueError("图层已锁定或源物体已移除")
-    if cut is not None and not row.first < cut < row.end:
-        raise ValueError("请将播放头放在图层内部")
-    rows = scene.bae.layers
-    uid, index = row.name, rows.find(row.name)
     fields = (
         "kind",
-        "source",
+        "label",
         "path",
         "media_length",
         "media_fps",
@@ -681,17 +677,31 @@ def duplicate(scene, row, cut=None):
         "matte_id",
         "matte_mode",
     )
-    record = {k: getattr(row, k) for k in fields}
-    with_sound = bool(row.sound)
-    clone = copy_object(row.obj)
+    return {k: getattr(row, k) for k in fields}
+
+
+def insert_copy(scene, clone, index, fields, source=None):
     container(scene).objects.link(clone)
     if clone.rigid_body and scene.rigidbody_world and scene.rigidbody_world.collection:
         rigid_objects = scene.rigidbody_world.collection.objects
         if clone.name not in rigid_objects:
             rigid_objects.link(clone)
-    copy = add_row(scene, clone, record["kind"], index=index)
-    for name, value in record.items():
+    copy = add_row(scene, clone, fields["kind"], index=index)
+    copy.source = source
+    for name, value in fields.items():
         setattr(copy, name, value)
+    return copy
+
+
+def duplicate(scene, row, cut=None):
+    record = layer_state(row)
+    if cut is not None and not row.first < cut < row.end:
+        raise ValueError("请将播放头放在图层内部")
+    rows = scene.bae.layers
+    uid, index = row.name, rows.find(row.name)
+    with_sound = bool(sound_strip(scene, row))
+    clone = copy_object(row.obj)
+    copy = insert_copy(scene, clone, index, record, row.source)
     if copy.kind == "ADJUST":
         from . import adjustment
 

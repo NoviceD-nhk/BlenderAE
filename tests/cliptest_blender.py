@@ -76,6 +76,10 @@ assert fx_mix.refs(g) == (0,) and not materials.edited(g)
 assert np.allclose(p.render(42)[32, [29, 77], 0], 0.2, atol=0.01)
 f = p.add("E02.11", 模糊度=2)
 fx_clip.copy(s, r, [n, f])
+from blender_ae import clip_store
+
+clip_store.before_save()
+assert not any(t.get(fx_clip.TAG) for t in bpy.data.node_groups)
 dst = engine.create(s, "SOLID", color=(0.2, 0.23, 0.26, 1))
 s.frame_set(60)
 fx_clip.insert(s, [dst], fx_clip.clipboard)
@@ -102,6 +106,7 @@ custom.node_tree.links.new(node.outputs[0], out.inputs[0])
 node_controls.leaving(custom.node_tree)
 assert materials.edited(custom)
 fx_clip.copy(s, r, [custom])
+clip_store.before_save()
 node.inputs[1].default_value = 0.3
 p.clear()
 fx_clip.insert(s, [r], fx_clip.clipboard)

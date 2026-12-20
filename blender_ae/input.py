@@ -77,6 +77,8 @@ def keyboard(ctx, event):
         return ("viewer", toolbar.KEYS[k])
     if k == "ESC" and (ctx.scene.bae.pointer != "SELECT" or ctx.scene.bae.tool):
         return ("viewer", "SELECT")
+    if k == "F2" and not event.ctrl and not event.alt:
+        return ("clear_parts" if event.shift else "select_none",)
     if k == "NUMPAD_ASTERIX":
         return ("edit_mark" if event.alt else "new_mark",)
     if event.alt and k in {"LEFT_ARROW", "RIGHT_ARROW"} and ui.key_selection:
@@ -90,10 +92,17 @@ def keyboard(ctx, event):
     if k == "ACCENT_GRAVE":
         return ("full",)
     if event.ctrl:
-        if k in {"C", "X"} and not event.shift and ui.key_selection:
-            return ("key_cut" if k == "X" else "key_copy",)
+        if k in {"C", "X"} and not event.shift and not event.alt:
+            if ui.key_selection:
+                return ("key_cut" if k == "X" else "key_copy",)
+            return ("layer_cut" if k == "X" else "layer_copy",)
         if k == "V":
-            from . import fx_clip, keys
+            from . import fx_clip, keys, layer_clip
+
+            if not event.shift and layer_clip.clipboard:
+                return ("layer_here" if event.alt else "layer_paste",)
+            if event.alt:
+                return None
 
             if not event.shift and fx_clip.clipboard:
                 return ("fx_stack", "paste")
@@ -108,7 +117,7 @@ def keyboard(ctx, event):
         if k == "I":
             return ("load",)
         if k == "A":
-            return ("all",)
+            return ("select_none" if event.shift else "all",)
         if k == "K":
             return ("settings",)
         if k == "M" and event.alt:
@@ -973,6 +982,7 @@ def register():
             "J",
             "K",
             "F9",
+            "F2",
             "B",
             "N",
             "DEL",
@@ -1003,7 +1013,6 @@ def register():
                 "HOME",
                 "END",
                 "BACK_SPACE",
-                "F2",
                 "RET",
                 "NUMPAD_ENTER",
                 "ESC",

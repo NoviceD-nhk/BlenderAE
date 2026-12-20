@@ -71,7 +71,7 @@ def mix_shader(mode, depth=False, atop=False):
     return shader((mode, depth, atop), fragment, (("FLOAT", "moment"), ("VEC2", "fullSize")), textures)
 
 
-N = 48
+N = 64
 
 
 def display_table(scene):
@@ -112,6 +112,7 @@ def display_table(scene):
     tex = gpu.types.GPUTexture(
         (N, N, N), format="RGBA16F", data=gpu.types.Buffer("FLOAT", rgba.size, rgba.ravel())
     )
+    tex.filter_mode(True)
     if len(_tables) >= 3:
         _tables.pop(next(iter(_tables)))
     _tables[key] = tex
@@ -119,20 +120,89 @@ def display_table(scene):
 
 
 DISPLAY = """
+vec3 forOverlay(vec3 c){
+    // 5.3 encodes its 8-bit UI overlay with a 1/2.2 power. Quantise in
+    // display space so that the first few steps above black survive.
+    vec3 light=pow(clamp(c,0.,1.),vec3(2.2));
+    vec3 lo=floor(light*255.)/255.;
+    vec3 a=pow(lo,vec3(1./2.2)), b=pow(lo+1./255.,vec3(1./2.2));
+    vec3 weight=(c-a)/(b-a);
+    float threshold=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    return lo+vec3(greaterThan(weight,vec3(threshold)))/255.;
+}
 void main(){
     vec4 pixel=texture(canvasImage,uvBAE);
-    vec3 color=max(pixel.rgb/max(pixel.a,1.e-7)*exposureBAE,vec3(0.0));
+    // The render targets already contain premultiplied light. Composite
+    // onto black in scene-linear before applying the display transform.
+    vec3 color=max(pixel.rgb*exposureBAE,vec3(0.));
     vec3 indexBAE=clamp(log2(vec3(1.)+color*128.)/13.,0.,1.);
-    vec3 displayBAE=texture(displayCube,(indexBAE*47.+.5)/48.).rgb;
+    float n=float(textureSize(displayCube,0).x);
+    vec3 displayBAE=texture(displayCube,(indexBAE*(n-1.)+.5)/n).rgb;
     displayBAE=pow(max(displayBAE,vec3(0.)),vec3(gammaBAE));
     vec2 p=floor(gl_FragCoord.xy/8.);
-    vec3 matte=vec3((.137+.032*mod(p.x+p.y,2.))*gridBAE);
-    vec3 valueBAE=mix(matte,displayBAE,clamp(pixel.a,0.,1.));
-    // Blender's viewport framebuffer applies the final sRGB encoding.
-    vec3 linearBAE=mix(valueBAE/12.92,pow((valueBAE+.055)/1.055,vec3(2.4)),greaterThan(valueBAE,vec3(.04045)));
-    imageBAE=vec4(linearBAE,1.);
+    vec3 matte=vec3((.165+.051*mod(p.x+p.y,2.))*gridBAE);
+    // The viewport applies its own overlay encoding. The project thumbnail
+    // is stored as a display-space texture for the second editor's canvas.
+    if (posterBAE>0.5){imageBAE=vec4(displayBAE,1.);return;}
+    if (gridBAE>0.5 && pixel.a<1.){
+        vec3 light=pow(displayBAE,vec3(2.2))+pow(matte,vec3(2.2))*(1.-clamp(pixel.a,0.,1.));
+        displayBAE=pow(light,vec3(1./2.2));
+    }
+    imageBAE=vec4(forOverlay(displayBAE),1.);
 }
 """
+
+
+def display(scene, source, x, y, w, h, *, poster=False):
+    table = display_table(scene)
+    handle, batch = shader(
+        "DISPLAY",
+        DISPLAY,
+        (("FLOAT", "exposureBAE"), ("FLOAT", "gammaBAE"), ("FLOAT", "gridBAE"), ("FLOAT", "posterBAE")),
+        (("FLOAT_2D", "canvasImage"), ("FLOAT_3D", "displayCube")),
+    )
+    handle.bind()
+    handle.uniform_sampler("canvasImage", source)
+    handle.uniform_sampler("displayCube", table)
+    handle.uniform_float("exposureBAE", 2.0**scene.view_settings.exposure)
+    handle.uniform_float("gammaBAE", 1.0 / max(0.01, scene.view_settings.gamma))
+    handle.uniform_float("gridBAE", float(scene.bae.show_grid and scene.render.film_transparent))
+    handle.uniform_float("posterBAE", float(poster))
+    gpu.state.viewport_set(x, y, w, h)
+    gpu.state.blend_set("NONE")
+    batch.draw(handle)
+
+
+def poster(scene, source, w, h):
+    texture = gpu.types.GPUTexture((w, h), format="RGBA8")
+    texture.filter_mode(True)
+    previous = gpu.state.viewport_get()
+    blend = gpu.state.blend_get()
+    depth = gpu.state.depth_test_get()
+    try:
+        with gpu.types.GPUFrameBuffer(color_slots=texture).bind():
+            gpu.state.depth_test_set("NONE")
+            display(scene, source, 0, 0, w, h, poster=True)
+    finally:
+        gpu.state.depth_test_set(depth)
+        gpu.state.blend_set(blend)
+        gpu.state.viewport_set(*previous)
+    return texture
+
+
+def clear_grid():
+    """In 5.3 POST_PIXEL draws into the transparent overlay. Clear only
+    Blender's checkerboard, keeping the EEVEE image underneath untouched."""
+    handle, batch = shader("CLEAR_GRID", "void main(){imageBAE=vec4(0.);}", textures=())
+    blend = gpu.state.blend_get()
+    depth = gpu.state.depth_test_get()
+    try:
+        gpu.state.blend_set("NONE")
+        gpu.state.depth_test_set("NONE")
+        batch.draw(handle)
+    finally:
+        gpu.state.depth_test_set(depth)
+        gpu.state.blend_set(blend)
 
 
 class Screen:
@@ -375,24 +445,6 @@ class Screen:
             self.index = self.combine(scene, part, self.index, front)
         return True
 
-    def display(self, scene, x, y, w, h):
-        table = display_table(scene)
-        handle, batch = shader(
-            "DISPLAY",
-            DISPLAY,
-            (("FLOAT", "exposureBAE"), ("FLOAT", "gammaBAE"), ("FLOAT", "gridBAE")),
-            (("FLOAT_2D", "canvasImage"), ("FLOAT_3D", "displayCube")),
-        )
-        handle.bind()
-        handle.uniform_sampler("canvasImage", self.color)
-        handle.uniform_sampler("displayCube", table)
-        handle.uniform_float("exposureBAE", 2.0**scene.view_settings.exposure)
-        handle.uniform_float("gammaBAE", 1.0 / max(0.01, scene.view_settings.gamma))
-        handle.uniform_float("gridBAE", float(scene.bae.show_grid and scene.render.film_transparent))
-        gpu.state.viewport_set(x, y, w, h)
-        gpu.state.blend_set("NONE")
-        batch.draw(handle)
-
 
 def session(ctx, scene, size):
     key = scene.session_uid, ctx.window.as_pointer()
@@ -427,8 +479,8 @@ def draw(ctx, c, box):
         screen = session(ctx, scene, size)
         if not screen.render(ctx):
             return False
-        screen.display(scene, previous[0] + x, previous[1] + y, w, h)
-        return True
+        display(scene, screen.color, previous[0] + x, previous[1] + y, w, h)
+        return screen.color
     finally:
         gpu.state.depth_test_set(previous_depth)
         gpu.state.blend_set(previous_blend)

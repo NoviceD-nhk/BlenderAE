@@ -278,7 +278,8 @@ def _run(ctx, cmd):
     elif op == "snapshot":
         from . import preview
 
-        preview.thumbs.pop(s.session_uid, None)
+        preview.scheduled.discard(s.session_uid)
+        preview.thumbs[s.session_uid] = None
         canvas.status["text"] = "已选择当前画面作为项目缩略图"
     elif op == "columns":
         p.column_mode = not p.column_mode

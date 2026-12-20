@@ -33,6 +33,8 @@
 | 定位时间 | 左右方向键逐帧，B 和 N 设置播放范围。方括号键对齐入点和末帧，加 Alt 则裁剪。时间轴内 Ctrl 加滚轮缩放，中键拖动平移，Home 适配 |
 | 创建与编辑 | Ctrl + Y 新建纯色层，Ctrl + K 打开合成设置。「新建图层」里还有形状、文字、空对象、摄像机、灯光、力场、调整图层和几何节点 |
 
+合成预览底部的棋盘格按钮会在黑底和透明网格间切换，不影响输出文件的透明通道。点快照图标更新项目面板里的合成缩略图。在原生节点编辑器里，左侧的小预览也显示混合模式和轨道遮罩的结果。
+
 ## 直接在画面上操作
 
 顶部工具栏的按键参照 [AE 工具快捷键](https://helpx.adobe.com/after-effects/desktop/get-started/keyboard-shortcuts/keyboard-shortcuts-reference.html)。快捷键在 Blender AE 工作区生效，原生节点和建模窗口保留 Blender 操作。

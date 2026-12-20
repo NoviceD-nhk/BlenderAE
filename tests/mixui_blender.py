@@ -90,7 +90,71 @@ def run():
         print(mode, np.round(color, 3), np.round(expected, 3), flush=True)
         assert np.allclose(color, expected, atol=0.026), (mode, color, expected)
 
+    from ui_events import gesture, hit, press
+
+    from blender_ae import canvas, preview
+
+    def click(cmd):
+        overlay = canvas.views[area.as_pointer()]
+        l, t, r, b, _ = next(hit for hit in overlay.hits if hit[-1] == (cmd,))
+        yield from gesture(
+            (
+                int(reg.x + (l + r) * 0.5 * overlay.scale),
+                int(reg.y + reg.height - (t + b) * 0.5 * overlay.scale),
+            )
+        )
+
+    def background():
+        bpy.ops.screen.screenshot(filepath=path)
+        image = bpy.data.images.load(path, check_existing=False)
+        w, h = image.size
+        rgb = np.empty((w * h * 4,), np.float32)
+        image.pixels.foreach_get(rgb)
+        bpy.data.images.remove(image)
+        return rgb.reshape(h, w, 4)[:, :, :3]
+
+    def grid(label, on):
+        tile = background()[cy - 15 : cy + 15, cx + 470 : cx + 500, :]
+        print(label, np.round([tile.min(), tile.max(), tile.mean()], 3), flush=True)
+        assert p.show_grid == on
+        if on:
+            assert tile.mean() > 0.105 and tile.std() > 0.009
+        else:
+            assert tile.max() < 0.01
+        assert s.render.film_transparent
+
+    grid("native black", False)
+    yield from click("preview_grid")
+    grid("native checker", True)
+    yield from click("preview_grid")
+    assert not live_mix._sessions
     yield from check("DIFFERENCE", abs(b - a))
+    grid("mix black", False)
+    yield from click("preview_grid")
+    grid("mix checker", True)
+    yield from click("preview_grid")
+    yield from click("snapshot")
+    yield 0.7
+    assert preview.thumbs.get(s.session_uid)
+    # A project poster must show the actual difference, not the opaque layer.
+    left = workspace.region(next(a for a in C.screen.areas if workspace.role(a) == "LEFT"))
+    x = left.x + round(58 * C.preferences.system.ui_scale)
+    y = left.y + left.height - round(62 * C.preferences.system.ui_scale)
+    poster = background()[y - 3 : y + 4, x - 3 : x + 4, :].mean(axis=(0, 1))
+    print("poster", poster, flush=True)
+    assert np.allclose(((poster + 0.055) / 1.055) ** 2.4, abs(b - a), atol=0.02)
+    # Keep the live mix active when the native node editor takes the main area.
+    workspace.show_nodes(C, hi.active_material.node_tree, hi)
+    yield 0.85
+    inset = workspace.region(next(ar for ar in C.screen.areas if ar.type == "VIEW_3D"))
+    x, y = inset.x + inset.width // 2, inset.y + inset.height // 2
+    value = background()[y - 5 : y + 6, x - 5 : x + 6, :].mean(axis=(0, 1))
+    print("inset", value, flush=True)
+    assert np.allclose(((value + 0.055) / 1.055) ** 2.4, abs(b - a), atol=0.02)
+    workspace.leave_nodes(C)
+    yield 0.85
+    area = next(a for a in C.screen.areas if a.type == "VIEW_3D")
+    reg = workspace.region(area)
     yield from check("MULTIPLY", a * b)
     yield from check("SCREEN", 1 - (1 - a) * (1 - b))
     lo.location.z = 1
@@ -106,7 +170,6 @@ def run():
     hi.color[3] = 1
     yield from check("NORMAL", b)
     assert not live_mix._sessions and not layer_stack.current(s)
-    from ui_events import gesture, hit, press
 
     from blender_ae import deform, live_adjust, materials
 

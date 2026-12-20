@@ -48,7 +48,7 @@ def thumbnail(c, s, x, y, w, h):
         )
 
 
-def sample(ctx, c, box):
+def sample(ctx):
     # One small, memory-only poster frame per composition. Never read back playback frames.
     key = ctx.scene.session_uid
     if key in thumbs or ctx.screen.is_animation_playing or key in scheduled:
@@ -66,7 +66,9 @@ def sample(ctx, c, box):
     workspace.later(ready, 0.42)
 
 
-def capture(ctx, c, box):
+def capture(ctx, image):
+    from . import live_mix
+
     global capturing
     s = ctx.scene
     key = s.session_uid
@@ -78,30 +80,32 @@ def capture(ctx, c, box):
     capturing = True
     target = None
     try:
-        target = gpu.types.GPUOffScreen(w, h, format="RGBA32F")
-        camera = s.camera.evaluated_get(ctx.evaluated_depsgraph_get())
-        projection = camera.calc_matrix_camera(
-            ctx.evaluated_depsgraph_get(),
-            x=w,
-            y=h,
-            scale_x=s.render.pixel_aspect_x,
-            scale_y=s.render.pixel_aspect_y,
-        )
-        target.draw_view3d(
-            s,
-            ctx.view_layer,
-            ctx.space_data,
-            ctx.region,
-            camera.matrix_world.normalized().inverted_safe(),
-            projection,
-            do_color_management=True,
-            draw_background=True,
-        )
+        if not image:
+            target = gpu.types.GPUOffScreen(w, h, format="RGBA16F")
+            camera = s.camera.evaluated_get(ctx.evaluated_depsgraph_get())
+            projection = camera.calc_matrix_camera(
+                ctx.evaluated_depsgraph_get(),
+                x=w,
+                y=h,
+                scale_x=s.render.pixel_aspect_x,
+                scale_y=s.render.pixel_aspect_y,
+            )
+            target.draw_view3d(
+                s,
+                ctx.view_layer,
+                ctx.space_data,
+                ctx.region,
+                camera.matrix_world.normalized().inverted_safe(),
+                projection,
+                do_color_management=False,
+                draw_background=not s.render.film_transparent,
+            )
+            image = target.texture_color
         while len(thumbs) > 6:
             thumbs.pop(next(iter(thumbs)))
         # Never retain an entire EEVEE viewport until Python shutdown. Blender
         # frees its image cache before unloading extension modules on exit.
-        thumbs[key] = gpu.types.GPUTexture((w, h), format="RGBA8", data=target.texture_color.read())
+        thumbs[key] = live_mix.poster(s, image, w, h)
         workspace.later(workspace.redraw, 0.04)
     except (RuntimeError, ValueError, TypeError, BufferError) as err:
         print("项目缩略图暂不可用", err, flush=True)
@@ -129,16 +133,21 @@ def draw(c, ctx):
         c.rect(0, b, w, h - b, ui.PANEL)
         c.rect(0, y, x, b - y, ui.PANEL)
         c.rect(r, y, w - r, b - y, ui.PANEL)
-        # A transparent, empty stage uses a black inspection background.
         empty = not any(
             a.kind not in {"CAMERA", "LIGHT", "NULL", "FIELD", "SOUND", "ADJUST"} for a in p.layers
         )
-        if empty and not p.show_grid and s.render.film_transparent:
-            c.rect(x, y, r - x, b - y, "000000")
-        elif not editing and not empty:
-            sample(ctx, c, box)
-            capture(ctx, c, box)
-            live_mix.draw(ctx, c, box)
+        if (
+            not p.show_grid
+            and s.render.film_transparent
+            and ctx.space_data.shading.type == "RENDERED"
+            and not ctx.space_data.overlay.show_overlays
+        ):
+            live_mix.clear_grid()
+        if not empty:
+            image = live_mix.draw(ctx, c, box)
+            if not editing:
+                sample(ctx)
+                capture(ctx, image)
     from . import viewer
 
     viewer.draw(c, ctx)

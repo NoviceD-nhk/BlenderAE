@@ -156,6 +156,10 @@ def apply(pixels, n, read=None):
         s = n.inputs[key]
         return read(s) if read else s.default_value
 
+    def color(key):
+        s = n.inputs[key]
+        return np.array([read(s, i) for i in range(3)] if read else s.default_value[:3], np.float32)
+
     kind = n.get("kind")
     rgb = pixels[:, :3]
     if n.node_tree.get("bae_levels"):
@@ -205,6 +209,31 @@ def apply(pixels, n, read=None):
     elif kind == "BRIGHT_TONE":
         v = rgb.clip(0, 1)
         rgb[:] = 0.5 + (rgb + v * (1 - v) * (get("亮度") / 150) - 0.5) * 2 ** (get("对比度") * 0.02)
+    elif kind == "FILL":
+        rgb += (color("填充颜色") - rgb) * get("不透明度")
+    elif kind in ("TINT", "TRITONE"):
+        gray = (rgb @ np.array([0.2126, 0.7152, 0.0722], np.float32))[:, None]
+        low, high = color("阴影"), color("高光")
+
+        def lerp(a, b, f):
+            return a + (b - a) * f.clip(0, 1)
+
+        if kind == "TINT":
+            tint = lerp(low, high, gray)
+        else:
+            pivot = get("中点")
+            tint = lerp(lerp(low, color("中间调"), gray / pivot), high, (gray - pivot) / (1 - pivot))
+        rgb += (tint - rgb) * get("着色量")
+    elif kind == "ALPHA_INVERT":
+        pixels[:, 3] = 1 - pixels[:, 3]
+    elif kind == "INVERT":
+        rgb += (1 - 2 * rgb) * get("强度")
+    elif kind == "GAMMA":
+        rgb[:] = np.where(rgb > 0, np.maximum(0, rgb) ** get("伽马"), rgb)
+    elif kind == "BRIGHT":
+        rgb[:] = np.maximum(0, (1 + get("对比度")) * rgb + get("亮度") - 0.5 * get("对比度"))
+    elif kind == "MONO":
+        rgb[:] = rgb.max(axis=1, keepdims=True) - (rgb.max(axis=1, keepdims=True) - rgb) * get("饱和度")
     elif kind == "CHANNEL_INVERT" and get("通道") in (1, 2, 3, 4, 13):
         mode = get("通道")
         view = rgb if mode == 1 else pixels[:, 3 if mode == 13 else mode - 2]
@@ -224,7 +253,7 @@ def curve_signature(t):
     )
 
 
-def process(current, n, read=None):
+def process(current, n, read=None, coverage=None):
     from . import fx_mix
 
     amount = 1.0
@@ -233,9 +262,11 @@ def process(current, n, read=None):
         amount = (read(s) if read else s.default_value) * 0.01
     if amount <= 0:
         return True
-    if fx_mix.refs(n) or materials.edited(n):
+    if (coverage is None and fx_mix.refs(n)) or materials.edited(n):
         return False
-    old = current.copy() if amount < 1 else None
+    old = current.copy() if amount < 1 or coverage is not None else None
+    if coverage is not None:
+        amount = amount * coverage.reshape(-1, 1)
     if not apply(current, n, read):
         return False
     if old is not None:

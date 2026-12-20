@@ -18,6 +18,7 @@ from . import (
     engine,
     fill,
     film,
+    fx_mix,
     materials,
     matte_pixels,
     mixmath,
@@ -170,14 +171,54 @@ class Operations:
         return val.astype(np.float32, copy=False)
 
 
+def process(data, obj, at, coverage, exclude=None):
+    """Apply closed masks and supported point operations at source pixels."""
+    tree = materials.tree_for(obj)
+    if not tree:
+        return data
+    read = color_stats.reader(tree, at)
+    mask = matte_pixels.capture(obj, read)
+    if mask:
+        data *= coverage(mask)[..., None]
+    values = None
+    for fx in materials.effects(obj):
+        if fx.mute:
+            continue
+        if exclude and exclude(fx):
+            break
+        if values is None:
+            values = straight(data).reshape(-1, 4)
+        weight = None
+        if refs := fx_mix.refs(fx):
+            local = matte_pixels.capture(obj, read, only=refs)
+            weight = coverage(local) if local else np.ones(data.shape[:2], np.float32)
+        tone_scope.process(values, fx, read, weight)
+    if values is not None:
+        values[:, :3] *= values[:, 3:4]
+        return values.reshape(data.shape)
+    return data
+
+
+def mask_region(mask, dims, u, v):
+    """Only rasterize the part of a local matte touched by the region."""
+    w, h = dims
+    x, y = (u * w - 0.5).clip(0, w - 1), (v * h - 0.5).clip(0, h - 1)
+    l, r = int(x.min()), min(w, int(x.max()) + 2)
+    a, b = int(y.min()), min(h, int(y.max()) + 2)
+    weights = matte_pixels.alpha(mask, w, h, a, b, l, r)
+    return motion_field.sample(weights, x - l, y - a)
+
+
 class Frame:
-    def __init__(self, scene, at, dims):
+    def __init__(self, scene, at, dims, region=None):
         self.scene, self.at = scene, at
-        self.w, self.h = dims
+        w, h = self.dims = dims
+        left, bottom, right, top = region or (0, 0, w, h)
+        self.w, self.h = right - left, top - bottom
         self.width = scene.bae.width
         self.height = self.width * engine.aspect(scene)
-        self.px = (np.arange(self.w, dtype=np.float32)[None, :] + 0.5) / self.w
-        self.py = (np.arange(self.h, dtype=np.float32)[:, None] + 0.5) / self.h
+        self.px = (np.arange(left, right, dtype=np.float32)[None, :] + 0.5) / w
+        self.py = (np.arange(bottom, top, dtype=np.float32)[:, None] + 0.5) / h
         self.x = (self.px - 0.5) * self.width
         self.y = (self.py - 0.5) * self.height
         self.cache = {}
@@ -195,21 +236,11 @@ class Frame:
         inside = (u >= 0) & (v >= 0) & (u <= 1) & (v <= 1)
         if not inside.any():
             return self.zero.copy()
-        tex = rgba(r, self.at, 2 * max(self.w, self.h))
+        tex = rgba(r, self.at, 2 * max(self.dims))
         data = sample(tex, u, v)
         data[~inside] = 0
-        read = color_stats.reader(materials.tree_for(r.obj), self.at)
-        mask = matte_pixels.capture(r.obj, read)
-        if mask:
-            weight = matte_pixels.alpha(mask, self.w, self.h, 0, self.h)
-            data *= motion_field.sample(weight, u * self.w - 0.5, v * self.h - 0.5)[..., None]
-        if effects := [fx for fx in materials.effects(r.obj) if not fx.mute]:
-            values = straight(data).reshape(-1, 4)
-            for fx in effects:
-                tone_scope.process(values, fx, read)
-            values[:, :3] *= values[:, 3:4]
-            data = values.reshape(data.shape)
-            data[~inside] = 0
+        data = process(data, r.obj, self.at, lambda mask: mask_region(mask, self.dims, u, v))
+        data[~inside] = 0
         data *= opacity
         return data
 

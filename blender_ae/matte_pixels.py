@@ -27,15 +27,15 @@ def path_points(node, i, read):
     return tuple(points)
 
 
-def capture(obj, read):
-    """Exclude open paths and those assigned to individual effects."""
+def capture(obj, read, only=None):
+    """Evaluate all layer masks, or the closed paths assigned to one effect."""
     node = materials.tree_for(obj).nodes.get("BA.Mask")
     if not node:
         return ()
     used = {i for n in materials.effects(obj) for i in fx_mix.refs(n)}
     layers = []
     for i in paths.indices(node):
-        if i in used or not paths.is_closed(node, i):
+        if (i in used if only is None else i not in only) or not paths.is_closed(node, i):
             continue
 
         def attr(name, default=0):
@@ -83,9 +83,9 @@ def coverage(x, y, points, feather, grow):
     return ((dist + grow) / edge + 0.5).clip(0, 1)
 
 
-def alpha(mask, w, h, first, last):
+def alpha(mask, w, h, first, last, left=0, right=None):
     (width, height), layers = mask
-    x = ((np.arange(w, dtype=np.float32) + 0.5) / w - 0.5) * width
+    x = ((np.arange(left, w if right is None else right, dtype=np.float32) + 0.5) / w - 0.5) * width
     y = ((np.arange(first, last, dtype=np.float32) + 0.5) / h - 0.5) * height
     previous = 0.0
     for i, (points, mode, opacity, inv, feather, grow) in enumerate(layers):

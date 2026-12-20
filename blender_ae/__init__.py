@@ -103,7 +103,7 @@ def frame_start(scene, *args):
             if row.obj and row.obj.get("bae_has_sampling"):
                 from . import point_sample
 
-                point_sample.refresh(row.obj, scene.frame_current_final)
+                point_sample.refresh(row.obj, scene.frame_current_final, row)
 
 
 @persistent

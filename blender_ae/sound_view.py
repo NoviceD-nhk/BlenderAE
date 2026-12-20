@@ -176,7 +176,10 @@ def update(scene, row, n):
         first,
         frames,
         fps,
-        [(r.name, r.origin, r.first, r.end, sound_id(sound)) for r, sound in choices.values()],
+        [
+            (r.name, r.origin, r.first, r.end, r.stretch < 0, sound_id(sound))
+            for r, sound in choices.values()
+        ],
     ]
     curves = {}
     for name, ch in config.items():
@@ -223,7 +226,9 @@ def update(scene, row, n):
             continue
         if track not in decoded:
             decoded[track] = read_source(sound)
-        start = round((frame - src.origin) * audiofx.RATE / fps)
+        # Spectrum and Waveform sample the original, unretimed recording.
+        origin = src.origin if src.stretch > 0 else src.first + src.end - 1 - src.origin
+        start = round((frame - origin) * audiofx.RATE / fps)
         val = measurements(decoded[track], start, count, settings, spectrum)
         base = (i // TILE) * WIDTH
         pix[i % TILE, base : base + count, :2] = val

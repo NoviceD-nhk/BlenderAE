@@ -81,6 +81,15 @@ def check(sc, uid, t, x):
 for t, x, y in [(75, 4.5, 1.5), (105, 7.5, 3), (60, 3, 0.75), (90, 6, 2.25)]:
     check(s, aid, t, x)
     check(s, bid, t, y)
+previous_frame = s.frame_current
+a = s.bae.layers[aid]
+engine.change_span(s, a, Span.read(a).reverse())
+for t in (30, 89, 90, 119, 120, 149):
+    check(s, aid, t, (149 - t) * 0.1)
+engine.change_span(s, a, Span.read(a).reverse())
+for t in (30, 60, 90, 149):
+    check(s, aid, t, (t - 30) * 0.1)
+s.frame_set(previous_frame)
 comp.enter(c, b)
 assert c.scene == source
 assert source.frame_current == 22 and abs(source.frame_subframe - 0.5) < 0.01

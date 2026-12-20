@@ -22,7 +22,7 @@ from . import (
     model,
     workspace,
 )
-from .timing import Span, rate
+from .timing import Span, nearest, rate
 
 
 def finish(ctx, *, sync=True):
@@ -297,6 +297,27 @@ TITLES = {
 }
 
 
+def _length(self, ctx):
+    if self.kind != "stretch" or self.syncing or not self.reference or self.end <= self.start:
+        return
+    self.syncing = True
+    try:
+        self.frames = max(1, nearest((self.end - self.start) * abs(self.percent / self.reference)))
+    finally:
+        self.syncing = False
+
+
+def _percent(self, ctx):
+    if self.kind != "stretch" or self.syncing or not self.reference or self.end <= self.start:
+        return
+    self.syncing = True
+    try:
+        sign = -1 if self.percent < 0 else 1
+        self.percent = sign * abs(self.reference) * self.frames / (self.end - self.start)
+    finally:
+        self.syncing = False
+
+
 class BAE_OT_dialog(bpy.types.Operator):
     bl_idname = "bae.dialog"
     bl_label = "图层与合成"
@@ -309,7 +330,30 @@ class BAE_OT_dialog(bpy.types.Operator):
     duration: IntProperty(name="持续帧数", min=2, max=1048574, default=300)
     fps: IntProperty(name="每秒帧数", min=1, max=240, default=30)
     pos: IntProperty(name="帧", min=-1048574, max=1048574)
-    percent: FloatProperty(name="伸缩比例", subtype="PERCENTAGE", min=1, max=10000, default=100)
+    percent: FloatProperty(
+        name="伸缩比例",
+        subtype="PERCENTAGE",
+        min=-10000,
+        max=10000,
+        default=100,
+        update=_length,
+        precision=3,
+        options={"SKIP_SAVE"},
+    )
+    frames: IntProperty(
+        name="新持续帧数", min=1, max=1048574, default=1, update=_percent, options={"SKIP_SAVE"}
+    )
+    reference: FloatProperty(default=0, options={"HIDDEN", "SKIP_SAVE"})
+    syncing: BoolProperty(default=False, options={"HIDDEN", "SKIP_SAVE"})
+    hold: EnumProperty(
+        name="保持位置",
+        items=[
+            ("in", "图层入点", "移动出点"),
+            ("current", "当前帧", "缩放时保留播放头处的画面"),
+            ("out", "图层出点", "移动入点"),
+        ],
+        options={"SKIP_SAVE"},
+    )
     color: FloatVectorProperty(name="颜色", size=3, subtype="COLOR", min=0, max=1)
     parent: StringProperty(name="父级", options={"SKIP_SAVE"})
     blend: EnumProperty(name="混合模式", items=blending.MODES)
@@ -369,9 +413,10 @@ class BAE_OT_dialog(bpy.types.Operator):
         elif self.kind == "nest":
             self.title = "预合成"
         elif r and r.obj:
-            self.percent = r.stretch
             self.title = r.title
             self.start, self.end = r.first, r.end
+            self.reference = r.stretch
+            self.percent = r.stretch
             self.color = r.obj.color[:3]
             self.parent = r.obj.parent.name if r.obj.parent else ""
             self.blend, self.matte_mode = r.blend, r.matte_mode
@@ -402,10 +447,19 @@ class BAE_OT_dialog(bpy.types.Operator):
             if self.kind == "settings":
                 u.prop(self, "extend")
         elif self.kind == "stretch":
+            u.label(text=f"{self.title}    原持续时间 {self.end - self.start} 帧")
             u.prop(self, "percent", slider=False)
-            u.label(
-                text=f"以入点为基准，伸缩后为 {max(1, round((self.end - self.start) * self.percent / r.stretch))} 帧"
-            )
+            u.prop(self, "frames")
+            u.prop(self, "hold", expand=True)
+            try:
+                new = Span.read(r).retime(self.percent, self.hold, s.frame_current_final)
+                actual = new.end - new.first
+                if actual != self.frames:
+                    u.label(text=f"按比例取整为 {actual} 帧", icon="INFO")
+                u.label(text=f"入点 {new.first}    出点 {new.end - 1}    {actual / rate(s):.3f} 秒")
+                u.label(text="负数倒放，关键帧随图层伸缩")
+            except ValueError as exc:
+                u.label(text=str(exc), icon="ERROR")
         elif self.kind == "layer_settings" and r and r.obj:
             u.prop(self, "title")
             if r.obj.type == "FONT":
@@ -456,7 +510,10 @@ class BAE_OT_dialog(bpy.types.Operator):
                 ("P / S / R / A / T", "位置、缩放、旋转、锚点、不透明度"),
                 ("按住 Shift 加属性键", "同时展开多个属性"),
                 ("U / E", "动画属性 / 效果参数"),
-                ("M / Ctrl + Alt + M", "蒙版参数 / 启用或关闭时间重映射"),
+                ("M / MM / F / TT", "蒙版路径、全部、羽化、不透明度"),
+                ("UU / EE / SS / PP", "改动、表达式、所选属性、图钉"),
+                ("Ctrl + Alt + T / RR", "切换 / 展开时间重映射"),
+                ("Ctrl + Alt + R", "时间反向图层"),
                 ("单击数值 / 左右拖动", "输入 / 连续调节，按住 Shift 微调"),
                 ("秒表 / 单击轴名", "整组动画 / 单轴动画"),
                 ("菱形 / F9", "添加或删除关键帧 / 缓动"),
@@ -524,6 +581,7 @@ class BAE_OT_dialog(bpy.types.Operator):
                 old = Span.read(r)
                 if self.kind == "layer_settings":
                     new = Span(self.start, self.end, old.origin, old.stretch)
+                    new.retime(self.percent)
                     bounds = new.bounds(r.media_length)
                     if not r.remap and bounds and (new.first < bounds[0] or new.end > bounds[1]):
                         raise ValueError("超出素材时长，请调整入点或出点")
@@ -565,7 +623,13 @@ class BAE_OT_dialog(bpy.types.Operator):
                     if update_matte:
                         blending.set_matte(s, r, source, self.matte_mode)
                     engine.change_span(s, r, new)
-                engine.change_span(s, r, Span.read(r).retime(self.percent))
+                hold = self.hold if self.kind == "stretch" else "in"
+                new = Span.read(r).retime(self.percent, hold, s.frame_current_final)
+                if new != Span.read(r):
+                    from . import canvas
+
+                    canvas.key_selection.clear()
+                    engine.change_span(s, r, new)
             elif self.kind in {"source_rename", "source_folder", "source_remove"}:
                 from . import project
 

@@ -831,10 +831,14 @@ def set_parent(row, parent):
     obj.matrix_world = world
 
 
-def remap(scene, row):
-    if row.kind not in {"COMP", "MOVIE", "FLAT", "SOUND"} and not (
+def can_remap(row):
+    return row.kind in {"COMP", "MOVIE", "FLAT", "SOUND"} or bool(
         row.obj and row.obj.get("bae_exr_sequence")
-    ):
+    )
+
+
+def remap(scene, row):
+    if not can_remap(row):
         raise ValueError("普通物体请先预合成")
     o = row.obj
     if row.remap:
@@ -846,7 +850,8 @@ def remap(scene, row):
         o["bae_seconds"] = 0.0
         ch = animation.channels(row)["M"]
         span = Span.read(row)
-        for f in (row.first, row.end):
+        shift = 1 if row.stretch < 0 else 0
+        for f in (row.first - shift, row.end - shift):
             ch.set(0, span.source(f) / rate(scene))
             ch.insert(f)
         row.expanded = "M"

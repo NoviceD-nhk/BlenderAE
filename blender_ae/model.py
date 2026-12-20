@@ -52,7 +52,7 @@ class BAELayer(bpy.types.PropertyGroup):
     first: IntProperty()
     end: IntProperty(default=1)
     origin: FloatProperty()
-    stretch: FloatProperty(default=100, min=0.01, max=10000)
+    stretch: FloatProperty(default=100, min=-10000, max=10000)
     enabled: BoolProperty(default=True)
     audio_switch: IntProperty(default=-1, min=-1, max=1)
     solo: BoolProperty(default=False)

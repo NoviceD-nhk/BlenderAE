@@ -43,8 +43,10 @@ class Span:
     stretch: float = 100.0
 
     def __post_init__(self):
-        if self.first >= self.end or not isfinite(self.stretch) or self.stretch <= 0:
-            raise ValueError("图层至少需要一帧且伸缩须大于 0")
+        if self.first >= self.end or not isfinite(self.origin):
+            raise ValueError("图层至少需要一帧")
+        if not 0.00999999 <= abs(self.stretch) <= 10000:
+            raise ValueError("伸缩比例的绝对值应在 0.01% 到 10000% 之间，负数为倒放")
 
     @classmethod
     def read(cls, row):
@@ -71,18 +73,52 @@ class Span:
             return Span(self.first, max(t, self.first + 1), self.origin, self.stretch)
         raise ValueError(side)
 
-    def retime(self, percent):
-        k = percent / self.stretch
-        return Span(
-            self.first,
-            self.first + max(1, nearest((self.end - self.first) * k)),
-            self.first + (self.origin - self.first) * k,
-            percent,
+    def reverse(self):
+        # The last displayed frame is end-1, while the audio interval ends at end.
+        return Span(self.first, self.end, self.first + self.end - 1 - self.origin, -self.stretch)
+
+    def retime(self, percent, hold="in", current=None):
+        """Expand the underlying forward interval, then reflect the visible samples.
+
+        Reversing twice is exactly involutive even after trimming. Anchor the
+        audio boundary separately to avoid losing one frame of sound at the cut.
+        """
+        if percent == self.stretch:
+            return self
+        if not isfinite(percent):
+            raise ValueError("伸缩比例必须是有效数字")
+        start = self if self.stretch > 0 else self.reverse()
+        k = abs(percent / self.stretch)
+        size = max(1, nearest((self.end - self.first) * k))
+        origin = self.first + (start.origin - self.first) * k
+        new = Span(self.first, self.first + size, origin, abs(percent))
+        if percent < 0:
+            new = new.reverse()
+        if hold == "out":
+            return new.shift(self.end - new.end)
+        if hold == "current":
+            if current is None:
+                raise ValueError("需要当前帧")
+            delta = current - (new.origin + (current - self.origin) * percent / self.stretch)
+            shift = nearest(delta)
+            return Span(new.first + shift, new.end + shift, new.origin + delta, percent)
+        return new
+
+    def stretch_edge(self, side, frame):
+        duration = self.end - frame if side == "in" else frame + 1 - self.first
+        if duration < 1:
+            raise ValueError("入点不能晚于出点")
+        return self.retime(
+            self.stretch * duration / (self.end - self.first), "out" if side == "in" else "in"
         )
 
     def bounds(self, duration):
         if duration <= 0:
             return None
+        if self.stretch < 0:
+            return floor(self.origin + duration * self.stretch / 100 + 1e-5) + 1, floor(
+                self.origin + 1e-5
+            ) + 1
         return (ceil(self.origin - 1e-5), ceil(self.origin + duration * self.stretch / 100 - 1e-5))
 
 

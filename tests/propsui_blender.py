@@ -170,6 +170,55 @@ def run():
     assert tag in visible() and not any(t.startswith("ctrl:") for t in visible())
     assert not paint.errors, paint.errors
 
+    from blender_ae import markers, point_tools, timing
+
+    point_tools.stop(s)
+    s.frame_set(20)
+    r = engine.create(s, "SOLID", "时间伸缩", first=10, duration=60)
+    uid = r.name
+    model.select(s, r)
+    ch = animation.channels(r)["P"]
+    ch.set(0, -1)
+    ch.insert(21)
+    ch.set(0, 1)
+    ch.insert(61)
+    m = markers.write(s, uid, 23, "拍点", 5)
+    workspace.redraw()
+    yield 0.6
+
+    def clip():
+        return hit(("stretch", uid))
+
+    def read():
+        span = timing.Span.read(r)
+        print("retime", span, ch.times(), flush=True)
+        return span
+
+    initial = read()
+    yield from press("R", clip(), ctrl=True, alt=True)
+    assert read() == initial.reverse() and ch.times() == [18, 58]
+    a = markers.lookup(s, uid, m)
+    assert a["time"] == 56 and a["duration"] == 5
+    yield from press("R", clip(), ctrl=True, alt=True)
+    assert read() == initial and ch.times() == [21, 61]
+    x, y = clip()
+    yield from gesture(clip(), (x + 100, y))
+    assert read().end > 105 and r.first == 10
+    prior = read()
+    yield from gesture(clip(), (x + 78, y), True)
+    assert read() == prior
+    s.frame_set(25)
+    yield from press("COMMA", clip(), ctrl=True, shift=True)
+    assert read().first == 25 and r.end == prior.end
+    s.frame_set(100)
+    yield from press("COMMA", clip(), ctrl=True, alt=True)
+    assert read().first == 25 and r.end == 101
+    yield from gesture(clip())
+    yield 0.3
+
+    yield from press("ESC", clip())
+    assert not paint.errors, paint.errors
+
     print("PROPSUI PASS", flush=True)
 
 

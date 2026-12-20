@@ -202,16 +202,17 @@ def envelope(scene, row, ch, n):
     # Sample the original f-curve at frames plus all subframe keys, then
     # interpolate continuously in sample time. Hold keys keep a hard edge.
     stop = row.origin + max(0, n - 1) * step
-    pts = {row.origin, stop, *range(math.ceil(row.origin), math.floor(stop) + 1)}
+    lo, hi = sorted((row.origin, stop))
+    pts = {lo, hi, *range(math.ceil(lo), math.floor(hi) + 1)}
     previous = None
     for point in curve.keyframe_points:
         t = point.co.x
-        if row.origin <= t <= stop:
+        if lo <= t <= hi:
             pts.add(t)
-            if previous == "CONSTANT" and t > row.origin:
-                pts.add(max(row.origin, t - step))
+            if previous == "CONSTANT" and t > lo:
+                pts.add(max(lo, t - abs(step)))
         previous = point.interpolation
-    times = np.array(sorted(pts))
+    times = np.array(sorted(pts, reverse=step < 0))
     samples = np.clip([curve.evaluate(t) for t in times], ch.lower, ch.upper)
     if ch.integer:
         samples = np.rint(samples)
@@ -262,7 +263,12 @@ def generate(scene, row, items):
     if original:
         data = samples(original)
     else:
-        duration = (row.end - row.origin) / rate(scene) * 100 / row.stretch
+        duration = (
+            (row.end - row.origin if row.stretch > 0 else row.origin + 1 - row.first)
+            / rate(scene)
+            * 100
+            / abs(row.stretch)
+        )
         data = np.zeros((max(1, nearest(duration * RATE)), 2), dtype=np.float32)
     for e in items:
         if not e["on"]:

@@ -126,5 +126,52 @@ ch.set(0, 5 / 12)
 ch.insert(1)
 d = take(s, 1)[32, 48]
 assert d[2] > 0.8, d
+s = make_scene()
+r = engine.load(s, str(path), 0)
+
+
+from blender_ae import model
+
+
+def take_frame(t):
+    return take(s, t)[32, 48, :3]
+
+
+original = np.asarray([take_frame(i) for i in range(6)])
+print("original", original.round(2), flush=True)
+engine.change_span(s, r, Span.read(r).reverse())
+for i in [0, 2, 3, 5]:
+    result = take_frame(i)
+    print("reverse", i, result, flush=True)
+    assert np.max(abs(result - original[5 - i])) < 0.03
+engine.change_span(s, r, Span.read(r).retime(-200))
+assert r.end == 12 and r.origin == 11
+for i in [0, 1, 5, 10, 11]:
+    result = take_frame(i)
+    print("reverse slow", i, result, flush=True)
+    assert np.max(abs(result - original[(11 - i) // 2])) < 0.03
+engine.remap(s, r)
+for i in [0, 6, 11]:
+    result = take_frame(i)
+    print("reverse remap", i, result, flush=True)
+    assert np.max(abs(result - original[(11 - i) // 2])) < 0.03
+engine.remap(s, r)
+engine.change_span(s, r, Span.read(r).retime(100))
+assert r.end == 6
+model.select(s, r)
+comp = compositions.nest(s, "倒放")
+engine.change_span(s, comp, Span.read(comp).reverse())
+for i in [0, 2, 5]:
+    result = take_frame(i)
+    print("reverse comp", i, result, flush=True)
+    assert np.max(abs(result - original[5 - i])) < 0.03
+flat.toggle(s, comp)
+for i in [0, 2, 5]:
+    result = take_frame(i)
+    print("reverse flat", i, result, flush=True)
+    assert np.max(abs(result - original[5 - i])) < 0.03
+print("REVERSE MOVIE PASS", flush=True)
+
+
 print("MEDIA PASS", flush=True)
 ba.unregister()

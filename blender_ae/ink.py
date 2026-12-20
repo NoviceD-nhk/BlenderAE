@@ -37,6 +37,8 @@ def update(scene, row, fx):
     moments = sorted(set(pos.times()) | set(width.times()) | set(tint.times()))
     t0, t1 = (moments[0], moments[-1]) if moments else (row.origin, row.origin)
     n = max(2, min(16384, math.ceil((t1 - t0) * 3) + 1))
+    if per_sec < 0:
+        t0, t1 = t1, t0
     data = np.ones((2, n, 4), np.float32)
     frames = np.linspace(t0, t1, n)
     for ch, y, k in ((pos, 0, 0), (width, 0, 2), (tint, 1, 0)):

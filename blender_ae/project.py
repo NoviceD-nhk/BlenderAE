@@ -471,9 +471,8 @@ def remove(ids):
 
 def replace(scene, ids, uid):
     """Alt-drag changes the source, preserving this layer's transforms and stack."""
-    from math import ceil
-
     from . import audiofx, compositions, projected, sampling
+    from .timing import Span
 
     if len(ids) != 1 or not (item := items().get(ids[0])):
         raise ValueError("替换时请选择一项素材")
@@ -504,8 +503,10 @@ def replace(scene, ids, uid):
             raise ValueError("请用同类素材替换。图像与视频可互换，合成、纯色和音频分别替换")
         if row.remap and not duration:
             raise ValueError("时间重映射需要有时长的素材")
-        if duration and not row.remap and row.origin + duration * row.stretch / 100 <= row.first:
-            raise ValueError("新素材长度不足以保留当前裁剪，请提前入点")
+        if duration and not row.remap:
+            a, b = Span.read(row).bounds(duration)
+            if max(row.first, a) >= min(row.end, b):
+                raise ValueError("新素材长度不足以保留当前裁剪，请调整入点或出点")
         if row.obj.get("bae_audio_stack") and not (source and source.sound) and row.sound:
             raise ValueError("请为已有声音效果的图层选择有声素材")
     prepared = {}
@@ -561,9 +562,8 @@ def replace(scene, ids, uid):
         row.media_length = duration
         row.media_fps = item.fps
         if duration and not row.remap:
-            row.end = min(
-                row.end, max(row.first + 1, ceil(row.origin + duration * row.stretch / 100 - 1.0e-5))
-            )
+            a, b = Span.read(row).bounds(duration)
+            row.first, row.end = max(row.first, a), min(row.end, b)
         obj.name = item.title
         if row.obj.get("bae_audio_stack"):
             audiofx.sync(scene, row)

@@ -317,7 +317,7 @@ def update(scene, row, fx):
     CACHE.move_to_end(key)
     while len(CACHE) > 5:
         CACHE.popitem(last=False)
-    ticks = max(0.0, (frame - row.origin) * 100 / max(0.01, row.stretch) + pre * fps)
+    ticks = max(0.0, (frame - row.origin) * 100 / row.stretch + pre * fps)
     display = tuple(current(k) for k in DISPLAY)
     token = (ticks, display, bank.as_pointer())
     if tank.last_published == token and bank.has_data:

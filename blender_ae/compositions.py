@@ -127,6 +127,7 @@ def hidden_at(driver, segments, scene=None):
     symbol = "frame"
     a, b = 1.0, 0.0
     low, high = -1e12, 1e12
+    lower_open = upper_closed = False
     for i, (parent, row) in enumerate(segments):
         if (
             i > 0
@@ -142,10 +143,18 @@ def hidden_at(driver, segments, scene=None):
         # prevents 1.33333325 s * 30 from leaking frame 40 into [20,40).
         first = row.first - (frame_epsilon(row.first) if symbol != "frame" else 0)
         end = row.end - (frame_epsilon(row.end) if symbol != "frame" else 0)
-        low = max(low, (first - b) / a)
-        high = min(high, (end - b) / a)
+        # Solving first <= a*t+b < end with negative a swaps both the
+        # endpoints and their inclusion. Preserve exact cuts at subframes.
+        left, right = (first - b) / a, (end - b) / a
+        if a < 0:
+            left, right = right, left
+        if left > low or (left == low and a < 0):
+            low, lower_open = left, a < 0
+        if right < high or (right == high and a > 0):
+            high, upper_closed = right, a < 0
         if i == len(segments) - 1 or row.remap:
-            checks.append(f"({symbol}<{low:.12g} or {symbol}>={high:.12g})")
+            lop, hip = ("<=" if lower_open else "<"), (">" if upper_closed else ">=")
+            checks.append(f"({symbol}{lop}{low:.12g} or {symbol}{hip}{high:.12g})")
             if i == len(segments) - 1:
                 break
             v = driver.variables.new()
@@ -156,6 +165,7 @@ def hidden_at(driver, segments, scene=None):
             symbol = v.name
             a, b = rate(row.source), row.source.frame_start
             low, high = -1e12, 1e12
+            lower_open = upper_closed = False
         else:
             scale = rate(row.source) / rate(parent) * 100 / row.stretch
             a, b = a * scale, (b - row.origin) * scale + row.source.frame_start

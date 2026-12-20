@@ -95,6 +95,10 @@ def keyboard(ctx, event):
     if k == "ACCENT_GRAVE":
         return ("expand_all" if event.ctrl else "full",)
     if event.ctrl:
+        if k == "R" and event.alt and not event.shift:
+            return ("reverse_layer",)
+        if k == "COMMA" and event.shift != event.alt:
+            return ("stretch_edge", "in" if event.shift else "out")
         if event.shift and event.alt and k in {"E", "F"}:
             return ("repeat", "E" if k == "E" else "P")
         if event.shift and k == "E":
@@ -233,11 +237,15 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         op.original_mark = markers.lookup(ctx.scene, *cmd[1:])
         if not op.original_mark:
             return UI
-    elif k in {"bar", "trim"}:
+    elif k in {"bar", "trim", "stretch"}:
         row = p.layers[cmd[1]]
         if row.locked:
             return UI
-        rows = model.selection(ctx.scene, unlocked=True) if k == "bar" else [row]
+        if k == "stretch":
+            ui.key_selection.clear()
+            if not row.selected:
+                model.select(ctx.scene, row)
+        rows = model.selection(ctx.scene, unlocked=True) if k in {"bar", "stretch"} else [row]
         op.origins = {r.name: Span.read(r) for r in rows}
     elif k == "value":
         op.start_frame += ctx.scene.frame_subframe
@@ -468,13 +476,17 @@ def move(op, ctx, event, x, y):
         ui.drag["insert_row"] = op.target
         if y < timeline.HEAD or y > c.height - timeline.FOOT:
             do_scroll(p, c, get_scroll(p, c) + (-1 if y < timeline.HEAD else 1) * timeline.ROW)
-    elif kind in {"bar", "trim"}:
+    elif kind in {"bar", "trim", "stretch"}:
         ui.drag["timing"] = True
         delta = nearest(dx / c.track.px)
         for uid, span in op.origins.items():
             row = p.layers[uid]
             if kind == "bar":
                 new = span.shift(delta)
+            elif kind == "stretch":
+                value = span.stretch + dx * (0.1 if event.shift else 1.0)
+                sign = 1 if value >= 0 else -1
+                new = span.retime(sign * max(1, min(10000, round(abs(value), 2))))
             else:
                 side = op.cmd[2]
                 target = (span.first if side == "in" else span.end) + delta
@@ -541,7 +553,7 @@ def cancel_drag(op, ctx):
         op.curve_edit.restore(s)
     elif kind == "key" and op.retime.moved:
         op.retime.apply(s)
-    elif kind in {"bar", "trim"}:
+    elif kind in {"bar", "trim", "stretch"}:
         for uid, span in op.origins.items():
             engine.change_span(s, p.layers[uid], span)
     elif kind in {"scrub", "motion_seek"}:
@@ -640,6 +652,8 @@ def release(op, ctx, event):
             return OK
         workspace.redraw(ctx)
         return UI
+    if kind == "stretch" and not op.moved:
+        return commands.run(ctx, op.cmd, op.report)
     if kind == "value" and not op.moved:
         if op.widget:
             workspace.redraw(ctx)
@@ -682,7 +696,17 @@ def release(op, ctx, event):
         model.select(s, p.layers[args[0]])
     if kind == "mark" and not op.moved:
         s.frame_set(nearest(op.original_mark["time"]))
-    if op.moved and kind in {"value", "key", "graph_key", "graph_handle", "bar", "trim", "work", "mark"}:
+    if op.moved and kind in {
+        "value",
+        "key",
+        "graph_key",
+        "graph_handle",
+        "bar",
+        "trim",
+        "stretch",
+        "work",
+        "mark",
+    }:
         finish(ctx, sync=False)
         return OK
     workspace.redraw(ctx)
@@ -994,6 +1018,7 @@ class BAE_OT_input(bpy.types.Operator):
             "mark",
             "bar",
             "trim",
+            "stretch",
             "select",
             "scrub",
             "zoom_slider",
@@ -1111,6 +1136,7 @@ def register():
             "E",
             "L",
             "M",
+            "COMMA",
             "F",
             "SPACE",
             "PAGE_UP",

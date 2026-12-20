@@ -31,6 +31,30 @@ class Timeline(unittest.TestCase):
         with self.assertRaises(ValueError):
             a.retime(0)
 
+    def test_reversal(self):
+        s = Span(12, 108, -3, 125)
+        b = s.reverse()
+        self.assertEqual((b.first, b.end, b.stretch), (12, 108, -125))
+        self.assertEqual(b.reverse(), s)
+        for t in range(12, 108):
+            self.assertAlmostEqual(b.source(t), s.source(119 - t))
+        self.assertEqual(b.bounds(96), (3, 123))
+        self.assertEqual(s.retime(-250), s.retime(250).reverse())
+        self.assertEqual(s.retime(-250).retime(125), s)
+        self.assertEqual(Span(0, 1, 0).reverse().source(0), 0)
+        self.assertEqual(Span(10, 20, 10).retime(-200).bounds(10), (10, 30))
+
+    def test_stretch_pivots(self):
+        for s in (Span(10, 110, 5), Span(10, 110, 5).reverse()):
+            self.assertEqual(s.retime(s.stretch * 2, "out").end, 110)
+            self.assertEqual(s.stretch_edge("out", 159).end, 160)
+            self.assertEqual(s.stretch_edge("in", 80).first, 80)
+            now = s.retime(s.stretch * 1.37, "current", 50)
+            self.assertAlmostEqual(now.source(50), s.source(50))
+            self.assertEqual(now.end - now.first, 137)
+            with self.assertRaises(ValueError):
+                s.stretch_edge("in", 110)
+
     def test_timecode(self):
         self.assertEqual(clock(72, 30), "0:00:02:12")
         self.assertEqual(clock(-25, 25), "-0:00:01:00")

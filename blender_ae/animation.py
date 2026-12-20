@@ -105,6 +105,18 @@ def transform_keys(obj, pivot, scale=1.0, delta=0.0):
         if not b:
             continue
         for fc in b.fcurves:
+            if scale < 0:
+                from .keys import Point
+
+                points = [(k.co.x, Point.read(fc.array_index, k)) for k in fc.keyframe_points]
+                # The interpolation belongs to the segment leaving a key. That
+                # is the previous segment after reversing; handles swap sides.
+                for i, k in enumerate(fc.keyframe_points):
+                    j = len(points) - 1 - i
+                    time, point = points[j]
+                    point.write(k, pivot + (time - pivot) * scale + delta, scale, 1, points[j - 1][1])
+                fc.update()
+                continue
             for k in fc.keyframe_points:
                 x, left, right = k.co.x, k.handle_left.x, k.handle_right.x
                 k.co.x = pivot + (x - pivot) * scale + delta

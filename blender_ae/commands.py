@@ -830,6 +830,19 @@ def _run(ctx, cmd):
             engine.refresh(s)
         finish(ctx)
         return OK
+    elif op in {"reverse_layer", "stretch_edge"}:
+        edits = []
+        for row in model.selection(s, unlocked=True):
+            span = Span.read(row)
+            new = span.reverse() if op == "reverse_layer" else span.stretch_edge(args[0], t)
+            edits.append((row, new))
+        if not edits:
+            return UI
+        canvas.key_selection.clear()
+        for row, new in edits:
+            engine.change_span(s, row, new)
+        finish(ctx)
+        return OK
     elif op in {"in", "out", "align_in", "align_out", "align_start", "align_end"}:
         for row in model.selection(s, unlocked=True):
             span = Span.read(row)
@@ -861,7 +874,15 @@ def _run(ctx, cmd):
         if not r or not r.obj or r.locked:
             raise ValueError("请先选择一个未锁定的图层")
         if op == "remap":
-            engine.remap(s, r)
+            rows = [row for row in model.selection(s, unlocked=True) if engine.can_remap(row)]
+            if not rows:
+                raise ValueError("请选择视频、声音、序列或预合成图层")
+            # In a mixed selection a single command enables all eligible rows.
+            turn_on = not all(row.remap for row in rows)
+            for row in rows:
+                if row.remap != turn_on:
+                    engine.remap(s, row)
+            canvas.key_selection.clear()
             finish(ctx)
             return OK
         if op == "material":
@@ -996,6 +1017,7 @@ class BAE_MT_layer(bpy.types.Menu):
             ("分割图层    Ctrl Shift D", "split"),
             ("预合成    Ctrl Shift C", "nest"),
             ("时间伸缩", "stretch"),
+            ("时间反向图层    Ctrl Alt R", "reverse_layer"),
             ("编辑材质", "material"),
             ("添加自制效果", "custom"),
         ]:

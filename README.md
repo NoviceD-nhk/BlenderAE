@@ -23,7 +23,7 @@
 | --- | --- |
 | 预览与观察 | 空格播放或暂停。预览中按住中键环绕，按小键盘 0 或点「摄像机视图」回到相机。按 ~ 最大化或还原鼠标所在区域 |
 | 移动、裁剪与排序 | 拖动色条中部平移整层和关键帧，拖边缘只改入点或出点。拖图层名调整顺序。真实三维遮挡由相机和空间位置决定 |
-| 调节时长 | 点图层「伸缩」列的百分比，200% 会把时长变成两倍。右键视频、音频或预合成可启用「时间重映射」 |
+| 调节时长 | 左右拖「伸缩」列的数值或单击输入。200% 会把时长变成两倍，负数倒放。右键视频、音频或预合成可启用「时间重映射」 |
 | 选择与设置 | Ctrl 单击增减选择，Shift 单击连续选择。右键「图层设置」更名、调整父级、混合模式或轨道遮罩 |
 | 展开属性 | P 位置、S 缩放、R 旋转、A 锚点、T 不透明度。Shift 加属性键可同时展开。U 查看已打帧属性，E 查看效果，M 查看蒙版路径 |
 | 调节参数 | 左右拖动，Shift 微调，Ctrl 加大步长。单击直接输入，回车确认，Esc 取消。控件过多时在面板内滚动 |
@@ -225,6 +225,10 @@
 
 - 选中有声音的图层，按 L 显示音频电平。左右拖动分贝值、单击输入或点秒表打帧。0 dB 保留原电平，−96 dB 静音。内外预合成的电平逐级叠加，视频和预合成的扬声器开关与眼睛可分别操作。
 - 连按 LL 展开左右声道的波形。波形取自变速、时间重映射和音频效果处理后的声音，显示电平控制之前的峰值。一个预合成含多条音轨时，按每个位置的最大振幅显示，方便定位节拍。按键对照 [Adobe 快捷键表](https://helpx.adobe.com/after-effects/desktop/get-started/keyboard-shortcuts/keyboard-shortcuts-reference.html)。
+
+单击时间轴里的伸缩比例，填百分比或新持续帧数，选择保持图层入点、当前帧或图层出点。直接拖百分比时按 Shift 微调，Esc 取消。Ctrl + Shift + 逗号把入点伸缩到播放头，Ctrl + Alt + 逗号把出点伸缩到播放头。
+
+选中图层按 Ctrl + Alt + R 倒放，保持原来的入点和出点，同时反转本层的动画、效果关键帧和声音。再按一次恢复方向。对已经裁过的图层也只反转当前区间。正常速度下的一段 6 帧素材倒放时依次显示第 5、4、3、2、1、0 帧。参考 [Adobe 时间伸缩和反向播放说明](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/time-stretching-and-time-remapping/time-stretching-time-remapping.html)。
 
 右键音频、视频或预合成，开启「时间重映射」。设两个关键帧的值从 2 秒变到 0 秒，声音和画面一起倒放。连续两个值相同，停帧段保持安静。曲线越陡音高越高，参照 [Adobe 时间重映射说明](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/time-stretching-and-time-remapping/time-stretching-time-remapping.html)。
 

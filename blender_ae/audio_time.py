@@ -61,6 +61,9 @@ def describe(row, move=0):
 
 
 def linear(row):
+    # Blender's native strip rate never reverses its sample order.
+    if row.stretch < 0:
+        return False
     if not row.remap:
         return True
     fc = curve(row)
@@ -81,12 +84,13 @@ def lookup(row):
     """Linear keys are exact. Sample curved segments at subframe spacing,
     keeping both sides of a hold without interpolating across its jump."""
     f = curve(row)
+    shift = 1 if row.stretch < 0 else 0
+    start, end = row.first - shift, row.end - shift
     if f and (f.modifiers or f.sampled_points):
-        x = np.linspace(row.first, row.end, max(2, (row.end - row.first) * 16 + 1))
+        x = np.linspace(start, end, max(2, (end - start) * 16 + 1))
         return x, np.fromiter((f.evaluate(t) for t in x), float, count=len(x))
     if not f or not f.keyframe_points:
         return np.array([0.0]), np.array([float(row.obj.get("bae_seconds", 0.0))])
-    start, end = row.first, row.end
     keys = list(f.keyframe_points)
     samples = {float(start): f.evaluate(start), float(end): f.evaluate(end)}
     for i, k in enumerate(keys):
@@ -115,6 +119,10 @@ def positions(rows, frames):
     active = np.ones(len(frames), dtype=bool)
     for fps, first, end, origin, factor, mapping, start in rows:
         active &= (frames >= first) & (frames < end)
+        # The image plays its final frame at end-1. Continuous audio at that
+        # image starts at the far boundary of the frame and runs to its start.
+        if factor < 0:
+            frames = frames - 1
         if mapping is None:
             seconds = (frames - origin) * factor
         else:

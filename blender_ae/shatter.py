@@ -203,12 +203,13 @@ def digest(value):
 def sampling(channels, first, speed, length):
     curves = {name: ch.fcurves() for name, ch in channels.items()}
     defaults = {name: ch.values() for name, ch in channels.items()}
-    last = max(
+    last = (max if speed > 0 else min)(
         (point.co.x for curveset in curves.values() for f in curveset for point in f.keyframe_points),
         default=first,
     )
-    count = max(0, min(ceil(last - first), ceil(length)))
-    times = np.linspace(0, count, min(count, 3600) + 1)
+    sign = 1 if speed > 0 else -1
+    count = max(0, min(ceil((last - first) * sign), ceil(length)))
+    times = np.linspace(0, count * sign, min(count, 3600) + 1)
     for d in times:
 
         def val(key):
@@ -302,7 +303,12 @@ def update(scene, row, mod):
         gradient = (image[v, u, :3] @ np.array([0.2126, 0.7152, 0.0722])).clip(0, 1)
         if value("反转渐变"):
             gradient = 1 - gradient
-    timeline = sampling({k: channels[k] for k in COLLISIONS}, row.origin, speed, row.end - row.origin)
+    timeline = sampling(
+        {k: channels[k] for k in COLLISIONS},
+        row.origin,
+        speed,
+        row.end - row.origin if speed > 0 else row.origin + 1 - row.first,
+    )
     when, vel = fracture.impacts(points, ids, centers, locked, gradient, timeline)
     attr(mesh, BIRTH, "FLOAT", when[ids])
     attr(mesh, V, "FLOAT_VECTOR", vel[ids])

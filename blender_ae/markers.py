@@ -34,7 +34,8 @@ def marks(row=None, scene=None):
     if row:
         for m in active:
             m["time"] = row.origin + m["time"] * row.stretch / 100.0
-            m["duration"] = m["duration"] * row.stretch / 100.0
+            m["duration"] = m["duration"] * abs(row.stretch) / 100.0
+        active.sort(key=lambda m: m["time"])
     return active
 
 
@@ -48,7 +49,7 @@ def write(scene, uid, time, comment="", duration=0, color=0, key="", *, replace=
     owner = row.obj if row else scene
     items = read(owner)
     local = Span.read(row).source(time) if row else time
-    duration = duration * 100.0 / row.stretch if row else duration
+    duration = duration * 100.0 / abs(row.stretch) if row else duration
     clash = next((m for m in items if abs(m["time"] - local) < 0.001 and m["id"] != key), None)
     if clash and not replace:
         return None

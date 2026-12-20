@@ -17,6 +17,16 @@ def rate(scene):
     return scene.render.fps / scene.render.fps_base
 
 
+def frame_epsilon(frame):
+    """Seconds stored as floats can lie one ULP below a frame boundary."""
+    return max(1.0e-5, min(0.01, abs(frame) * 2**-23))
+
+
+def snap_frame(t):
+    f = nearest(t)
+    return f if abs(t - f) <= frame_epsilon(t) else t
+
+
 def clock(frame, fps):
     n = max(1, round(fps))
     seconds, ff = divmod(abs(nearest(frame)), n)

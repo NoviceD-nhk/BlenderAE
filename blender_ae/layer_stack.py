@@ -488,7 +488,7 @@ def zero(t):
     return n.outputs[0]
 
 
-def blend(t, g, mode, back, front, combined=None, atop=False, path=()):
+def blend(t, g, mode, back, front, combined=None, atop=False, path=(), scene=None):
     if not back:
         if mode == "NORMAL" and not atop:
             return front
@@ -506,7 +506,7 @@ def blend(t, g, mode, back, front, combined=None, atop=False, path=()):
         t.links.new(coord.outputs["Pixel"], sep.inputs[0])
         n = materials.node(t, "ShaderNodeValue", -940, -900)
         clock = n.outputs[0].driver_add("default_value").driver
-        clock.expression = compositions.driver_clock(clock, [(r.id_data, r) for r in path])
+        clock.expression = compositions.driver_clock(clock, [(r.id_data, r) for r in path], scene)
         inputs = (sep.outputs[0], sep.outputs[1], n.outputs[0])
     kwargs = {"position": inputs} if inputs else {}
     sockets = mixmath.emit(mode, g, rgba(t, back), rgba(t, front), combined=combined, atop=atop, **kwargs)
@@ -523,7 +523,7 @@ def coverage_gate(t, part, scene, result, back):
     n = materials.node(t, "CompositorNodeSwitch", result.node.location.x + 220, 0)
     gate = n.inputs["Switch"]
     driver = gate.driver_add("default_value").driver
-    hidden = compositions.hidden_at(driver, [(r.id_data, r) for r in (*part.path, row)])
+    hidden = compositions.hidden_at(driver, [(r.id_data, r) for r in (*part.path, row)], scene)
     driver.expression = f"not ({hidden})"
     t.links.new(back or zero(t), n.inputs["Off"])
     t.links.new(result, n.inputs["On"])
@@ -599,10 +599,10 @@ def compile_nodes(scene, t, parts, views):
             if clip.only:
                 continue
             top = source(clip, front.node.location.x, -1050)
-            node = blend(t, g, clip.mode, front, top, atop=True, path=clip.path)
+            node = blend(t, g, clip.mode, front, top, atop=True, path=clip.path, scene=scene)
             front = coverage_gate(t, clip, scene, node, front)
         combined = read(-part.index, x, -1030) if part.depth else None
-        result = blend(t, g, part.mode, back, front, combined, part.atop, part.path)
+        result = blend(t, g, part.mode, back, front, combined, part.atop, part.path, scene)
         back = coverage_gate(t, part, scene, result, back)
     if back:
         out = materials.node(t, "NodeGroupOutput", back.node.location.x + 255, 0)

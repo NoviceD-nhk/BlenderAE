@@ -11,7 +11,7 @@ import math
 import bpy
 
 from . import animation, canvas, engine, model, workspace
-from .timing import Span, nearest, rate
+from .timing import Span, frame_epsilon, nearest, rate, snap_frame
 
 TAG = "bae_proxy"
 
@@ -22,7 +22,8 @@ def sample(scene, row, t):
     if row.remap:
         fc = animation.channels(row)["M"].fcurves()
         seconds = fc[0].evaluate(t) if fc else row.obj.get("bae_seconds", 0.0)
-    return row.source.frame_start + seconds * rate(row.source)
+    t = row.source.frame_start + seconds * rate(row.source)
+    return snap_frame(t) if row.remap else t
 
 
 def local_time(path, t):
@@ -78,28 +79,48 @@ def write_time(strip, path):
     fc.update()
 
 
-def driver_clock(driver, path):
+def clock_target(scene, path, index):
+    """Find the remap property evaluated at this occurrence's local time.
+    In a nested render the enclosing surface lives in the host scene.
+    The source object alone would use the editor playhead for every copy.
+    """
+    if not index:
+        return path[0][1].obj
+    root = path[0][1].name
+    route = "/".join(r.name for _, r in path[1 : index + 1])
+    host = scene or path[0][0]
+    while host:
+        for obj in host.objects:
+            if obj.get(TAG) == root and obj.get("bae_route") == route and not obj.get("bae_audio_only"):
+                return obj
+        host = host.get("bae_host_scene")
+    return path[index][1].obj
+
+
+def driver_clock(driver, path, scene=None):
     engine.clear_variables(driver)
-    expr = "frame"
+    # Collapse consecutive linear maps. The last remap is already evaluated
+    # in the accumulated time of all its parents by the proxy's NLA strip.
+    symbol = "frame"
+    scale, offset = 1.0, 0.0
     for i, (sc, r) in enumerate(path):
         if r.remap:
-            v = driver.variables.new()
-            v.name = f"t{i}"
-            v.type = "SINGLE_PROP"
-            v.targets[0].id = r.obj
-            v.targets[0].data_path = '["bae_seconds"]'
-            expr = f"({v.name}*{rate(r.source):.9g}+{r.source.frame_start})"
+            engine.bind(driver, clock_target(scene, path, i), '["bae_seconds"]', "source_time")
+            symbol = "source_time"
+            scale, offset = rate(r.source), r.source.frame_start
         else:
-            scale = rate(r.source) / rate(sc) * 100 / r.stretch
-            expr = f"(({expr}-{r.origin:.9g})*{scale:.10g}+{r.source.frame_start})"
-    return expr
+            k = rate(r.source) / rate(sc) * 100 / r.stretch
+            scale, offset = scale * k, (offset - r.origin) * k + r.source.frame_start
+    if scale == 1 and offset == 0:
+        return symbol
+    return f"({symbol}*{scale:.12g}{offset:+.12g})"
 
 
 def permitted(scene, row):
     return row.enabled and (row.solo or not any(r.solo and r.kind != "CAMERA" for r in scene.bae.layers))
 
 
-def hidden_at(driver, segments):
+def hidden_at(driver, segments, scene=None):
     """Return a visibility expression in the occurrence's parent clock."""
     # Flatten affine time maps so deep nesting keeps a small expression.
     checks = []
@@ -117,16 +138,20 @@ def hidden_at(driver, segments):
         if not row.stage and not row.is_matte and not permitted(parent, row):
             checks = ["True"]
             break
-        low = max(low, (row.first - b) / a)
-        high = min(high, (row.end - b) / a)
+        # Compare integer cuts with the same tolerance as sample(). This
+        # prevents 1.33333325 s * 30 from leaking frame 40 into [20,40).
+        first = row.first - (frame_epsilon(row.first) if symbol != "frame" else 0)
+        end = row.end - (frame_epsilon(row.end) if symbol != "frame" else 0)
+        low = max(low, (first - b) / a)
+        high = min(high, (end - b) / a)
         if i == len(segments) - 1 or row.remap:
-            checks.append(f"({symbol}<{low:.10g} or {symbol}>={high:.10g})")
+            checks.append(f"({symbol}<{low:.12g} or {symbol}>={high:.12g})")
             if i == len(segments) - 1:
                 break
             v = driver.variables.new()
             v.name = f"src{i}"
             v.type = "SINGLE_PROP"
-            v.targets[0].id = row.obj
+            v.targets[0].id = clock_target(scene, segments, i)
             v.targets[0].data_path = '["bae_seconds"]'
             symbol = v.name
             a, b = rate(row.source), row.source.frame_start
@@ -139,6 +164,7 @@ def hidden_at(driver, segments):
 
 def visible_driver(obj, path, sc, child):
     segments = path + [(sc, child)]
+    scene = obj.users_scene[0] if obj.users_scene else path[0][0]
     hide_surface = child.kind == "COMP" and not child.stage and obj.type == "MESH"
     if child.kind == "ADJUST":
         from . import adjustment
@@ -147,13 +173,13 @@ def visible_driver(obj, path, sc, child):
         socket = t.nodes["BA.Result"].inputs[0]
         driver = socket.driver_add("default_value").driver
         engine.bind(driver, obj, "color[3]", "amount")
-        driver.expression = f"0 if ({hidden_at(driver, segments)}) else amount"
+        driver.expression = f"0 if ({hidden_at(driver, segments, scene)}) else amount"
         hide_surface = not obj.get("bae_mask_pass")
     for attr in ("hide_render", "hide_viewport"):
         d = engine.driver_for(obj, attr) or obj.driver_add(attr)
         driver = d.driver
         engine.clear_variables(driver)
-        driver.expression = "True" if hide_surface else hidden_at(driver, segments)
+        driver.expression = "True" if hide_surface else hidden_at(driver, segments, scene)
     obj.update_tag()
 
 
@@ -272,7 +298,7 @@ def update_media(scene, path, child, obj):
         if n:
             u = n.image_user
             d = u.driver_add("frame_offset").driver
-            value = driver_clock(d, path)
+            value = driver_clock(d, path, scene)
             scale = child.media_fps / rate(path[-1][1].source) * 100 / child.stretch
             value = f"({value}-{child.origin:.9g})*{scale:.9g}"
             if child.remap:

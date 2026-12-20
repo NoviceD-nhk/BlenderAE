@@ -280,7 +280,11 @@ def create(
 
 def sound_strip(scene, r):
     seq = scene.sequence_editor
-    return seq.strips.get(r.sound) if r.sound and seq else None
+    strip = seq.strips.get(r.sound) if r.sound and seq else None
+    # Older files may contain an empty one-frame placeholder for a silent video.
+    if strip and r.kind == "MOVIE" and (not strip.sound or strip.sound.channels == "INVALID"):
+        return None
+    return strip
 
 
 def attach_audio(scene, obj, filepath, first):
@@ -290,6 +294,12 @@ def attach_audio(scene, obj, filepath, first):
     if not track:
         raise ValueError("没有空闲音频通道")
     strip = seq.strips.new_sound("BA · " + obj.name, filepath, track, first)
+    if not strip.sound or strip.sound.channels == "INVALID":
+        silent = strip.sound
+        seq.strips.remove(strip)
+        if silent and not silent.users:
+            bpy.data.sounds.remove(silent)
+        raise ValueError("素材没有可读取的音轨")
     strip.show_waveform = True
     # Match layer time. Pitch correction inserts a moving transient delay.
     strip.pitch_correction = False

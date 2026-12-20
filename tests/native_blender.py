@@ -71,15 +71,32 @@ branch.objects.unlink(cube)
 other.objects.unlink(cube)
 blending.set_blend(cube, "DIFFERENCE")
 near(abs(bottom - top))
+# A later Layout addition in two local collections must remain deletable after saving.
+local = bpy.data.objects.new("布局新增", None)
+branch.objects.link(local)
+s.collection.objects.link(local)
+assert engine.sync_layout(bpy.context)
+local_uid = next(r.name for r in s.bae.layers if r.obj == local)
 save = str(WORK / "场景集合.blend")
 bpy.ops.wm.save_as_mainfile(filepath=save)
 bpy.ops.wm.open_mainfile(filepath=save)
 s = p.scene = bpy.context.scene
 cube = s.bae.layers[uid].obj
+engine.delete(s, s.bae.layers[local_uid])
+assert "布局新增" not in bpy.data.objects
 near(abs(bottom - top))
 engine.delete(s, s.bae.layers[uid])
 assert not s.bae.pass_links[:] and set(cube.users_collection) == {s.collection}
 assert len(cube.modifiers) == 1 and cube.active_material.name == "原生材质"
 near(top)
 assert not layer_stack.current(s)
+assert not engine.sync_layout(bpy.context)
+# Sharing a Layout object after it was first synced must not delete it in another scene.
+shared = bpy.data.objects.new("跨场景物体", None)
+s.collection.objects.link(shared)
+assert engine.sync_layout(bpy.context)
+bpy.data.scenes["未使用插件的场景"].collection.objects.link(shared)
+engine.delete(s, next(r for r in s.bae.layers if r.obj == shared))
+assert shared.name in bpy.data.scenes["未使用插件的场景"].objects
+assert not engine.sync_layout(bpy.context)
 p.finish("native")

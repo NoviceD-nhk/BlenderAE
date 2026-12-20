@@ -66,6 +66,8 @@ class BAELayer(bpy.types.PropertyGroup):
     hidden_props: StringProperty()
     solo_props: StringProperty()
     managed: BoolProperty(default=True)
+    # Older files do not distinguish Layout additions from adopted scene objects.
+    layout_added: BoolProperty(default=False, options={"HIDDEN"})
     # Mirror visibility only for properties which are not already animated.
     vis_channels: StringProperty()
     initial_hide: BoolProperty()

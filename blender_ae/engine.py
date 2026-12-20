@@ -141,7 +141,8 @@ def sync_layout(ctx):
         # New cameras are added after the active shot so a trip through Layout
         # does not take over the composition camera unexpectedly.
         kind = native_kind(obj)
-        add_row(scene, obj, kind, managed=False, index=len(rows) if kind == "CAMERA" else 0)
+        row = add_row(scene, obj, kind, managed=False, index=len(rows) if kind == "CAMERA" else 0)
+        row.layout_added = True
     chosen = [r.name for r in rows if r.obj in selected and not r.locked]
     focus = next((r.name for r in rows if r.obj == active and r.name in chosen), None)
     model.select_ids(scene, chosen or before, focus=focus, sync=False)
@@ -848,6 +849,12 @@ def detach(row):
         obj.hide_select = row.initial_lock
 
 
+def can_delete_layout_object(row):
+    # Removing an object datablock unlinks it everywhere. Recheck scene users at deletion.
+    obj = row.obj
+    return row.layout_added and obj is not None and not obj.library and obj.users_scene == (row.id_data,)
+
+
 def delete(scene, row):
     if row.locked:
         raise ValueError("请先解锁图层")
@@ -867,7 +874,9 @@ def delete(scene, row):
         strip.driver_remove("volume")
         scene.sequence_editor.strips.remove(strip)
         audiofx.drop(old)
-    obj, owned = row.obj, row.managed
+    obj = row.obj
+    remove_layout = can_delete_layout_object(row)
+    owned = row.managed or remove_layout
     if row.kind == "CAMERA" and obj and obj.get("bae_tracked_source"):
         from . import camera_solve
 
@@ -897,7 +906,9 @@ def delete(scene, row):
     p.layers.remove(i)
     if owned and obj:
         collections = list(obj.users_collection)
-        if len(collections) == 1 and collections[0].get("bae_objects") and len(obj.users_scene) == 1:
+        if remove_layout or (
+            len(collections) == 1 and collections[0].get("bae_objects") and len(obj.users_scene) == 1
+        ):
             from . import warp
 
             warps = [

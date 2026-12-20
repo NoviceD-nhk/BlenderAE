@@ -1174,7 +1174,14 @@ class BAE_MT_layer(bpy.types.Menu):
             if deform.pin_modifier(r.obj):
                 l.operator("bae.action", text="移除全部图钉").action = "clear_pins"
         l.separator()
-        label = "删除图层" if r.managed else "移出时间轴，保留原物体"
+        targets = model.selection(ctx.scene, unlocked=True)
+        remove = [row.managed or engine.can_delete_layout_object(row) for row in targets]
+        if not any(remove):
+            label = "移出时间轴，保留原物体"
+        elif not all(remove):
+            label = "删除图层，保留受保护的原物体"
+        else:
+            label = "删除图层和物体" if any(row.layout_added for row in targets) else "删除图层"
         l.operator("bae.action", text=label).action = "delete"
 
 

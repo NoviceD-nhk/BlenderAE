@@ -11,9 +11,9 @@ import bpy
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "tests"))
 runpy.run_path(str(root / "tools/launch.py"))
+from ui_events import press, wait_hit
 
 from blender_ae import (
-    engine,
     model,
     paint,
     workspace,
@@ -107,15 +107,29 @@ def run():
     bpy.data.objects.remove(lamp, do_unlink=True)
     C.view_layer.objects.active = cube
     cube.select_set(True)
+    # Give the scripted native edits the undo step a Layout operation would create.
+    bpy.ops.ed.undo_push(message="布局添加与重命名")
     yield from enter(root_workspace)
     check()
     assert len(p.layers) == 2 and find(cube).title == "新名称" and model.active(s).obj == cube
-    engine.delete(s, find(cube))
-    assert cube.name in s.objects
+    uid, name = find(cube).name, cube.name
+    xy = yield from wait_hit(("select", uid))
+    yield from press("DEL", xy)
+    assert uid not in p.layers and name not in s.objects and name not in bpy.data.objects
+    assert not p.detached_objects[:]
     yield from enter(native)
+    assert name not in C.scene.objects
     yield from enter(root_workspace)
     check()
-    assert len(p.layers) == 1 and set(s.objects) == base | {cube, helper}
+    assert len(p.layers) == 1 and set(s.objects) == base | {helper}
+    yield from press("Z", xy, ctrl=True)
+    yield 0.7
+    s = C.scene
+    p = s.bae
+    restored = s.objects[name]
+    assert find(restored).layout_added and restored.modifiers[0].name == "圆角"
+    assert restored.active_material.name == "保留原材质"
+    assert not paint.errors, paint.errors
     print("LAYOUTSYNC PASS", flush=True)
 
 

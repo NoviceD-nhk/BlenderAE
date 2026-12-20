@@ -166,6 +166,15 @@ class Canvas:
         self.vertices.extend(((a, b), (a, d), (c, d), (a, b), (c, d), (c, b)))
         self.colors.extend((rgba(color),) * 6)
 
+    def gradient(self, x, y, w, h, left, right):
+        top, bottom = max(self.top, y), min(self.bottom, y + h)
+        if bottom <= top or w <= 0:
+            return
+        a, b = x * self.scale, self.px_height - top * self.scale
+        c, d = (x + w) * self.scale, self.px_height - bottom * self.scale
+        self.vertices.extend(((a, b), (a, d), (c, d), (a, b), (c, d), (c, b)))
+        self.colors.extend((left, left, right, left, right, right))
+
     def polygon(self, coords, color):
         points = [(x * self.scale, self.px_height - y * self.scale) for x, y in coords]
         col = rgba(color)

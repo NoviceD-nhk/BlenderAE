@@ -9,6 +9,7 @@ from . import materials
 from .deform import Graph, new_socket
 
 ALPHA = {
+    "CHANNEL_INVERT",
     "KEY",
     "KEY_DIFF",
     "KEY_RANGE",
@@ -317,8 +318,6 @@ def tone(g):
     k = g.kind
     param = g.parameter
     src = g.color
-    if k == "EXPOSURE":
-        return g.scale(src, g.pow(2, param("曝光度", 0.55, -15, 15)))
     if k == "GAIN":
         lifted = g.vec("ADD", src, g.combine(*([param("基底", 0.03, -1, 1)] * 3)))
         return g.scale(
@@ -902,6 +901,10 @@ def build(kind):
     )
     t = bpy.data.node_groups.new(name, "ShaderNodeTree")
     try:
+        from . import basic_color
+
+        if kind in basic_color.ALIAS:
+            return basic_color.build(t, kind)
         g = Shader(t, kind)
         if kind in WIPES:
             result = wipe(g)

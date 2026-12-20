@@ -113,7 +113,7 @@ def property_rows(r):
         return []
     props = list(animation.channels(r).items())
     if "E" in r.expanded or "U" in r.expanded:
-        props += list(materials.controls(r.obj))
+        props += list(materials.controls(r.obj, shown="U" not in r.expanded))
     if "U" in r.expanded:
         return [(k, v) for k, v in props if v.fcurves()]
 

@@ -252,7 +252,7 @@ def rewire(obj, stack):
         alpha = mult.outputs[0] if mult else t.nodes["BA.Info"].outputs["Alpha"]
         post = t.nodes.get("BA.LayerOpacity")
         neutral = t.nodes.get("BA.SourceAlpha")
-        if simulation or any(n.node_tree.get("bae_filter") for n in stack):
+        if simulation or any(n.node_tree.get("bae_alpha") for n in stack):
             if not post:
                 post = node(t, "ShaderNodeMath", 32, -270, "LayerOpacity")
                 post.operation = "MULTIPLY"
@@ -483,7 +483,7 @@ def make_control(socket, attr, name, kind, interface=None):
         )
 
 
-def fx_controls(n):
+def fx_controls(n, *, shown=False):
     uid = n["bae_fx"]
     ports = {s.identifier: s for s in n.node_tree.interface.items_tree if s.item_type == "SOCKET"}
     for socket in n.inputs:
@@ -493,7 +493,12 @@ def fx_controls(n):
             socket, "default_value", tr(socket.name), socket.type, ports.get(socket.identifier)
         )
         if ch:
-            if n.node_tree.get("bae_signal"):
+            if n.node_tree.get("bae_basic_color"):
+                from . import basic_color
+
+                if not basic_color.decorate(n, socket, ch, shown):
+                    continue
+            elif n.node_tree.get("bae_signal"):
                 from . import sound_view
 
                 sound_view.decorate(ch)
@@ -735,7 +740,7 @@ def mod_controls(m):
         )
 
 
-def controls(obj):
+def controls(obj, *, shown=False):
     from .physics import rig_controls
 
     if obj and obj.get("bae_controllers"):
@@ -758,7 +763,7 @@ def controls(obj):
             from . import paths
 
             yield from paths.controls(obj, n)
-        yield from fx_controls(n)
+        yield from fx_controls(n, shown=shown)
 
 
 def change(obj, uid, action):

@@ -100,6 +100,14 @@
 - 蒙版模式、羽化、不透明度与动画都能改变作用范围。调「效果不透明度」只混合这个效果的处理前后画面，可以左右拖数值、点击输入或按秒表打帧。
 - 这里适用于材质节点中的图像效果。颜色和透明度按覆盖比例混合，坐标扭曲按比例改变采样位置。几何修改器、音频和调整图层的效果栈暂未接入这组控件。
 
+## 通道和颜色校正
+
+这些效果都可以直接拖到素材上。需要同时调整下方多层时再使用调整图层。
+
+- 「反相」可选 RGB、HLS、YIQ 各分量及 Alpha。将「与原始图像混合」拖至 100% 恢复原图。Alpha 选项只反转素材透明度，图层自身的 T 不透明度仍在效果后生效。见 [Adobe 通道效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/channel-effects.html)。
+- [色相/饱和度](docs/色相和饱和度.png)的「通道控制」可选主通道或六个色域。转动圆盘或直接输入角度。选择单个色域后，上方色带表示输入，下方显示调整结果。两条竖线控制范围，两边三角形调节羽化。展开「通道范围」也可逐项输入角度和打帧。打开「彩色化」可给灰度画面着色。
+- 「黑色和白色」按六个色域混合灰度并支持「淡色」。「亮度和对比度」出厂值均为 0。「曝光度」按档位调节主通道或独立 RGB，支持偏移和灰度系数。默认使用 Blender 的线性工作值，勾选「不使用线性光转换」时按 sRGB 编码近似。参数含义参考 [Adobe 颜色校正说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)，亮度曲线、色域权重和色彩空间运算是本地近似。
+
 ## 颜色查找表与滤镜
 
 双击「应用颜色 LUT」会打开文件选择器。支持 .cube、.3dl、.look 和 .csp。重新选择时点效果控件里的「选择 LUT」。使用 Blender 5.3 自带的 OpenColorIO 读取文件，在 0 到 1 的区间生成 64³ 个浮点采样并打包进 .blend。可以选 sRGB 或线性取样，超范围输入和突变曲线可能与原始查找表有差别。「PS 任意映射」读取 1、3、4 通道的 8 位 .amp，支持相位和 Alpha。Cineon 采用 [10 位对数转换](https://colour.readthedocs.io/en/latest/generated/colour.models.log_encoding_Cineon.html)，默认黑场 95，白场 685。

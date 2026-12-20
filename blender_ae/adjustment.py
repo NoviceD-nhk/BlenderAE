@@ -5,12 +5,17 @@ import bpy
 
 from . import animation, catalog, materials, model
 
+LEGACY = {key: materials.LIBRARY[key] for key in ("BRIGHT", "HUE", "MONO", "INVERT")}
 PRESETS = {
     "BLUR": ("模糊和锐化", "高斯模糊", "cloud"),
     "GLOW": ("风格化", "辉光", "sun"),
     "BLOOM": ("风格化", "泛光", "sun"),
     "EXPOSURE": ("颜色校正", "曝光度", "curve"),
-    **{key: materials.LIBRARY[key] for key in ("BRIGHT", "HUE", "MONO", "INVERT", "CUSTOM")},
+    **{
+        catalog.FX[code]: (catalog.RECORDS[code].category, catalog.RECORDS[code].label, "SHADERFX")
+        for code in ("E06.04", "E06.22", "E06.03", "E04.06")
+    },
+    "CUSTOM": materials.LIBRARY["CUSTOM"],
     **{
         k: (catalog.RECORDS[code].category, catalog.RECORDS[code].label, "SEQ_STRIP_MODIFIER")
         for code, k in catalog.COMPOSITOR.items()
@@ -235,7 +240,15 @@ def rewire(obj, stack):
 
 
 def group(kind):
-    t, src, out = make(PRESETS[kind][1] if kind != "CUSTOM" else "自制合成效果")
+    from . import basic_color
+
+    t, src, out = make((PRESETS.get(kind) or LEGACY.get(kind))[1] if kind != "CUSTOM" else "自制合成效果")
+    if kind in basic_color.ALIAS:
+        try:
+            return basic_color.build(t, kind, src, out)
+        except Exception:
+            bpy.data.node_groups.remove(t)
+            raise
 
     def param(name, inp, value, lo, hi):
         slot = t.interface.new_socket(name=name, in_out="INPUT", socket_type="NodeSocketFloat")
@@ -261,7 +274,6 @@ def group(kind):
             "HUE": "CompositorNodeHueSat",
             "MONO": "CompositorNodeHueSat",
             "INVERT": "CompositorNodeInvert",
-            "EXPOSURE": "CompositorNodeExposure",
         }[kind]
         n = materials.node(t, kind_node, -30, 120)
         t.links.new(src.outputs[0], n.inputs[0])
@@ -278,8 +290,6 @@ def group(kind):
             param("对比度", n.inputs["Contrast"], 10, -100, 100)
         elif kind == "INVERT":
             param("强度", n.inputs["Factor"], 1, 0, 1)
-        elif kind == "EXPOSURE":
-            param("曝光度", n.inputs["Exposure"], 0.5, -10, 10)
         elif kind == "HUE":
             param("色相", n.inputs["Hue"], 0.55, 0, 1)
             param("饱和度", n.inputs["Saturation"], 1, 0, 2)
@@ -291,7 +301,7 @@ def group(kind):
 
 
 def add(obj, kind):
-    if kind not in PRESETS:
+    if kind not in PRESETS and kind not in LEGACY:
         raise ValueError("该效果需要普通画面图层")
     t = tree(obj)
     stack = materials.effects(obj)

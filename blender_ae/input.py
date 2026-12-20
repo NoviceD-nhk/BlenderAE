@@ -156,6 +156,10 @@ def keyboard(ctx, event):
 
 def start_drag(op, ctx, event, c, cmd, x, y):
     p = ctx.scene.bae
+    op.widget = None
+    if cmd[0] in {"dial", "range_stop"}:
+        op.widget = (cmd[0], *cmd[4:])
+        cmd = ("value", *cmd[1:4])
     op.cmd = cmd
     op.start_x, op.start_y = x, y
     op.last_x, op.last_y = x, y
@@ -200,6 +204,11 @@ def start_drag(op, ctx, event, c, cmd, x, y):
             ch = toolbar.setting(p, cmd[2])
         op.val = ch.values()[ch.indices.index(cmd[3])]
         op.step = ch.step
+        if op.widget:
+            if ch.drivers(cmd[3]):
+                return UI
+            op.origin_angle = ch.lower
+            ui.drag["band"] = cmd[2]
         op.temp = op.val
         op.animated = bool(ch.fcurves())
         op.oldkeys = {
@@ -339,9 +348,14 @@ def move(op, ctx, event, x, y):
 
         project_ops.move(op, ctx, event)
     elif kind == "value":
-        scale = 0.1 if event.shift else (10 if event.ctrl else 1)
-        op.temp += (x - op.last_x) * op.step * scale
-        write_value(op, ctx, op.temp)
+        if op.widget:
+            from . import tone_widgets
+
+            write_value(op, ctx, tone_widgets.drag(op, event, x, y))
+        else:
+            scale = 0.1 if event.shift else (10 if event.ctrl else 1)
+            op.temp += (x - op.last_x) * op.step * scale
+            write_value(op, ctx, op.temp)
     elif kind == "mark":
         m = op.original_mark
         frame = nearest(m["time"] + dx / c.track.px)
@@ -532,6 +546,9 @@ def release(op, ctx, event):
             return UI
         return commands.run(ctx, ("select_none",), op.report)
     if kind == "value" and not op.moved:
+        if op.widget:
+            workspace.redraw(ctx)
+            return UI
         op.entry = True
         ui.typing.update(cmd=op.cmd, text=f"{op.val:.6g}", replace=True)
         workspace.redraw(ctx)
@@ -772,6 +789,8 @@ class BAE_OT_input(bpy.types.Operator):
             "key",
             "graph_key",
             "graph_handle",
+            "dial",
+            "range_stop",
             "value",
             "scroll",
             "divider",

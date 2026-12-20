@@ -258,7 +258,10 @@ def draw_right(c, ctx):
                     if key in catalog.RECORDS:
                         item_info = catalog.RECORDS[key]
                         footer = item_info.alias + " · " + status
+                from . import basic_color
+
                 kind = catalog.FX.get(key, key)
+                kind = basic_color.ALIAS.get(kind, kind)
                 if area:
                     c.icon(26, cy, icons.node(key), tint, 13.5)
                 elif key in catalog.VECTORS:
@@ -402,10 +405,13 @@ def inspector(c, ctx, r):
                 list(materials.mod_controls(m)),
             )
         )
-    from . import fx_mix
+    from . import basic_color, fx_mix
 
     composite_effects = {}
+    hue_effects = {}
     for n in materials.effects(obj):
+        if n.get("kind") == "HUE_BANDS" and n.node_tree.get("bae_basic_color"):
+            hue_effects[n["bae_fx"]] = n
         if fx_mix.supported(n):
             composite_effects[n["bae_fx"]] = n
         if n.get("kind", "").startswith("MARK_"):
@@ -432,10 +438,10 @@ def inspector(c, ctx, r):
                 n["bae_fx"],
                 n.label or n.name,
                 not n.mute,
-                icons.EFFECT.get(n.get("kind"), "SHADERFX"),
+                icons.EFFECT.get(basic_color.ALIAS.get(n.get("kind"), n.get("kind")), "SHADERFX"),
                 True,
                 materials.edited(n),
-                inputs + list(materials.fx_controls(n)),
+                inputs + list(materials.fx_controls(n, shown=True)),
             )
         )
     if not items and not obj.get("bae_cine"):
@@ -626,6 +632,13 @@ def inspector(c, ctx, r):
                         c, w - 14 - value_width, y + 10, value_width, r, tag, ch, 0, ch.values()[0], CARD
                     )
             y += 20
+            if uid in hue_effects and not ch.added:
+                from . import tone_widgets
+
+                if ch.label.endswith("色相"):
+                    y = tone_widgets.wheel(c, r, tag, ch, y, w)
+                if ch.label.endswith("亮度") and ch.label != "着色亮度":
+                    y = tone_widgets.scales(c, r, hue_effects[uid], y, w)
             if vector:
                 if y >= c.top - 3 and y < c.bottom - 8:
                     span = (w - 29) / len(ch.indices)

@@ -436,6 +436,11 @@ def inspector(c, ctx, r):
 
             inputs.extend(paths.controls(obj, n))
             path_effects[n["bae_fx"]] = n.get("kind")
+        controls = inputs + list(materials.fx_controls(n, shown=True))
+        if n.node_tree.get("bae_keyer"):
+            from . import keylight
+
+            controls = list(keylight.ordered(controls))
         items.append(
             (
                 "图层效果",
@@ -445,7 +450,7 @@ def inspector(c, ctx, r):
                 icons.EFFECT.get(basic_color.ALIAS.get(n.get("kind"), n.get("kind")), "SHADERFX"),
                 True,
                 materials.edited(n),
-                inputs + list(materials.fx_controls(n, shown=True)),
+                controls,
             )
         )
     if not items and not obj.get("bae_cine"):
@@ -521,7 +526,7 @@ def inspector(c, ctx, r):
             c.btn(11, y, 72, 18, "编辑节点", "nodes", uid, icon="NODETREE", bg=None, col=BLUE, size=10)
             if uid in path_effects:
                 c.btn(87, y, 71, 18, "钢笔路径", "tool", "PEN", bg=None, col=BLUE, size=10)
-                if not edited and path_effects[uid] in {"RESHAPE", "SMEAR", "INNER_OUTER"}:
+                if not edited and path_effects[uid] in {"RESHAPE", "SMEAR", "INNER_OUTER", "KEYLIGHT"}:
                     c.label(160, y + 9, "蒙版模式设为无", DIM, 9.4, w - 167)
             if uid in letters:
                 c.btn(87, y, 72, 18, "编辑文字", "lettering", r.name, uid[2:], bg=None, col=BLUE, size=10)

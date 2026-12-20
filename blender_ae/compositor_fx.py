@@ -142,16 +142,6 @@ def result(g, k):
             if i <= 2:
                 v[0] += 0.1 if i == 1 else -0.1
             p(n, i, name, tuple(v))
-    elif k == "KEYLIGHT":
-        n = stage("Keying", src)
-        p(n, 1, "屏幕颜色", (0.0, 1.0, 0.0, 1.0))
-        p(n, 2, "预模糊", 1, 0, 128)
-        p(n, 3, "屏幕平衡", 0.5)
-        p(n, 4, "剪切黑色", 0.03)
-        p(n, 5, "剪切白色", 0.97)
-        p(n, 11, "遮罩扩张", 0, -256, 256)
-        p(n, 12, "边缘羽化", 0, -256, 256)
-        p(n, 14, "溢色抑制", 0.9)
     elif k in {"HARD_MATTE", "SOFT_MATTE", "KEY_CLEAN", "MINIMAX", "CHOKE", "CHOKE_SIMPLE"}:
         alpha = stage("SeparateColor", src).outputs[3]
         node = stage("DilateErode", alpha)

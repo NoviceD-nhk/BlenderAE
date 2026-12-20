@@ -299,41 +299,9 @@ def pointwise(g):
             g.div(1, g.maximum(0.00001, g.opacity)),
         )
         return g.mix(crop, color, g.vec("MINIMUM", g.vec("MAXIMUM", color, (0, 0, 0)), (1, 1, 1)))
-    view = g.option("视图", 1, ("最终结果", "屏幕遮罩", "源图像"))
-    screen = p("屏幕颜色", (0, 0, 0))
-    gain = g.mul(p("屏幕增益", 100, 0, 5000), 0.01)
-    balance = g.mul(p("屏幕平衡", 50, 0, 100), 0.01)
-    black = g.mul(p("剪切黑色", 0, 0, 100), 0.01)
-    white = g.mul(p("剪切白色", 100, 0, 100), 0.01)
-    spill = g.mul(p("溢色抑制", 100, 0, 100), 0.01)
-    # Project along the dominant screen channel after subtracting the
-    # weighted contribution of the other two channels. Neutral colours survive.
-    colors = g.parts(g.color)
-    key = g.parts(screen)
-    largest = g.maximum(key[0], g.maximum(key[1], key[2]))
-    key_mask = 0
-    for i in range(3):
+    from . import keylight
 
-        def excess(rgb):
-            return g.minus(rgb[i], g.choose(balance, rgb[(i + 1) % 3], rgb[(i + 2) % 3]))
-
-        valid = g.mul(
-            g.test(g.mul(key[i], 1000), g.mul(largest, 1000)), g.op("GREATER_THAN", excess(key), 0.0001)
-        )
-        weight = g.div(excess(colors), g.maximum(0.0001, excess(key)))
-        key_mask = g.maximum(key_mask, g.mul(valid, weight))
-    alpha = g.clip(
-        g.div(g.minus(g.inv(g.mul(gain, key_mask)), black), g.maximum(0.0001, g.minus(white, black)))
-    )
-    matte = g.mul(g.opacity, alpha)
-    pure = g.vec(
-        "MAXIMUM", g.vec("SUBTRACT", g.color, g.scale(screen, g.mul(spill, g.inv(alpha)))), (0, 0, 0)
-    )
-    pure = g.scale(pure, g.div(1, g.maximum(0.001, alpha)))
-    show_mask = g.test(view, 2)
-    show_source = g.test(view, 3)
-    g.opacity = g.choose(show_source, g.choose(show_mask, matte, 1), g.opacity)
-    return g.mix(show_source, g.mix(show_mask, pure, g.combine(matte, matte, matte)), g.color)
+    return keylight.build(g)
 
 
 MATTES = {"CHOKE", "CHOKE_SIMPLE", "HARD_MATTE", "SOFT_MATTE", "KEY_CLEAN", "MINIMAX"}

@@ -48,8 +48,7 @@ def attach(scene, row, original=None):
         animation.isolate(t)
         for n in t.nodes:
             if n.get("bae_fx") and n.node_tree:
-                n.node_tree = n.node_tree.copy()
-                animation.isolate(n.node_tree)
+                n.node_tree = materials.clone_graph(n.node_tree)
     else:
         t, src, out = make("调整图层")
         mix = materials.node(t, "ShaderNodeMix", 190, 100, "Result")
@@ -150,8 +149,7 @@ def dispose(t):
     owned = {n.node_tree for n in t.nodes if n.get("bae_fx") and n.node_tree}
     bpy.data.node_groups.remove(t)
     for child in owned:
-        if not child.users:
-            bpy.data.node_groups.remove(child)
+        materials.release_graph(child)
 
 
 def update(scene, row, enabled):
@@ -243,12 +241,16 @@ def group(kind):
     from . import basic_color
 
     t, src, out = make((PRESETS.get(kind) or LEGACY.get(kind))[1] if kind != "CUSTOM" else "自制合成效果")
-    if kind == "SPACE":
-        from . import icc_fx
+    if kind in {"SPACE", "KEYLIGHT"}:
+        from . import icc_fx, keylight
 
         try:
-            g = basic_color.Adjust(t, kind, src, out)
-            g.finish(icc_fx.build(g))
+            if kind == "KEYLIGHT":
+                g = keylight.Composite(t, kind, src, out)
+                g.finish(keylight.build(g))
+            else:
+                g = basic_color.Adjust(t, kind, src, out)
+                g.finish(icc_fx.build(g))
             return t
         except Exception:
             bpy.data.node_groups.remove(t)

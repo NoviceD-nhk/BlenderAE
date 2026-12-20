@@ -496,6 +496,10 @@ def fx_controls(n, *, shown=False):
             if n.node_tree.get("bae_basic_color"):
                 from . import basic_color
 
+                if n.node_tree.get("bae_keyer") and (
+                    ch.choices or ch.label in {"锁定两种偏差", "边缘颜色阿尔法"}
+                ):
+                    ch.keyable = False
                 if not basic_color.decorate(n, socket, ch, shown):
                     continue
             elif n.node_tree.get("bae_signal"):

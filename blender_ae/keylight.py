@@ -56,7 +56,7 @@ def partition(g, v):
     return (g.combine(red, green, blue), g.combine(blue, red, green), g.combine(green, blue, red))
 
 
-def controls(g, spatial):
+def controls(g):
     out = {}
     section = ""
     g.t["bae_basic_color"] = True
@@ -93,18 +93,16 @@ def controls(g, spatial):
     add("替换方法", 4, options=METHOD)
     add("替换颜色", GRAY)
     section = "内部蒙版"
-    if spatial:
-        out["内部蒙版"] = paths.measure_socket(g, "内部蒙版", "")
-        add("内部蒙版柔和度", 0, 0, 5000, "px")
-        add("内部蒙版反转", False)
+    out["内部蒙版"] = paths.measure_socket(g, "内部蒙版", "")
+    add("内部蒙版柔和度", 0, 0, 5000, "px")
+    add("内部蒙版反转", False)
     add("内部替换方法", 2, options=METHOD)
     add("内部替换颜色", GRAY)
     add("来源阿尔法", 3, options=("忽略", "添加到内部蒙版", "正常"))
-    if spatial:
-        section = "外部蒙版"
-        out["外部蒙版"] = paths.measure_socket(g, "外部蒙版", "")
-        add("外部蒙版柔软度", 0, 0, 5000, "px")
-        add("外部蒙版反转", False)
+    section = "外部蒙版"
+    out["外部蒙版"] = paths.measure_socket(g, "外部蒙版", "")
+    add("外部蒙版柔软度", 0, 0, 5000, "px")
+    add("外部蒙版反转", False)
     for prefix in ("", "边缘"):
         section = prefix + "颜色校正"
         add("启用" + section, False)
@@ -203,7 +201,10 @@ def mask(g, p, name):
         return 0
     distance, _, length = p[name]
     active = g.op("GREATER_THAN", length, 1e-6)
-    pixels = g.mul(distance, g.size[0] / g.extent[0])
+    if g.t.bl_idname == "CompositorNodeTree":
+        pixels = g.div(distance, g.texel[0])
+    else:
+        pixels = g.mul(distance, g.size[0] / g.extent[0])
     soft = p["内部蒙版柔和度" if name == "内部蒙版" else "外部蒙版柔软度"]
     alpha = g.feather(pixels, 0, g.maximum(1, soft))
     return g.mul(active, g.choose(p[name + "反转"], alpha, g.inv(alpha)))
@@ -381,8 +382,7 @@ def status(g, raw, matte, filled, combined):
 
 
 def build(g):
-    normal = g.t.bl_idname == "ShaderNodeTree"
-    p = controls(g, normal)
+    p = controls(g)
     uv, source, alpha = crop(g, p)
     bias = blend(g, p["锁定两种偏差"], p["阿尔法偏差"], p["溢出偏差"])
     project = Kernel(

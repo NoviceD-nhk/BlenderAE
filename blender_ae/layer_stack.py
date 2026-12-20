@@ -583,7 +583,12 @@ def compile_nodes(scene, t, parts, views):
                 a.node_tree = part.effect
                 t.links.new(back, a.inputs[0])
                 if part.index:
-                    mask = read(part.index, a.location.x, -590).node.outputs["Alpha"]
+                    from . import adjust_masks
+
+                    data = read(part.index, a.location.x, -590)
+                    if a.inputs.get(adjust_masks.PORT):
+                        t.links.new(data, a.inputs[adjust_masks.PORT])
+                    mask = data.node.outputs["Alpha"]
                     mix = materials.node(t, "ShaderNodeMix", a.location.x + 260, 0)
                     mix.data_type = "RGBA"
                     t.links.new(mask, mix.inputs[0])
@@ -652,6 +657,7 @@ def sync(scene):
                 p.atop,
                 (p.only, p.row.is_matte, p.row.matte_id, p.row.matte_mode),
                 uv_shader.signature(p),
+                bool(p.mode == "ADJUST" and p.effect and p.effect.get("bae_adjust_paths")),
                 len(p.clips),
                 tuple(r.name for r in p.rows),
                 tuple(

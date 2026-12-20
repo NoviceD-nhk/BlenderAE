@@ -86,6 +86,10 @@ def attach(scene, row, original=None):
         mask = materials.node(mt, "ShaderNodeValue", -470, -310, "Coverage")
         mask.outputs[0].default_value = 1.0
         mt.links.new(mask.outputs[0], mt.nodes["BA.Opacity"].inputs[0])
+    if original:
+        from . import adjust_masks
+
+        adjust_masks.relink(t, row.obj)
     update(scene, row, True)
 
 
@@ -191,7 +195,7 @@ def detach(scene, t):
         from . import live_adjust
 
         for stage in live_adjust.sources(scene).values():
-            if any(e.node_group == t for e in stage.compositor_effects):
+            if live_adjust.body(stage) == t:
                 live_adjust.remove(stage)
     effect = next((e for e in scene.compositor_effects if e.node_group == t), None)
     if effect:
@@ -220,6 +224,9 @@ def instance(child, obj, path):
     group["bae_instance"] = True
     group.name = child.title + " · 内部调整"
     obj["bae_adjust_tree"] = group.name
+    from . import adjust_masks
+
+    adjust_masks.relink(group, obj)
     compositions.native_time_curve(group, path)
     for n in group.nodes:
         if n.get("bae_fx") and n.node_tree and n.node_tree.animation_data:
@@ -253,8 +260,9 @@ def rewire(obj, stack):
         n.location = (-40 - (len(stack) - 1 - i) * 240, 100)
         t.links.new(socket, n.inputs[0])
         socket = n.outputs[0]
-    from . import spill
+    from . import adjust_masks, spill
 
+    adjust_masks.route(obj, t, stack)
     spill.route(t, stack)
     t.links.new(socket, t.nodes["BA.Result"].inputs[7])
 

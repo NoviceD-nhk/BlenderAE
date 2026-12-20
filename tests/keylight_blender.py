@@ -43,7 +43,7 @@ for adj in (False, True):
     print("ADJUST", adj, flush=True)
     props = {c.label: c for k, c in materials.controls(r.obj)}
     assert not materials.edited(n) and not props["视图"].keyable
-    assert len(props) == (50 if adj else 56), props.keys()
+    assert len(props) == 56, props.keys()
     assert props["视图"].choices == keylight.VIEW
     assert props["视图"].values() == [11]
     close(take(11)[:, :3], samples)

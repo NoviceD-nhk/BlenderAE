@@ -20,6 +20,8 @@ def release(uid=None):
             old = _sessions.pop(key)
             try:
                 old.target.free()
+                if old.pair:
+                    old.pair.free()
             except (ReferenceError, RuntimeError):
                 pass
     if uid is None:
@@ -209,6 +211,7 @@ def clear_grid():
 class Screen:
     def __init__(self, w, h):
         self.size = w, h
+        self.pair = None
         self.target = gpu.types.GPUOffScreen(w, h, format="RGBA16F")
         self.alpha = gpu.types.GPUTexture((w, h), format="R16F")
         self.coverage = gpu.types.GPUFrameBuffer(color_slots=self.alpha)

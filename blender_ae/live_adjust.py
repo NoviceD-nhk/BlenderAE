@@ -11,7 +11,7 @@ as the real render, including the user's edits and keyframes.
 import bpy
 from mathutils import Matrix
 
-from . import engine, materials
+from . import adjust_masks, engine, materials
 
 TAG = "bae_preview_adjust"
 GROUP = "bae_stack_id"
@@ -24,13 +24,24 @@ def sources(scene):
     return {s[TAG]: s for s in bpy.data.scenes if s.get(GROUP) == uid and TAG in s}
 
 
+def body(stage):
+    effect = next(iter(stage.compositor_effects), None)
+    t = effect.node_group if effect else None
+    return t.nodes["BA.LiveBody"].node_tree if t and t.get(TAG) else t
+
+
 def remove(scene):
     if TAG not in scene:
         return
     if any(w.scene == scene for w in bpy.context.window_manager.windows):
         return
     objects = [o for o in scene.objects if o.get(TAG)]
+    wrapped = [e.node_group for e in scene.compositor_effects if e.node_group and e.node_group.get(TAG)]
     bpy.data.scenes.remove(scene)
+    for wrapper in wrapped:
+        if wrapper.users:
+            continue
+        bpy.data.node_groups.remove(wrapper)
     for o in objects:
         if o.users:
             continue
@@ -47,6 +58,54 @@ def remove(scene):
             bpy.data.materials.remove(mat)
         if pic and pic.get(TAG) and not pic.users:
             bpy.data.images.remove(pic)
+
+
+def split(t, source):
+    # The viewport compositor caches Image nodes across draws, separately
+    # from the current GPU texture. Split a single side-by-side render in
+    # the compositor instead, preserving the original pixel dimensions.
+    from . import deform
+
+    g = deform.Graph(t)
+    info = materials.node(t, "CompositorNodeImageInfo", -1020, -360)
+    t.links.new(source, info.inputs[0])
+    sep = materials.node(t, "ShaderNodeSeparateXYZ", -820, -340)
+    t.links.new(info.outputs["Dimensions"], sep.inputs[0])
+    w = g.op("MULTIPLY", 0.5, sep.outputs[0])
+    result = []
+    for side in range(2):
+        n = materials.node(t, "CompositorNodeCrop", -440, 170 - 300 * side)
+        t.links.new(source, n.inputs["Image"])
+        if side:
+            t.links.new(w, n.inputs["X"])
+        t.links.new(w, n.inputs["Width"])
+        t.links.new(sep.outputs[1], n.inputs["Height"])
+        result.append(n.outputs[0])
+    return result
+
+
+def pair(screen, pic, mask):
+    import gpu
+
+    from .live_mix import shader
+
+    tex = gpu.texture.from_image(pic)
+    fb = gpu.types.GPUFrameBuffer(color_slots=tex)
+    handle, batch = shader(
+        "ADJUST_FEED",
+        "void main(){vec2 xy=vec2(fract(uvBAE.x*2.),uvBAE.y);imageBAE=uvBAE.x<.5 ? texture(baseImage,xy) : texture(topImage,xy);}",
+    )
+    handle.bind()
+    handle.uniform_sampler("baseImage", screen.color)
+    handle.uniform_sampler("topImage", screen.colors[mask])
+    with fb.bind():
+        gpu.state.viewport_set(0, 0, tex.width, tex.height)
+        gpu.state.blend_set("NONE")
+        batch.draw(handle)
+    if screen.pair is None:
+        w, h = screen.size
+        screen.pair = gpu.types.GPUOffScreen(w * 2, h, format="RGBA16F")
+    return screen.pair
 
 
 def build(parent, part):
@@ -81,6 +140,8 @@ def build(parent, part):
     w, h = parent.render.resolution_x, parent.render.resolution_y
     scale = min(1.0, 1280 / max(w, h))
     w, h = max(2, int(w * scale)), max(2, int(h * scale))
+    if part.effect.get(adjust_masks.TAG):
+        w *= 2
     stage.render.resolution_x = w
     stage.render.resolution_y = h
     img = bpy.data.images.new(plane.name, width=w, height=h, alpha=True, float_buffer=True)
@@ -96,7 +157,25 @@ def build(parent, part):
     coord = materials.node(tree, "ShaderNodeTexCoord", -1160, 130)
     tree.links.new(coord.outputs["Window"], tex.inputs[0])
     effect = stage.compositor_effects.new(r.title)
-    effect.node_group = part.effect
+    if part.effect.get(adjust_masks.TAG):
+        from . import adjustment
+
+        t, start, end = adjustment.make("预览 · 钢笔蒙版")
+        t[TAG] = True
+        t.allow_usage_in_scene_compositor_effect = True
+        front, mask = split(t, start.outputs[0])
+        target = materials.node(t, "CompositorNodeGroup", 0, 0, "LiveBody")
+        target.node_tree = part.effect
+        t.links.new(front, target.inputs[0])
+        t.links.new(mask, target.inputs[adjust_masks.PORT])
+        out = materials.node(t, "CompositorNodeScale", 230, 0)
+        out.inputs["X"].default_value = 2
+        t.links.new(target.outputs[0], out.inputs[0])
+        t.links.new(out.outputs[0], end.inputs[0])
+        stage[adjust_masks.TAG] = True
+        effect.node_group = t
+    else:
+        effect.node_group = part.effect
     effect.enable_for_render = False
     effect.enable_for_preview = True
     stage.frame_set(parent.frame_current, subframe=parent.frame_subframe)
@@ -121,10 +200,16 @@ def sync(scene, parts):
         scene[GROUP] = model.unique()
     existing = sources(scene)
     for name, stage in existing.items():
-        if name not in wanted:
+        part = wanted.get(name)
+        if (
+            not part
+            or body(stage) != part.effect
+            or bool(part.effect.get(adjust_masks.TAG)) != bool(stage.get(adjust_masks.TAG))
+        ):
             remove(stage)
+            existing[name] = None
     for name, part in wanted.items():
-        if name not in existing:
+        if not existing.get(name):
             build(scene, part)
     if not wanted and GROUP in scene:
         del scene[GROUP]
@@ -147,10 +232,15 @@ def run(screen, ctx, part, mask, scene):
     if not plane:
         return
     pic = plane.active_material.node_tree.nodes["BA.Image"].image
-    screen.write(pic)
     w, h = screen.size
+    target = screen.target
+    if mask is not None and stage.get(adjust_masks.TAG):
+        target = pair(screen, pic, mask)
+        w *= 2
+    else:
+        screen.write(pic)
     projection = stage.camera.calc_matrix_camera(ctx.evaluated_depsgraph_get(), x=w, y=h)
-    screen.target.draw_view3d(
+    target.draw_view3d(
         stage,
         stage.view_layers[0],
         ctx.space_data,
@@ -170,6 +260,6 @@ def run(screen, ctx, part, mask, scene):
     )
     handle.bind()
     handle.uniform_sampler("originalBAE", screen.color)
-    handle.uniform_sampler("resultBAE", screen.target.texture_color)
+    handle.uniform_sampler("resultBAE", target.texture_color)
     handle.uniform_sampler("maskBAE", screen.colors[mask])
     screen.index = screen.execute(handle, batch, screen.index, mask)

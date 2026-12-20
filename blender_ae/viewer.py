@@ -19,6 +19,7 @@ from . import (
     canvas,
     compositions,
     engine,
+    gizmo,
     model,
     picking,
     point_tools,
@@ -46,21 +47,37 @@ def at(ctx, xy, origin):
     return region_2d_to_location_3d(ctx.region, ctx.region_data, xy, origin)
 
 
-def under(ctx, xy, matrix):
+def under(ctx, xy, matrix, plane=0.0):
     base = region_2d_to_origin_3d(ctx.region, ctx.region_data, xy)
     ray = region_2d_to_vector_3d(ctx.region, ctx.region_data, xy)
     o = matrix @ base
     d = matrix.to_3x3() @ ray
     if abs(d.z) < 1.0e-7:
         return None
-    return o - (o.z / d.z) * d
+    return o - ((o.z - plane) / d.z) * d
 
 
 def pixels(event):
     return Vector((event.mouse_region_x, event.mouse_region_y))
 
 
-def bounds(ctx, row):
+def depth(ctx, row):
+    if row.kind not in {"MESH", "GEOMETRY", "OBJECT"} or row.obj.type not in {
+        "MESH",
+        "FONT",
+        "CURVE",
+        "SURFACE",
+    }:
+        return None
+    ev = row.obj.evaluated_get(ctx.evaluated_depsgraph_get())
+    zs = [p[2] for p in ev.bound_box]
+    if max(zs) - min(zs) < 1.0e-6:
+        return None
+    facing = (ctx.region_data.view_matrix @ ev.matrix_world)[2][2]
+    return (max(zs), min(zs)) if facing >= 0 else (min(zs), max(zs))
+
+
+def bounds(ctx, row, *, back=False):
     obj = row.obj
     ev = obj.evaluated_get(ctx.evaluated_depsgraph_get())
     world = ev.matrix_world
@@ -88,7 +105,8 @@ def bounds(ctx, row):
     y0, y1 = min(y), max(y)
     if x1 - x0 < 1.0e-6 or y1 - y0 < 1.0e-6:
         return []
-    mid = (min(z) + max(z)) * 0.5
+    planes = depth(ctx, row)
+    mid = planes[int(back)] if planes else (min(z) + max(z)) * 0.5
     points = [
         screen(ctx, world @ Vector((x0 + dx * (x1 - x0), y0 + dy * (y1 - y0), mid))) for dx, dy in SIDE
     ]
@@ -151,9 +169,10 @@ def cross(c, p, col):
 def draw(c, ctx):
     s = ctx.scene
     p = s.bae
-    if p.tool or workspace.node_area(ctx) or ctx.screen.is_animation_playing:
+    if workspace.node_area(ctx) or ctx.screen.is_animation_playing:
         return
     active = p.focus
+    focus = None
     if p.show_handles:
         for row in p.layers:
             if not row.selected or not visible(ctx, row):
@@ -163,21 +182,31 @@ def draw(c, ctx):
                 continue
             col = COLOR if row.name == active and not row.locked else "93acc9"
             extent = bounds(ctx, row)
+            if extent and depth(ctx, row):
+                rear = bounds(ctx, row, back=True)
+                for a, b in zip(rear[::2], rear[2::2] + rear[:1]):
+                    segment(c, a, b, col + "a9", 0.85)
+                for a, b in zip(extent[::2], rear[::2]):
+                    segment(c, a, b, col + "c0", 0.95)
             if extent and not collapsed(extent):
                 for a, b in zip(extent[::2], extent[2::2] + extent[:1]):
-                    segment(c, a, b, "12202b77", 1.5)
-                    segment(c, a, b, col + "c0", 0.68)
-                if row.name == active and not row.locked:
+                    segment(c, a, b, "101519b0", 2.25)
+                    segment(c, a, b, col, 1.0 if not p.tool else 0.72)
+                if row.name == active and not row.locked and not p.tool:
                     for q in extent:
-                        tick(c, q, 2.35, col)
+                        tick(c, q, 3.2, col)
             if row.kind in {"NULL", "FIELD", "LIGHT"}:
                 x, y = c.coords(*center)
                 if row.kind == "NULL":
                     c.stroke(x - 8, y - 8, 16, 16, "ed7774", 1.0)
                 else:
                     c.icon(x, y, "LIGHT" if row.kind == "LIGHT" else "FORCE_FORCE", col, 18)
-            if row.name == active:
+            if row.name == active and not p.tool:
                 cross(c, center, col)
+                if not row.locked and p.pointer in {"SELECT", "SPIN"}:
+                    focus = (row, center)
+        if focus:
+            gizmo.draw(c, ctx, *focus, state.get("grip"))
     if state.get("region") != ctx.region.as_pointer():
         return
     mode = state.get("mode")
@@ -385,26 +414,62 @@ def begin(op, ctx, event):
     op.angle = 0.0
     op.axis = Vector((0.0, 0.0))
     op.add = event.shift or event.ctrl
+    grip = gizmo.pick(c, op.xy)
+    op.index = 2
     if mode == "SELECT":
         op.handle = handle(ctx, op.xy, r)
-        if op.handle >= 0:
-            mode = "SCALE"
-        else:
+    if op.handle >= 0:
+        mode = "SCALE"
+        grip = ()
+    elif (
+        mode in {"SPIN", "SELECT"}
+        and grip
+        and r
+        and r.name == grip[2]
+        and p.show_handles
+        and visible(ctx, r)
+        and not r.locked
+    ):
+        op.index = grip[1]
+        if grip[0] == "axis_rotate":
+            mode = "SPIN"
+        elif mode == "SELECT":
+            mode = "AXIS"
+            _, center, dirs, axes, _, _ = c.transform_gizmo
+            op.direction = dirs[op.index]
+            size = (
+                at(ctx, op.xy + Vector((1, 0)), r.obj.matrix_world.translation)
+                - at(ctx, op.xy, r.obj.matrix_world.translation)
+            ).length
+            op.step = axes[op.index] * size
+    elif mode == "SELECT":
+        target = None
+        if r and visible(ctx, r) and not r.locked and p.show_handles:
+            center = screen(ctx, r.obj.matrix_world.translation)
+            if center is not None and (op.xy - center).length < 8 * c.scale:
+                target = r
+        if not target:
             target = hit(ctx, op.xy)
-            canvas.key_selection.clear()
-            if target:
-                if not target.selected or op.add:
-                    model.select(ctx.scene, target, toggle=op.add)
-                    if not target.selected:
-                        workspace.redraw(ctx)
-                        return CANCEL
-                p.focus = target.name
-                if not target.first <= ctx.scene.frame_current < target.end:
+        if not target and r and visible(ctx, r) and not r.locked and p.show_handles and not op.add:
+            from mathutils.geometry import intersect_point_quad_2d
+
+            box = bounds(ctx, r)
+            if box and intersect_point_quad_2d(op.xy, *box[::2]):
+                target = r
+        canvas.key_selection.clear()
+        if target:
+            if not target.selected or op.add:
+                model.select(ctx.scene, target, toggle=op.add)
+                if not target.selected:
+                    workspace.redraw(ctx)
                     return CANCEL
-                r = target
-                mode = "MOVE"
-            else:
-                mode = "MARQUEE"
+            p.focus = target.name
+            if not target.first <= ctx.scene.frame_current < target.end:
+                return CANCEL
+            r = target
+            mode = "MOVE"
+        else:
+            mode = "MARQUEE"
     elif mode == "TEXT":
         loc = at(ctx, op.xy, Vector())
         bpy.ops.bae.create(
@@ -420,14 +485,14 @@ def begin(op, ctx, event):
             op.report({"WARNING"}, "请先选择图片、视频或平面图层")
             return CANCEL
         op.target = r.name
-    if mode in {"SCALE", "MOVE", "ANCHOR", "SPIN"}:
+    if mode in {"SCALE", "MOVE", "ANCHOR", "SPIN", "AXIS"}:
         if not r or not r.obj or r.locked or r.kind in EXCLUDED:
             op.report({"WARNING"}, "请先选择可编辑的图层")
             return CANCEL
         if mode == "ANCHOR" and "A" not in animation.channels(r):
             return CANCEL
         op.target = r.name
-        rows = model.selection(ctx.scene, unlocked=True) if mode == "MOVE" else [r]
+        rows = model.selection(ctx.scene, unlocked=True) if mode in {"MOVE", "AXIS"} else [r]
         moving = {row.obj for row in rows if row.obj}
         for row in rows:
             if (
@@ -440,7 +505,8 @@ def begin(op, ctx, event):
         if not op.transforms:
             return CANCEL
         if mode == "SCALE":
-            op.local = under(ctx, op.xy, op.transforms[0].inv)
+            op.plane = (depth(ctx, r) or (0,))[0]
+            op.local = under(ctx, op.xy, op.transforms[0].inv, op.plane)
             if op.local is None:
                 return CANCEL
         elif mode == "SPIN":
@@ -462,7 +528,7 @@ def begin(op, ctx, event):
     )
     op.mode = mode
     state.clear()
-    state.update(region=ctx.region.as_pointer(), mode=mode, trail=[op.xy])
+    state.update(region=ctx.region.as_pointer(), mode=mode, trail=[op.xy], grip=grip)
     workspace.redraw(ctx)
     ctx.window_manager.modal_handler_add(op)
     return MODAL
@@ -535,6 +601,15 @@ def update(op, ctx, event):
     elif mode == "BRUSH":
         if (state["trail"][-1] - xy).length > 1.0:
             state["trail"].append(xy)
+    elif mode == "AXIS":
+        amount = delta.dot(op.direction)
+        world = op.step * amount
+        if event.shift and op.step.length > 0:
+            world = op.step.normalized() * (round(amount * op.step.length, 1))
+        for item in op.transforms:
+            row = p.layers.get(item.uid)
+            if row:
+                item.set(row, "P", item.values["P"] + item.offset @ world)
     elif mode == "SPIN":
         arm = xy - op.pivot
         if arm.length > 1.0 and op.axis.length > 1.0:
@@ -542,17 +617,18 @@ def update(op, ctx, event):
         op.axis = arm
         degrees = math.degrees(op.angle)
         if event.shift:
-            degrees = 45 * round(degrees / 45.0)
+            snap_angle = 15 if state.get("grip") else 45
+            degrees = snap_angle * round(degrees / snap_angle)
         item = op.transforms[0]
         r = p.layers.get(item.uid)
         if r and "R" in item.values:
             value = item.values["R"].copy()
-            value.z += degrees
+            value[op.index] += degrees
             item.set(r, "R", value)
     elif mode == "SCALE":
         r = p.layers.get(op.target)
         start = op.transforms[0]
-        active = under(ctx, xy, start.inv)
+        active = under(ctx, xy, start.inv, op.plane)
         if r and active is not None:
             scale = start.values["S"].copy()
             ratios = []
@@ -593,7 +669,7 @@ def update(op, ctx, event):
                 world = at(ctx, op.xy + delta, item.center) - at(ctx, op.xy, item.center)
                 change = item.offset @ world
             item.set(r, "P", item.values["P"] + change)
-    if mode in {"SCALE", "MOVE", "ANCHOR", "SPIN"}:
+    if mode in {"SCALE", "MOVE", "ANCHOR", "SPIN", "AXIS"}:
         from . import layer_stack
 
         layer_stack.interactive(ctx, p.layers.get(op.target))
@@ -706,6 +782,12 @@ def end(op, ctx, event, cancel):
                     rv.view_rotation,
                     rv.view_perspective,
                 ) = op.view
+        elif not op.did_drag and ctx.scene.bae.pointer == "SELECT" and state.get("grip"):
+            # A stationary click should still reach a visible layer under a handle.
+            target = hit(ctx, op.xy)
+            if target and (not target.selected or op.add):
+                model.select(ctx.scene, target, toggle=op.add)
+                canvas.key_selection.clear()
         elif op.mode in toolbar.FORMS:
             changed = draw_shape(op, ctx)
         elif op.mode == "MARQUEE":

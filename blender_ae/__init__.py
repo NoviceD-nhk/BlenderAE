@@ -103,7 +103,7 @@ def frame_start(scene, *args):
 
 @persistent
 def invalidate(*_):
-    from . import dynamics, film, footage, preview, waveworld
+    from . import dynamics, film, footage, preview, tone_scope, waveworld
 
     tracking.cancel_all()
     viewer.state.clear()
@@ -115,6 +115,7 @@ def invalidate(*_):
     film.clear()
     preview.reset()
     footage.reset()
+    tone_scope.clear()
     global _previous
     _previous = None
     canvas.key_selection.clear()
@@ -170,8 +171,9 @@ def free_viewports(*_):
     keys.clipboard = None
     clip_store.retired.clear()
     # EEVEE offscreens reference image caches that Blender frees on shutdown.
-    from . import footage, preview
+    from . import footage, preview, tone_scope
 
+    tone_scope.clear()
     footage.reset()
     preview.reset()
 

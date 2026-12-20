@@ -190,7 +190,7 @@ def keyboard(ctx, event):
 def start_drag(op, ctx, event, c, cmd, x, y):
     p = ctx.scene.bae
     op.widget = None
-    if cmd[0] in {"dial", "range_stop"}:
+    if cmd[0] in {"dial", "range_stop", "level_stop"}:
         op.widget = (cmd[0], *cmd[4:])
         cmd = ("value", *cmd[1:4])
     op.cmd = cmd
@@ -901,6 +901,7 @@ class BAE_OT_input(bpy.types.Operator):
             "graph_handle",
             "dial",
             "range_stop",
+            "level_stop",
             "value",
             "scroll",
             "divider",

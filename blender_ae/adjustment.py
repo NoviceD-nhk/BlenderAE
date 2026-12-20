@@ -13,7 +13,7 @@ PRESETS = {
     "EXPOSURE": ("颜色校正", "曝光度", "curve"),
     **{
         catalog.FX[code]: (catalog.RECORDS[code].category, catalog.RECORDS[code].label, "SHADERFX")
-        for code in ("E06.04", "E06.22", "E06.03", "E04.06", "E11.00")
+        for code in ("E06.18", "E06.24", "E06.25", "E06.04", "E06.22", "E06.03", "E04.06", "E11.00")
     },
     "CUSTOM": materials.LIBRARY["CUSTOM"],
     **{

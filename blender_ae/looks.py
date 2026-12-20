@@ -66,6 +66,10 @@ def apply(scene, row, code):
             if len(recipe) == 1:
                 n.label = catalog.RECORDS[code].label
             n["bae_preset"] = code
+            if code == "P05.13" and kind == "CURVES":
+                from . import tonality
+
+                tonality.set_points(n.node_tree, 0, [(0, 0), (0.23, 0.15), (0.75, 0.86), (1, 1)])
             if code in {"P14.05", "P08.34"}:
                 width = row.obj.get("bae_size", (scene.bae.width,))[0]
                 n.inputs["源点"].default_value = (-width * 0.518, 0, 0)

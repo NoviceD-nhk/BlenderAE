@@ -1,0 +1,230 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Small, read-only input scopes for the Effects panel.
+
+Read a regular subset of the source texels, never a display transform, screen
+grab or rendered output file. Expose the scope boundary when an earlier
+effect cannot be evaluated by the pointwise preview.
+"""
+
+from collections import OrderedDict
+from time import monotonic
+
+import bpy
+import numpy as np
+
+from . import materials, tonality
+
+cache = OrderedDict()
+preview = OrderedDict()
+
+
+def clear():
+    cache.clear()
+    preview.clear()
+
+
+def store(items, key, value):
+    if len(items) >= 6:
+        items.popitem(last=False)
+    items[key] = value
+    return value
+
+
+def gpu_samples(image):
+    import gpu
+
+    from . import live_mix
+
+    tex = gpu.texture.from_image(image)
+    width, height = min(512, tex.width), min(256, tex.height)
+    handle, batch = live_mix.shader(
+        "HISTOGRAM",
+        """
+        void main(){
+            ivec2 sizeBAE=textureSize(sourceBAE,0);
+            imageBAE=texelFetch(sourceBAE,min(ivec2(uvBAE*vec2(sizeBAE)),sizeBAE-1),0);
+        }
+    """,
+        textures=(("FLOAT_2D", "sourceBAE"),),
+    )
+    small = gpu.types.GPUTexture((width, height), format="RGBA32F")
+    fb = gpu.types.GPUFrameBuffer(color_slots=small)
+    viewport = gpu.state.viewport_get()
+    blend, depth = gpu.state.blend_get(), gpu.state.depth_test_get()
+    try:
+        with fb.bind():
+            gpu.state.viewport_set(0, 0, width, height)
+            gpu.state.blend_set("NONE")
+            gpu.state.depth_test_set("NONE")
+            handle.bind()
+            handle.uniform_sampler("sourceBAE", tex)
+            batch.draw(handle)
+            rgba = fb.read_color(0, 0, width, height, 4, 0, "FLOAT")
+            return np.asarray(rgba, dtype=np.float32).reshape(-1, 4).copy()
+    finally:
+        gpu.state.depth_test_set(depth)
+        gpu.state.blend_set(blend)
+        gpu.state.viewport_set(*viewport)
+
+
+def source(row):
+    from . import film, projected
+
+    scene = row.id_data
+    if row.kind == "ADJUST":
+        from . import live_adjust
+
+        stage = live_adjust.sources(scene).get(row.name)
+        if stage:
+            for obj in stage.objects:
+                if obj.type == "MESH" and obj.get(live_adjust.TAG):
+                    return obj.active_material.node_tree.nodes["BA.Image"].image, -1, True
+        return None, -1, True
+    if row.stage:
+        return projected.image(row.obj), -1, True
+    tree = materials.surface_tree(row.obj)
+    node = tree.nodes.get("BA.Image") if tree else None
+    image = node.image if node else None
+    frame = film.frame_at(scene, row, scene.frame_current_final) if image and row.kind == "MOVIE" else -1
+    return image, frame, False
+
+
+def read_pixels(image, frame=-1, live=False):
+    if not bpy.app.background and frame < 0:
+        values = gpu_samples(image)
+    else:
+        from . import fill, film
+
+        raw = film.pixels(image, frame) if frame >= 0 else fill.source_data(image)
+        sy, sx = max(1, (len(raw) + 255) // 256), max(1, (raw.shape[1] + 511) // 512)
+        values = raw[::sy, ::sx].reshape(-1, 4).astype(np.float32)
+        if raw.dtype == np.uint8:
+            values *= 1 / 255
+        if not image.is_float and image.colorspace_settings.name in {"sRGB", "sRGB - Texture"}:
+            rgb = values[:, :3].clip(0, 1)
+            values[:, :3] = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    if live or image.is_float and image.alpha_mode == "PREMUL":
+        values[:, :3] /= np.where(values[:, 3:4] > 0.000001, values[:, 3:4], 1)
+    return values[np.isfinite(values).all(axis=1)]
+
+
+def pixels(row):
+    im, frame, live = source(row)
+    if not im or min(im.size) < 1:
+        if not live and row.kind in {"SOLID", "SHAPE", "TEXT", "MESH", "PSD"}:
+            key = tuple(row.obj.color[:3]) + (1.0,)
+            return key, np.array([key], dtype=np.float32)
+        return (), None
+    key = (
+        im.session_uid,
+        frame,
+        tuple(im.size),
+        im.alpha_mode,
+        im.colorspace_settings.name,
+        im.get("bae_exr_path", ""),
+        int(monotonic() * 4) if live or im.is_dirty else None,
+    )
+    if key in cache:
+        return key, cache[key]
+    values = read_pixels(im, frame, live)
+    return key, store(cache, key, values)
+
+
+def distribution(values):
+    if values is None or not len(values):
+        return None
+    indices = np.rint(values.clip(0, 1) * 255).astype(np.int32)
+    opaque = values[:, 3] > 0.00001
+    return np.stack(
+        [np.bincount(indices[opaque, i] if i != 3 else indices[:, 3], minlength=256) for i in range(4)]
+    )
+
+
+def prior_fx(row, fx):
+    for node in materials.effects(row.obj):
+        if node == fx:
+            return
+        if not node.mute:
+            yield node
+
+
+def apply(pixels, n):
+    def get(key):
+        return n.inputs[key].default_value
+
+    kind = n.get("kind")
+    rgb = pixels[:, :3]
+    if n.node_tree.get("bae_levels"):
+
+        def adjust(data, prefix):
+            black, white, gamma, lo, hi = (get(prefix + name) for name in tonality.STOPS)
+            width = white - black
+            u = (data - black) / (width if abs(width) >= 0.000001 else 0.000001)
+            if get(tonality.CLIP[0]) == 1:
+                u = u.clip(min=0)
+            if get(tonality.CLIP[1]) == 1:
+                u = u.clip(max=1)
+            return lo + (hi - lo) * np.sign(u) * np.abs(u) ** (1 / max(0.1, gamma))
+
+        rgb[:] = adjust(rgb, "")
+        for i, prefix in enumerate(tonality.PREFIX[1:]):
+            pixels[:, i] = adjust(pixels[:, i], prefix)
+        pixels[:, 3] = pixels[:, 3].clip(0, 1)
+    elif n.node_tree.get("bae_curves"):
+        old = pixels.copy()
+        for i in range(5):
+            m, c = tonality.curve(n.node_tree, i)
+            axis = np.linspace(0, 1, 256)
+            mapped = np.array([m.evaluate(c, v) for v in axis])
+            view = rgb if not i else pixels[:, i - 1]
+            view[:] = np.interp(view, axis, mapped)
+        pixels[:] = old + get("强度") * (pixels - old)
+    elif kind == "BRIGHT_TONE":
+        v = rgb.clip(0, 1)
+        rgb[:] = 0.5 + (rgb + v * (1 - v) * (get("亮度") / 150) - 0.5) * 2 ** (get("对比度") * 0.02)
+    elif kind == "CHANNEL_INVERT" and get("通道") in (1, 2, 3, 4, 13):
+        mode = get("通道")
+        view = rgb if mode == 1 else pixels[:, 3 if mode == 13 else mode - 2]
+        view[:] += (1 - 2 * view) * (1 - get("与原始图像混合") * 0.01)
+    else:
+        return False
+    return True
+
+
+def samples(row, fx):
+    """Return a 4 x 256 count table and the domain represented."""
+    from . import fx_mix
+
+    source_key, values = pixels(row)
+    if values is None:
+        return None, ""
+    prior = list(prior_fx(row, fx))
+    meta = tuple(
+        (
+            n.node_tree.session_uid,
+            tuple(
+                getattr(i, "default_value", 0) for i in n.inputs if i.type in {"VALUE", "INT", "BOOLEAN"}
+            ),
+            n.node_tree.get("bae_curve_version", 0),
+        )
+        for n in prior
+    )
+    key = (source_key, meta)
+    if key in preview:
+        return preview[key]
+    label = "下方画面" if row.kind == "ADJUST" else "素材"
+    if prior:
+        current = values.copy()
+        for n in prior:
+            if fx_mix.refs(n) or not apply(current, n):
+                break
+        else:
+            values, label = current, "效果输入"
+    return store(preview, key, (distribution(values), label))
+
+
+def histogram(row, fx):
+    try:
+        return samples(row, fx)
+    except (ValueError, OSError, RuntimeError, KeyError, AttributeError, ReferenceError, TypeError):
+        return None, ""

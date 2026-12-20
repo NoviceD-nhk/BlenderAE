@@ -148,6 +148,10 @@ def parameters(n):
 
 def reset(n):
     """Reset exposed properties. Keep the user's edited graph and linked inputs."""
+    if n.node_tree.get("bae_curves"):
+        from . import tonality
+
+        tonality.reset(n.node_tree)
     if n.node_tree.get("bae_icc"):
         from . import icc_fx
 

@@ -125,6 +125,8 @@
 这些效果都可以直接拖到素材上。需要同时调整下方多层时再使用调整图层。
 
 - 「反相」可选 RGB、HLS、YIQ 各分量及 Alpha。将「与原始图像混合」拖至 100% 恢复原图。Alpha 选项只反转素材透明度，图层自身的 T 不透明度仍在效果后生效。见 [Adobe 通道效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/channel-effects.html)。
+- [色阶](docs/色阶.png)的上排三角形控制输入黑色、灰度系数和输入白色，下排控制输出黑色和输出白色。点击直方图切换彩色叠加与当前通道。切换通道后，各通道调整会共存。「色阶（单独控件）」允许同时展开多个通道、打帧或关联表达式控件。图像在 Blender 浮点空间中处理，「为 32 bpc 颜色关闭」保留超出黑白场的数值。
+- 直方图按最多 512 × 256 个像素抽样。素材为原图，效果输入会计入支持的前序色阶、曲线、亮度和对比度及 RGB 反相。前序包含任意其他节点时显示素材。调整图层可使用 EEVEE 的下方画面，缺少采样时保留数值和手柄。控制逻辑参考 [Adobe 颜色校正说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)。
 - [色相/饱和度](docs/色相和饱和度.png)的「通道控制」可选主通道或六个色域。转动圆盘或直接输入角度。选择单个色域后，上方色带表示输入，下方显示调整结果。两条竖线控制范围，两边三角形调节羽化。展开「通道范围」也可逐项输入角度和打帧。打开「彩色化」可给灰度画面着色。
 - 「黑色和白色」按六个色域混合灰度并支持「淡色」。「亮度和对比度」出厂值均为 0。「曝光度」按档位调节主通道或独立 RGB，支持偏移和灰度系数。默认使用 Blender 的线性工作值，勾选「不使用线性光转换」时按 sRGB 编码近似。参数含义参考 [Adobe 颜色校正说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)，亮度曲线、色域权重和色彩空间运算是本地近似。
 

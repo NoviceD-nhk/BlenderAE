@@ -662,6 +662,12 @@ def inspector(c, ctx, r):
                         c, w - 14 - value_width, y + 10, value_width, r, tag, ch, 0, ch.values()[0], CARD
                     )
             y += 20
+            if uid in stack_entries and ch.label == "通道" and not ch.added:
+                from . import tone_chart
+
+                effect = stack_entries[uid]
+                if effect.node_tree.get("bae_levels"):
+                    y = tone_chart.chart(c, r, effect, y, w)
             if uid in hue_effects and not ch.added:
                 from . import tone_widgets
 

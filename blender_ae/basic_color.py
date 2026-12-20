@@ -27,6 +27,9 @@ INVERT = (
 )
 LIMITS = ("左羽化", "左边界", "右边界", "右羽化")
 ALIAS = {
+    "LEVELS": "LEVELS",
+    "LEVELS_RGB": "LEVELS",
+    "CURVES": "CURVES",
     "BW_MIX": "MONO",
     "HUE_BANDS": "HUE",
     "CHANNEL_INVERT": "INVERT",
@@ -41,6 +44,8 @@ def describe(g, name, unit="", step=0.5, section="", show=""):
 
 
 def decorate(n, port, ch, shown):
+    if port.name == "通道" and (n.node_tree.get("bae_levels") or n.node_tree.get("bae_curves")):
+        ch.keyable = False
     key = n.node_tree.get("bae_channel_" + port.identifier)
     if not key:
         return True
@@ -258,9 +263,14 @@ def hue(g):
 
 
 def build(t, kind, start=None, end=None):
+    from . import tonality
+
     g = Adjust(t, kind, start, end) if start else Shader(t, kind)
     t["bae_basic_color"] = True
     result = {
+        "CURVES": tonality.curves,
+        "LEVELS": tonality.levels,
+        "LEVELS_RGB": tonality.levels,
         "CHANNEL_INVERT": invert,
         "BW_MIX": black_white,
         "HUE_BANDS": hue,

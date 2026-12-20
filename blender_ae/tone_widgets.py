@@ -15,6 +15,10 @@ def angle(x, y, cx, cy):
 
 def drag(op, event, x, y):
     widget, *data = op.widget
+    if widget == "level_stop":
+        from . import tone_chart
+
+        return tone_chart.drag(op, event, x, data)
     if widget == "dial":
         a = angle(op.last_x, op.last_y, *data)
         b = angle(x, y, *data)

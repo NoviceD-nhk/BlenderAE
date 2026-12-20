@@ -9,6 +9,9 @@ from . import materials
 from .deform import Graph, new_socket
 
 ALPHA = {
+    "LEVELS",
+    "LEVELS_RGB",
+    "CURVES",
     "SPILL",
     "CHANNEL_INVERT",
     "KEY",
@@ -425,29 +428,6 @@ def tone(g):
             return g.scale(src, g.div(y, g.maximum(0.000001, g.gray)))
         power = param("压扩系数", 0.6, 0.01, 4)
         return g.scale(src, g.pow(g.maximum(1, g.div(g.gray, threshold)), g.minus(power, 1)))
-    if k == "CURVES":
-        n = g.make("RGBCurve", param("强度", 1), src)
-        n.mapping.initialize()
-        n.mapping.curves[3].points.new(0.23, 0.15)
-        n.mapping.curves[3].points.new(0.75, 0.86)
-        n.mapping.update()
-        return n.outputs[0]
-    if k in {"LEVELS", "LEVELS_RGB"}:
-
-        def curve(x, label):
-            a, b = param(label + "输入黑场", 0.02, -1, 2), param(label + "输入白场", 0.92, 0.01, 10)
-            c = param(label + "伽马", 1, 0.01, 10)
-            y = g.clip(g.div(g.minus(x, a), g.maximum(0.00001, g.minus(b, a))))
-            return g.pow(y, g.div(1, c))
-
-        rgb = g.combine(
-            *(
-                curve(v, "" if k == "LEVELS" else label)
-                for v, label in zip(g.parts(src), ("红 · ", "绿 · ", "蓝 · "))
-            )
-        )
-        low, high = param("输出黑场", 0), param("输出白场", 1, 0, 10)
-        return g.vec("ADD", g.combine(low, low, low), g.scale(rgb, g.minus(high, low)))
     if k == "FILTER":
         color = param("滤镜颜色", (1, 0.55, 0.28))
         toned = g.vec("MULTIPLY", src, color)

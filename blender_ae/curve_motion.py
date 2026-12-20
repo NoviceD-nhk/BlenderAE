@@ -352,7 +352,14 @@ def sample(t, frame):
 
 
 def refresh(scene):
-    for obj in scene.objects:
+    objects = scene.objects
+    rows = scene.bae.layers
+    if not scene.get("bae_shot") and any(r.native_parts for r in rows):
+        # A normal nested composition can have animated proxies outside the
+        # timeline. Ordinary native groups need no per-mesh scan during playback.
+        if not any(r.native_curves or (r.source and not r.native_parts) for r in rows):
+            objects = (r.obj for r in rows if r.obj)
+    for obj in objects:
         if not obj.get("bae_tone_curves"):
             continue
         for n in materials.effects(obj):

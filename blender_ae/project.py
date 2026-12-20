@@ -488,6 +488,8 @@ def replace(scene, ids, uid):
     for row in chosen:
         if row.locked or not row.obj:
             raise ValueError("请先解锁目标图层")
+        if row.native_parts:
+            raise ValueError("原生组合层与布局中的物体共用，无法直接替换来源")
         compatible = (
             item.scene
             and row.source

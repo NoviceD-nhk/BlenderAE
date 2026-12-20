@@ -38,6 +38,12 @@ LABELS = {
 CARDS = {"IMAGE", "MOVIE", "SOLID", "SHAPE", "PSD", "TEXT", "FLAT"}
 
 
+class BAENativePart(bpy.types.PropertyGroup):
+    obj: PointerProperty(type=bpy.types.Object)
+    restore_view: BoolProperty()
+    restore_render: BoolProperty()
+
+
 class BAELayer(bpy.types.PropertyGroup):
     obj: PointerProperty(type=bpy.types.Object)
     source: PointerProperty(type=bpy.types.Scene)
@@ -68,6 +74,10 @@ class BAELayer(bpy.types.PropertyGroup):
     managed: BoolProperty(default=True)
     # Older files do not distinguish Layout additions from adopted scene objects.
     layout_added: BoolProperty(default=False, options={"HIDDEN"})
+    native_parts: CollectionProperty(type=BAENativePart)
+    native_hidden: BoolProperty(options={"HIDDEN"})
+    native_curves: BoolProperty(options={"HIDDEN"})
+    native_bounds: FloatVectorProperty(size=6, options={"HIDDEN"})
     # Mirror visibility only for properties which are not already animated.
     vis_channels: StringProperty()
     initial_hide: BoolProperty()
@@ -133,6 +143,7 @@ class BAEProject(bpy.types.PropertyGroup):
     source_frame: IntProperty(min=0)
     pass_links: CollectionProperty(type=BAEViewLink)
     detached_objects: CollectionProperty(type=BAEViewLink)
+    native_indexed: BoolProperty(options={"HIDDEN"})
     version: IntProperty()
     layers: CollectionProperty(type=BAELayer)
     focus: StringProperty()
@@ -331,7 +342,7 @@ def sync_view(scene):
 
 
 def classes():
-    return [BAELayer, BAEViewLink, BAEFootage, BAEEasing, BAEProject]
+    return [BAENativePart, BAELayer, BAEViewLink, BAEFootage, BAEEasing, BAEProject]
 
 
 def register():

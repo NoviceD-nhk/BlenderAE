@@ -1153,7 +1153,7 @@ class BAE_MT_layer(bpy.types.Menu):
             l.operator("bae.action", text=label).action = op
         if r.source or r.asset_id:
             l.operator("bae.action", text="在项目中显示图层源").action = "source_reveal"
-        if r.kind in {"MOVIE", "COMP", "FLAT", "SOUND"} or (r.obj and r.obj.get("bae_exr_sequence")):
+        if engine.can_remap(r):
             l.operator("bae.action", text=("关闭" if r.remap else "启用") + "时间重映射").action = "remap"
         if r.kind == "PSD":
             l.operator("bae.action", text="从原 PSD 更新同源图层").action = "reload_psd"

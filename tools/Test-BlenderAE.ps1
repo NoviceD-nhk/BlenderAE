@@ -75,6 +75,7 @@ try {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
+    Invoke-BlenderAECheck -Name 'nativegroups' -Expected 'NATIVEGROUPS PASS'
     if (-not $SkipUI) {
         Invoke-BlenderAECheck -Name 'entry' -Expected 'ENTRY PASS' -Interactive
         Invoke-BlenderAECheck -Name 'workspace' -Expected 'WORKSPACE PASS' -Interactive
@@ -86,6 +87,7 @@ try {
         Invoke-BlenderAECheck -Name 'dockui' -Expected 'DOCKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'puppetui' -Expected 'PUPPETUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'layoutsync' -Expected 'LAYOUTSYNC PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'nativegroupsui' -Expected 'NATIVEGROUPSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'parentwire' -Expected 'PARENTWIRE PASS' -Interactive
         Invoke-BlenderAECheck -Name 'axisview' -Expected 'AXISVIEW PASS' -Interactive
         Invoke-BlenderAECheck -Name 'viewshading' -Expected 'VIEWSHADING PASS' -Interactive

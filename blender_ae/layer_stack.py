@@ -73,7 +73,12 @@ def layout(scene):
                 obj = row.obj
                 objects = [obj]
                 instances = None
-                if row.kind == "COMP":
+                if row.native_parts:
+                    objects.extend(
+                        p.obj for p in row.native_parts
+                        if p.obj and p.obj != obj and p.obj.type not in {"EMPTY", "CAMERA", "LIGHT", "SPEAKER"}
+                    )
+                elif row.kind == "COMP":
                     instances = {
                         tuple(o["bae_route"].split("/")): o
                         for o in compositions.proxy_objects(scene, row.name)
@@ -626,7 +631,7 @@ def sync(scene):
         and not any(
             r.stage
             or r.blend != "NORMAL"
-            or r.kind in {"ADJUST", "COMP", "FLAT"}
+            or r.kind in {"ADJUST", "COMP", "FLAT"} and not r.native_parts
             or r.clipping
             or r.preserve_alpha
             or r.matte_id

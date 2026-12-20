@@ -21,6 +21,7 @@ from . import (
     engine,
     gizmo,
     model,
+    native_groups,
     picking,
     point_tools,
     toolbar,
@@ -81,7 +82,9 @@ def bounds(ctx, row, *, back=False):
     obj = row.obj
     ev = obj.evaluated_get(ctx.evaluated_depsgraph_get())
     world = ev.matrix_world
-    if row.kind == "COMP":
+    if row.native_parts:
+        corners = [row.native_bounds[:3], row.native_bounds[3:]]
+    elif row.kind == "COMP":
         inverse = world.inverted_safe()
         corners = []
         for src in compositions.proxy_objects(ctx.scene, row.name):
@@ -296,7 +299,7 @@ def hit(ctx, xy):
         uid = obj.get(compositions.TAG) or obj.get("bae_id", "")
         row = rows.get(uid) if uid else None
         if not row or row.obj != obj and not obj.get(compositions.TAG):
-            row = next((r for r in rows if r.obj == obj), None)
+            row = native_groups.find(rows, obj)
         if row and not row.locked and visible(ctx, row) and row.kind != "ADJUST":
             if picking.covers(ctx, row, graph, obj, matrix, face, position):
                 return row

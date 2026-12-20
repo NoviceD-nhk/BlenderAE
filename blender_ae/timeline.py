@@ -422,7 +422,7 @@ def layer_row(c, p, r, i, y, left, tr, bg):
     for x in (56, 80, 103, flags - 40, flags - 14, flags, stretch, mode, matte):
         if x < left:
             c.rect(x, y, 0.6, ROW, "1f1f1f")
-    if r.source:
+    if r.source and not r.native_parts:
         c.iconbtn(
             flags - 39,
             y,

@@ -32,6 +32,7 @@ def configure(scene, *, width=1920, height=1080, fps=30, duration=300):
 
     scene.bae.scene_profiles = icc_fx.project_compensation()
     scene.bae.version = 1
+    scene.bae.native_indexed = True
     scene.frame_start, scene.frame_end = 0, duration - 1
     scene.render.fps, scene.render.fps_base = fps, 1.0
     scene.render.resolution_x, scene.render.resolution_y = width, height
@@ -71,7 +72,7 @@ def container(scene):
     return c
 
 
-def add_row(scene, obj, kind, *, managed=True, first=None, duration=None, index=0):
+def add_row(scene, obj, kind, *, managed=True, first=None, duration=None, index=0, select=True):
     p = scene.bae
     p.version = 1
     rows = p.layers
@@ -91,21 +92,26 @@ def add_row(scene, obj, kind, *, managed=True, first=None, duration=None, index=
     if index == 0 and kind != "ADJUST":
         # Keep an existing run of top adjustments in place on import.
         index = next((i for i, item in enumerate(rows) if item.kind != "ADJUST"), 0)
-    rows.move(len(rows) - 1, min(index, len(rows) - 1))
-    r = rows[uid]
-    model.select(scene, r, sync=False)
+    if index < len(rows) - 1:
+        rows.move(len(rows) - 1, index)
+        r = rows[index]
+    if select:
+        model.select(scene, r, sync=False)
     return r
 
 
 def sync_layout(ctx):
     """Reconcile returned native objects in the active composition, by identity."""
+    from . import native_groups
+
     scene = ctx.scene
     p = scene.bae
     if not p.version or scene.get("bae_shot"):
         return False
     objects = set(scene.objects)
     rows = p.layers
-    old = {r.obj for r in rows if r.obj}
+    changed = native_groups.reconcile(scene, objects)
+    old = native_groups.members(rows)
     detached = p.detached_objects
     for i in reversed(range(len(detached))):
         if detached[i].obj not in objects or detached[i].obj in old:
@@ -121,7 +127,7 @@ def sync_layout(ctx):
         and not o.get("bae_helper")
     ]
     missing = [i for i, r in enumerate(rows) if not r.managed and r.obj not in objects]
-    if not missing and not additions:
+    if not missing and not additions and not changed:
         return False
 
     before = [r.name for r in model.picked(scene)]
@@ -137,14 +143,12 @@ def sync_layout(ctx):
 
                 blending.remove_matte(other, refresh=False)
         rows.remove(i)
-    for obj in additions:
-        # New cameras are added after the active shot so a trip through Layout
-        # does not take over the composition camera unexpectedly.
-        kind = native_kind(obj)
-        row = add_row(scene, obj, kind, managed=False, index=len(rows) if kind == "CAMERA" else 0)
-        row.layout_added = True
-    chosen = [r.name for r in rows if r.obj in selected and not r.locked]
-    focus = next((r.name for r in rows if r.obj == active and r.name in chosen), None)
+    native_groups.add(scene, additions, layout=True)
+    chosen = [r.name for r in rows if not r.locked and (
+        r.obj in selected or any(part.obj in selected for part in r.native_parts)
+    )]
+    focused = native_groups.find(rows, active)
+    focus = focused.name if focused and focused.name in chosen else None
     model.select_ids(scene, chosen or before, focus=focus, sync=False)
     from . import canvas, timeline
 
@@ -161,16 +165,31 @@ def native_kind(obj):
     )
 
 
-def adopt(scene, objects=None):
+def adopt(scene, objects=None, *, camera=None):
     """Explicit opt-in for native objects. No deletion or replacement of native materials."""
+    from . import native_groups
+
     scene.bae.version = 1
     rows = scene.bae.layers
-    existing = {r.obj for r in rows}
-    for obj in list(scene.objects if objects is None else objects):
-        if obj in existing or obj.library or obj.get("bae_proxy") or obj.get("bae_helper"):
-            continue
-        k = native_kind(obj)
-        add_row(scene, obj, k, managed=False, index=len(rows))
+    existing = native_groups.members(rows)
+    additions = [
+        obj for obj in (scene.objects if objects is None else objects)
+        if obj not in existing and not obj.library and not obj.get("bae_proxy") and not obj.get("bae_helper")
+    ]
+    if objects is None:
+        scene.bae.native_indexed = True
+        cameras = native_groups.cameras(scene)
+        preferred = camera or scene.camera
+        if cameras:
+            scene.camera = preferred if preferred in cameras else cameras[0]
+            if scene.camera.library or scene.camera.hide_viewport:
+                scene.bae.auto_camera = False
+            elif scene.camera in additions:
+                additions.remove(scene.camera)
+                additions.insert(0, scene.camera)
+    native_groups.add(scene, additions, group=objects is None)
+    if additions and rows:
+        model.select(scene, rows[-1], sync=False)
     refresh(scene)
 
 
@@ -541,6 +560,10 @@ def set_range(row, enabled):
     obj = row.obj
     if not obj:
         return
+    if row.native_parts:
+        from . import native_groups
+
+        native_groups.visibility(row, enabled and row.first <= row.id_data.frame_current < row.end)
     if row.is_matte:
         enabled = not (row.kind == "COMP" and not row.stage and row.obj.type == "MESH")
     if row.kind == "ADJUST":
@@ -756,6 +779,8 @@ def copy_object(src):
 def layer_state(row):
     if row.locked or not row.obj:
         raise ValueError("图层已锁定或源物体已移除")
+    if row.native_parts:
+        raise ValueError("请在布局中复制完整的原生模型，组合层不能单独复制或分割")
     fields = (
         "kind",
         "label",
@@ -852,6 +877,10 @@ def detach(row):
 def can_delete_layout_object(row):
     # Removing an object datablock unlinks it everywhere. Recheck scene users at deletion.
     obj = row.obj
+    if row.layout_added and row.native_parts:
+        from . import native_groups
+
+        return native_groups.can_remove(row)
     return row.layout_added and obj is not None and not obj.library and obj.users_scene == (row.id_data,)
 
 
@@ -892,7 +921,7 @@ def delete(scene, row):
             from . import blending
 
             blending.remove_matte(other, refresh=False)
-    if row.kind in {"COMP", "FLAT"}:
+    if row.kind in {"COMP", "FLAT"} and not row.native_parts:
         from . import compositions
 
         if row.stage:
@@ -900,7 +929,11 @@ def delete(scene, row):
 
             projected.release(scene, row)
         compositions.remove_proxies(scene, row.name)
-    if obj and not owned and not any(ref.obj == obj for ref in p.detached_objects):
+    if row.native_parts:
+        from . import native_groups
+
+        native_groups.release(row, remove_layout)
+    elif obj and not owned and not any(ref.obj == obj for ref in p.detached_objects):
         p.detached_objects.add().obj = obj
     detach(row)
     p.layers.remove(i)
@@ -956,6 +989,8 @@ def set_parent(row, parent):
 
 
 def can_remap(row):
+    if row.native_parts:
+        return False
     return row.kind in {"COMP", "MOVIE", "FLAT", "SOUND"} or bool(
         row.obj and row.obj.get("bae_exr_sequence")
     )

@@ -456,8 +456,13 @@ def spawn(scene, parent, path, collection):
 
 
 def rebuild(scene, row):
-    from . import collapsed, projected
+    from . import collapsed, native_groups, projected
 
+    if row.native_parts:
+        native_groups.update_source(row)
+        return
+    if row.source and row.source.get(native_groups.SOURCE):
+        native_groups.populate(row.source)
     if collapsed.needs(row):
         projected.build(scene, row)
         return
@@ -555,7 +560,7 @@ def clock_proxy(obj, chain, src, child):
 
 
 def retime(scene, row, *, timing=True):
-    if not row.source or not row.obj:
+    if not row.source or not row.obj or row.native_parts:
         return
     from . import levels
 
@@ -671,7 +676,7 @@ def nest(scene, title):
             remove_proxies(scene, uid)
         inner = src.bae.layers.add()
         for key in original.bl_rna.properties.keys():
-            if key not in {"rna_type"}:
+            if key not in {"rna_type", "native_parts"}:
                 setattr(inner, key, getattr(original, key))
         inner.name = uid
         obj = inner.obj
@@ -756,7 +761,13 @@ def enter(ctx, row):
         return
     s = ctx.scene
     source = row.source
-    local = sample(s, row, s.frame_current_final)
+    if row.native_parts:
+        from . import native_groups
+
+        native_groups.visibility(row, True)
+        source.camera = s.camera
+        native_groups.populate(source)
+    local = s.frame_current_final if row.native_parts else sample(s, row, s.frame_current_final)
     source.bae.nav_parent = s.name
     source.bae.nav_time = s.frame_current
     source.bae.nav_layer = row.name

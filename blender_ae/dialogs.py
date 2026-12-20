@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import os
+from functools import lru_cache
 
 import bpy
 from bpy.props import (
@@ -21,6 +22,7 @@ from . import (
     lighting,
     materials,
     model,
+    native_groups,
     workspace,
 )
 from .timing import Span, nearest, rate
@@ -69,6 +71,18 @@ def finish(ctx, *, sync=True):
     workspace.redraw(ctx)
 
 
+@lru_cache(maxsize=8)
+def _camera_choices(candidates):
+    # RNA retains the strings returned by dynamic enum callbacks.
+    return [(str(uid), name, "", "CAMERA_DATA", uid) for uid, name in candidates]
+
+
+def _scene_cameras(self, ctx):
+    if not ctx:
+        return []
+    return _camera_choices(tuple((o.session_uid, o.name) for o in native_groups.cameras(ctx.scene)))
+
+
 class BAE_OT_start(bpy.types.Operator):
     bl_idname = "bae.start"
     bl_label = "打开 Blender AE"
@@ -80,10 +94,24 @@ class BAE_OT_start(bpy.types.Operator):
             ("CURRENT", "使用当前场景", "在现有场景为物体建立时间轴，保留原生材质和相机"),
         ],
     )
+    camera: EnumProperty(name="合成摄像机", items=_scene_cameras, options={"SKIP_SAVE"})
+
+    def draw(self, ctx):
+        self.layout.prop(self, "mode", expand=True)
+        if self.mode == "CURRENT":
+            cameras = native_groups.cameras(ctx.scene)
+            if len(cameras) > 1:
+                self.layout.prop(self, "camera")
+            elif cameras:
+                self.layout.label(text="沿用摄像机　" + cameras[0].name, icon="CAMERA_DATA")
 
     def invoke(self, ctx, event):
         if ctx.scene.bae.version:
             return self.execute(ctx)
+        cameras = native_groups.cameras(ctx.scene)
+        if cameras:
+            current = ctx.scene.camera if ctx.scene.camera in cameras else cameras[0]
+            self.camera = str(current.session_uid)
         return ctx.window_manager.invoke_props_dialog(self, width=350, title="打开 Blender AE")
 
     def execute(self, ctx):
@@ -92,7 +120,14 @@ class BAE_OT_start(bpy.types.Operator):
             return {"CANCELLED"}
         if not ctx.scene.bae.version:
             if self.mode == "CURRENT":
-                engine.adopt(ctx.scene)
+                camera = None
+                if self.properties.is_property_set("camera"):
+                    chosen = self.camera
+                    camera = next((o for o in native_groups.cameras(ctx.scene) if str(o.session_uid) == chosen), None)
+                    if not camera:
+                        self.report({"WARNING"}, "所选摄像机已移除，请重新选择")
+                        return {"CANCELLED"}
+                engine.adopt(ctx.scene, camera=camera)
             else:
                 ctx.window.scene = engine.new_scene()
         workspace.start(ctx)

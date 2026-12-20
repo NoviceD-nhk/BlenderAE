@@ -14,6 +14,7 @@ from . import (
     input,
     markers,
     model,
+    native_groups,
     node_controls,
     paint,
     picking,
@@ -70,7 +71,13 @@ def frame_start(scene, *args):
             from . import live_adjust
 
             live_adjust.update(scene)
+        solo = any(r.solo and r.kind != "CAMERA" for r in scene.bae.layers)
         for row in scene.bae.layers:
+            if row.native_parts:
+                native_groups.visibility(
+                    row, row.enabled and row.first <= scene.frame_current < row.end
+                    and (row.solo or not solo)
+                )
             if row.obj and row.obj.get("bae_tracker"):
                 tracking.refresh(scene, row)
             if row.obj and row.obj.get("bae_sim"):
@@ -161,7 +168,7 @@ def follow_selection():
         text_motion.sync(ob)
     sig = (s.as_pointer(), ob.as_pointer() if ob else 0, len(s.objects))
     if ob and (_previous is None or sig[:2] != _previous[:2]) and ob.select_get():
-        r = next((r for r in s.bae.layers if r.obj == ob or r.name == ob.get("bae_proxy")), None)
+        r = s.bae.layers.get(ob.get("bae_proxy", "")) or native_groups.find(s.bae.layers, ob)
         if r and not r.locked and r.name != s.bae.focus:
             model.select(s, r, sync=False)
             canvas.key_selection.clear()

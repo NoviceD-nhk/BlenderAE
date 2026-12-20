@@ -85,6 +85,7 @@ try {
         Invoke-BlenderAECheck -Name 'startup' -Expected 'STARTUP PASS' -Interactive
         Invoke-BlenderAECheck -Name 'viewer' -Expected 'VIEWER PASS' -Interactive
         Invoke-BlenderAECheck -Name 'mixui' -Expected 'MIXUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'cardcache' -Expected 'CARDCACHE PASS' -Interactive
         Invoke-BlenderAECheck -Name 'projectui' -Expected 'PROJECTUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'docktools' -Expected 'DOCKTOOLS PASS' -Interactive
         Invoke-BlenderAECheck -Name 'dockui' -Expected 'DOCKUI PASS' -Interactive

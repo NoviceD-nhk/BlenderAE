@@ -6,7 +6,7 @@ from pathlib import Path
 import gpu
 from gpu_extras.batch import batch_for_shader
 
-from . import compositions, layer_stack, mixmath
+from . import compositions, layer_stack, live_cards, mixmath
 
 _sessions = {}
 _shaders = {}
@@ -264,6 +264,7 @@ class Screen:
         self.buffers = [gpu.types.GPUFrameBuffer(color_slots=tex) for tex in self.colors]
         self.index = 0
         self.mattes = {}
+        self.cards = live_cards.Cache(self.size)
 
     @property
     def color(self):
@@ -271,7 +272,7 @@ class Screen:
 
     def free_slot(self, *used):
         for i in range(len(self.colors)):
-            if i not in used and i not in self.mattes.values():
+            if i not in used and i not in self.mattes.values() and i not in self.cards.slots:
                 return i
         tex = gpu.types.GPUTexture(self.size, format="RGBA16F")
         self.colors.append(tex)
@@ -316,6 +317,32 @@ class Screen:
         handle.uniform_sampler("pixelsBAE", self.target.texture_color)
         return self.execute(handle, batch, self.index, *used)
 
+    def opaque(self, slot):
+        """Test an unchanged bottom pass once. Read one flag per 32×32 tile."""
+        handle, batch = shader(
+            "OPAQUE",
+            """
+            void main(){
+                ivec2 start=ivec2(gl_FragCoord.xy)*32;
+                ivec2 stop=min(start+32,textureSize(pixelsBAE,0));
+                imageBAE=vec4(0.);
+                for(int y=start.y;y<stop.y;y++)
+                    for(int x=start.x;x<stop.x;x++)
+                        if(texelFetch(pixelsBAE,ivec2(x,y),0).a!=1.)return;
+                imageBAE=vec4(1.);
+            }""", textures=(("FLOAT_2D", "pixelsBAE"),)
+        )
+        handle.bind()
+        handle.uniform_sampler("pixelsBAE", self.colors[slot])
+        w, h = ((n + 31) // 32 for n in self.size)
+        with self.coverage.bind():
+            gpu.state.viewport_set(0, 0, w, h)
+            gpu.state.blend_set("NONE")
+            batch.draw(handle)
+            data = self.coverage.read_color(0, 0, w, h, 1, 0, "FLOAT")
+            data.dimensions = w * h
+            return all(data)
+
     def write(self, pic):
         """Update a generated material input without crossing back to the CPU."""
         tex = gpu.texture.from_image(pic)
@@ -353,12 +380,39 @@ class Screen:
         projection = camera.calc_matrix_camera(
             graph, x=w, y=h, scale_x=scene.render.pixel_aspect_x, scale_y=scene.render.pixel_aspect_y
         )
-        self.index = 0
-        with self.buffers[0].bind():
-            self.buffers[0].clear(color=(0.0, 0.0, 0.0, 0.0))
-
+        current = layer_stack.current(scene)
+        cards = self.cards
+        parts = None
+        plan = None
+        if cards.dirty:
+            cards.clear()
+        if current and scene == ctx.scene and cards.limit >= 2:
+            if not cards.recipe:
+                parts = layer_stack.layout(scene)
+                cards.prepare(scene, parts)
+            plan = cards.key(ctx, graph, mat, projection)
+        start = 0
         self.mattes.clear()
-        if not layer_stack.current(scene):
+        if plan is not None:
+            # Every holdout can change the half-float alpha in subsequent
+            # passes. Only reuse a contiguous prefix of the *composed* image.
+            for i in range(len(plan[1]), 0, -1):
+                if i != len(plan[1]) and i not in cards.prefix:
+                    continue
+                hit = cards.get((plan[0], plan[1][:i]))
+                if hit is not None:
+                    self.index = hit
+                    start = i
+                    break
+            if start == len(plan[1]):
+                return True
+        elif cards.recipe:
+            cards.clear()
+        if not start:
+            self.index = self.free_slot()
+            with self.buffers[self.index].bind():
+                self.buffers[self.index].clear(color=(0.0, 0.0, 0.0, 0.0))
+        if not current:
             self.target.draw_view3d(
                 scene,
                 scene.view_layers[0],
@@ -371,7 +425,8 @@ class Screen:
             )
             self.index = self.save()
             return True
-        parts = layer_stack.layout(scene)
+        if parts is None:
+            parts = layer_stack.layout(scene)
         views = layer_stack.combined_layers(scene, parts, layer_stack.layers(scene))
 
         def source(part, *held):
@@ -428,8 +483,20 @@ class Screen:
                 draw_background=True,
             )
             self.index = self.save()
-        filled = 0 in views
-        for part in parts:
+        filled = 0 in views or start > 0
+        opaque = False
+        if start:
+            base = plan[0], plan[1][:1]
+            bottom = cards.get(base)
+            if bottom is not None and (cards.opaque is None or cards.opaque[0] != base):
+                cards.opaque = (base, self.opaque(bottom))
+            opaque = cards.opaque == (base, True)
+            if opaque:
+                # The union of a fully opaque backdrop and any overlying
+                # cards has alpha 1 everywhere. Keep the depth formula.
+                with self.coverage.bind():
+                    self.coverage.clear(color=(1.0, 0.0, 0.0, 0.0))
+        for part in parts[start:]:
             if part.only:
                 continue
             if part.mode == "ADJUST":
@@ -460,7 +527,7 @@ class Screen:
             view = views.get(part.index)
             if view is None:
                 return False
-            if part.depth:
+            if part.depth and not opaque:
                 whole = views.get(-part.index)
                 if not whole:
                     return False
@@ -495,11 +562,21 @@ class Screen:
                     top = source(child, front)
                     front = self.combine(scene, child, front, top)
             self.index = self.combine(scene, part, self.index, front)
+            if plan is not None:
+                cards.put((plan[0], plan[1][:part.index]), self.index)
         return True
 
 
 def session(ctx, scene, size):
     key = scene.session_uid, ctx.window.as_pointer()
+    if scene == ctx.scene:
+        # Keep one frame history per window, even across many compositions.
+        for other, previous in _sessions.items():
+            if other != key and other[1] == key[1] and previous.cards.saved:
+                previous.cards.clear()
+                previous.index = 0
+                del previous.buffers[2:]
+                del previous.colors[2:]
     screen = _sessions.get(key)
     if not screen or screen.size != size:
         if screen:

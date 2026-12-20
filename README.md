@@ -1,6 +1,6 @@
 # Blender AE 中文试用版
 
-**0.1.2.1 · 仅适配 Blender 5.3.x**　用同一条图层时间轴编辑分层插画、图片、视频、音频和三维物体。预览使用 Blender 的真实三维视图，新合成默认采用 EEVEE、标准视图变换、透明背景和 0.75 像素滤镜宽度。位置沿用 Blender 的米制单位和 XYZ 坐标。
+**0.1.2.2 · 仅适配 Blender 5.3.x**　用同一条图层时间轴编辑分层插画、图片、视频、音频和三维物体。预览使用 Blender 的真实三维视图，新合成默认采用 EEVEE、标准视图变换、透明背景和 0.75 像素滤镜宽度。位置沿用 Blender 的米制单位和 XYZ 坐标。
 
 ![Blender 5.3.1 中文界面，调整选中图层的四个角](docs/边角定位.png)
 
@@ -8,9 +8,9 @@
 
 ## 安装与启动
 
-**安装扩展**　从本仓库的 **Releases → v0.1.2.1 → Assets** 下载 [blender_ae-0.1.2.1.zip](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.2.1/blender_ae-0.1.2.1.zip)。GitHub 自动生成的 `Source code` 压缩包用于查看和修改源码，不能直接作为 Blender 扩展安装。
+**安装扩展**　v0.1.2.2 为本地性能修复版，安装包为 `dist/blender_ae-0.1.2.2.zip`。GitHub 公开版本仍为 [v0.1.2.1](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.2.1/blender_ae-0.1.2.1.zip)。GitHub 自动生成的 `Source code` 压缩包用于查看和修改源码，不能直接作为 Blender 扩展安装。
 
-Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，所以 Blender 中的 `0.1.2+1` 对应本次发布的 `0.1.2.1`。从 v0.1.2 更新时，请保存工程，从磁盘安装新 ZIP，允许覆盖后重启 Blender。
+Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Blender 中的 `0.1.2+2` 对应本地版本 `0.1.2.2`。从旧版更新时，请保存工程，从磁盘安装新 ZIP，允许覆盖后重启 Blender。
 
 在 Blender 5.3 的「编辑 → 偏好设置」中选择「从磁盘安装」，选中 ZIP 并启用。回到布局工作区，点顶栏「Blender AE」，或按 F3 搜索「打开 Blender AE」。扩展自绘面板使用中文，Blender 自带的窗口、对话框按钮和节点编辑器沿用你的原生界面语言。要让这些区域也显示中文，可用上面的启动器，或在界面偏好中选择「简体中文」。
 
@@ -528,6 +528,7 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，�
 在时间轴点「模式」，也可在图层设置里选择。菜单按 [Adobe 的模式分组](https://helpx.adobe.com/after-effects/desktop/work-with-layers/work-with-layer-blending-modes/blending-modes-layer-styles.html) 排列 38 项。「相乘」对应 Photoshop 正片叠底，「屏幕」对应滤色。开启「保留下方透明度」后，颜色只影响已经有图像的部分。两个各有一半不透明度的区域正常叠加时得到 75% 的不透明度，用「Alpha 添加」时得到 100%。
 
 - 正常模式保持原生 EEVEE 路径。需要读取下层像素时，合成预览用 GPU 缓冲区直接叠加，渲染时使用同一组公式生成的合成节点。移动物体仍然能改变前后遮挡。多个相互穿插的透明物体、交叠阴影、体积、景深和跨图层反射可能与一次渲染不同。额外的视图层会增加显存用量和每帧的绘制次数。
+- v0.1.2.2 在摄像机预览中自动复用已绘制的平面混合结果。拖动上层光效时会保留没有变化的底图，拖回最近看过的画面时可直接复用整帧。图钉和绑定以实际变形为准。预览缓存不写入工程，最终渲染仍使用原有合成节点。复杂材质、三维交叠、遮罩和调整层等情况沿用原有绘制方式。首次查看高分辨率视频帧仍需要解码。
 - 按 [PSD 格式说明](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) 识别普通像素层的 27 种混合键。连续的[剪贴图层](https://helpx.adobe.com/photoshop/desktop/create-masks/layer-masks/create-and-manage-clipping-masks.html)先在底层的透明区域内混合，再以底层的模式叠到背景上。导入后可通过图层设置中的「剪贴到下方图层」解除剪贴。独立画面预合成先计算内部混合，再由外层变形和打图钉。
 - 混合在 Blender 的场景线性空间中计算。叠加和色相类运算参照 [W3C 颜色混合公式](https://www.w3.org/TR/compositing-1/#blending)。溶解的随机序列、经典模式、色相与极亮像素的处理为近似，默认伽马不同的 PSD 或 AE 工程可能有色差。预览的显示转换使用 Blender 的色彩配置和三维查找表，最终文件按 Blender 输出设置转换。
 

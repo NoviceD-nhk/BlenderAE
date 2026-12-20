@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Compare cached preview pixels with full EEVEE passes in the same viewport."""
+
+import runpy
+import sys
+import traceback
+from pathlib import Path
+
+import bpy
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tests"))
+runpy.run_path(str(ROOT / "tools/launch.py"))
+
+from film_fixture import write_video
+from ui_events import WORK
+
+from blender_ae import deform, engine, layer_stack, live_mix, materials, paint, workspace
+
+C = bpy.context
+native = live_mix.Screen.render
+pending = []
+checks = []
+
+
+class Counter:
+    def __init__(self, target):
+        self.target = target
+        self.calls = 0
+
+    def __getattr__(self, name):
+        return getattr(self.target, name)
+
+    def draw_view3d(self, *args, **kwargs):
+        self.calls += 1
+        self.target.draw_view3d(*args, **kwargs)
+
+
+def observe(screen, ctx, scene=None):
+    if not pending or scene is not None:
+        return native(screen, ctx, scene)
+    label, maximum = pending.pop()
+    if not isinstance(screen.target, Counter):
+        screen.target = Counter(screen.target)
+        screen.cards.limit = 8
+    screen.target.calls = 0
+    assert native(screen, ctx)
+    # Register the reference in the same lifetime as the normal offscreen.
+    key = ctx.scene.session_uid, "reference"
+    if key not in live_mix._sessions:
+        reference = live_mix._sessions[key] = live_mix.Screen(*screen.size)
+        reference.cards.limit = 0
+    reference = live_mix._sessions[key]
+    assert native(reference, ctx)
+    a = np.asarray(screen.color.read(), dtype=np.float32)
+    b = np.asarray(reference.color.read(), dtype=np.float32)
+    error = abs(a - b).max()
+    calls = screen.target.calls
+    print(label, "passes", calls, "max error", float(error), flush=True)
+    assert np.isfinite(a).all() and error == 0, (label, error)
+    assert len(screen.cards.saved) == len(screen.cards.slots) <= 8
+    assert len(screen.colors) <= 10
+    if maximum is not None:
+        assert calls <= maximum, (label, calls)
+    checks.append((label, calls))
+    return True
+
+
+def check(label, maximum=None):
+    pending.append((label, maximum))
+    workspace.redraw()
+    for _ in range(120):
+        yield 0.025
+        assert not paint.errors, paint.errors
+        if not pending:
+            break
+    assert checks and checks[-1][0] == label, (label, checks)
+
+
+def run():
+    for _ in range(150):
+        if workspace._ready:
+            break
+        yield 0.1
+    assert workspace._ready and not paint.errors
+    scene = C.scene
+    scene.render.resolution_x, scene.render.resolution_y = 288, 162
+    rows = scene.bae.layers
+    scene.bae.show_handles = False
+    base = engine.create(scene, "SOLID", size=(25, 18), color=(0.19, 0.37, 0.67, 1)).name
+    mid = engine.create(scene, "RECT", size=(6, 4), color=(0.93, 0.2, 0.65, 0.54)).name
+    front = engine.create(scene, "SOLID", size=(8, 4), color=(0.37, 0.83, 0.3, 0.71)).name
+    top = engine.create(scene, "SOLID", size=(7, 8), color=(0.74, 0.36, 0.83, 0.47)).name
+    for uid, mode in ((mid, "SCREEN"), (front, "OVERLAY"), (top, "MULTIPLY")):
+        rows[uid].blend = mode
+    engine.refresh(scene)
+    scene.frame_set(1)
+    live_mix.Screen.render = observe
+    yield from check("initial")
+    yield from check("identical", 0)
+    scene.frame_set(22)
+    yield from check("static scrub", 0)
+    for i in range(10):
+        rows[top].obj.location.x += 0.25
+        layer_stack.interactive(C, rows[top])
+        yield from check(f"drag {i}", 1)
+    rows[front].obj.color[3] = 0.19
+    layer_stack.interactive(C, rows[front])
+    yield from check("middle opacity")
+    rows[mid].obj.location.x = 1.0
+    layer_stack.interactive(C, rows[mid])
+    yield from check("changed lower holdout")
+    rows[base].obj.color[3] = 0.38
+    scene.frame_set(24)
+    yield from check("transparent backdrop")
+    rows[top].obj.location.y = 0.28
+    scene.frame_set(25)
+    yield from check("transparent union")
+    rows[front].obj.location.z = 1.0
+    scene.frame_set(26)
+    yield from check("3D crossing")
+    rows[front].obj.location.z = 0.0
+    rows[top].end = 30
+    engine.refresh(scene)
+    scene.frame_set(31)
+    yield from check("trimmed out")
+    scene.frame_set(27)
+    yield from check("visible again")
+    scene.camera.data.lens *= 0.89
+    scene.frame_set(27)
+    yield from check("camera edit")
+    deform.add_pin(rows[top], (0.0, 0.0), 27)
+    scene.frame_set(27)
+    yield from check("pin added")
+    pin = next(deform.pin_channels(rows[top].obj))[1]
+    pin.set(0, 0.93)
+    layer_stack.interactive(C, rows[top])
+    yield from check("pin moved", 2)
+    materials.add(rows[front].obj, "INVERT")
+    engine.refresh(scene)
+    scene.frame_set(28)
+    yield from check("effect bypass")
+    assert checks[-1][1] == 7
+    engine.delete(scene, rows[front])
+    scene.frame_set(0)
+    path = write_video(
+        WORK / "换帧.avi",
+        [np.full((48, 64, 3), rgb, np.uint8) for rgb in (20, 215, 107, 255, 0, 50)],
+        fps=scene.render.fps,
+    )
+    clip = engine.load(scene, path, 0)
+    clip.blend = "SCREEN"
+    engine.refresh(scene)
+    scene.frame_set(1)
+    yield from check("movie A")
+    scene.frame_set(3)
+    yield from check("movie B")
+    scene.frame_set(1)
+    yield from check("movie A replay", 0)
+    surface = clip.obj.active_material.node_tree.nodes["BA.Surface"]
+    surface.inputs[1].default_value = 0.4
+    layer_stack.interactive(C, clip)
+    yield from check("movie shader edit")
+    assert checks[-1][1] == 7
+    surface.inputs[1].default_value = 1.0
+    layer_stack.interactive(C, clip)
+    yield from check("restore movie shader")
+    yield from check("restored replay", 0)
+    assert not paint.errors
+    print("CARDCACHE PASS", len(checks), flush=True)
+
+
+steps = run()
+
+
+def tick():
+    try:
+        return next(steps)
+    except StopIteration:
+        pass
+    except Exception:
+        traceback.print_exc()
+    live_mix.Screen.render = native
+    bpy.ops.wm.quit_blender()
+
+
+bpy.app.timers.register(tick, first_interval=0.25)

@@ -216,7 +216,7 @@ def register():
 
 
 def unregister():
-    from . import dynamics, film, fx_apply, fx_clip, waveworld
+    from . import dynamics, film, fx_apply, fx_clip, motion_map, waveworld
 
     fx_apply.recent.clear()
     fx_clip.clear()
@@ -229,6 +229,7 @@ def unregister():
     dynamics.clear()
     waveworld.clear()
     film.clear()
+    motion_map.clear()
     if bpy.app.timers.is_registered(follow_selection):
         bpy.app.timers.unregister(follow_selection)
     free_viewports()

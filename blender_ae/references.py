@@ -104,7 +104,12 @@ def controls(obj, fx):
         )
         if fx.get("kind") == "TIMEWARP":
             options = [
-                r for r in options if r.kind == "MOVIE" or slot == 0 and r.kind in {"IMAGE", "PSD", "SOLID"}
+                r
+                for r in options
+                if r.kind == "MOVIE"
+                or (r.kind == "FLAT" and not r.stage)
+                or slot == 0
+                and r.kind in {"IMAGE", "PSD", "SOLID"}
             ]
         base = ("本图层", *(r.title for r in options))
         targets = (LOCAL, *(r.name for r in options))

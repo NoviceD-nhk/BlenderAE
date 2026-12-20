@@ -17,7 +17,10 @@ CUT = np.array([[[0, 0, 2, 1]]], np.float32)
 
 
 def clear():
+    from . import flat_pixels
+
     LAST.clear()
+    flat_pixels.clear()
 
 
 def dimensions(size, detail):
@@ -128,10 +131,13 @@ def identity(tex):
 
 
 def mask_frames(row, tex, size, i, j, channel, frame):
-    from . import animation, fill
+    from . import animation, fill, flat_pixels
 
     def get(index):
-        if row.kind == "SOLID":
+        if flat_pixels.identity(row):
+            at = min(row.source.frame_end, max(row.source.frame_start, index))
+            rgba = flat_pixels.straight(flat_pixels.Frame(row.source, at, size).render())
+        elif row.kind == "SOLID":
             color = animation.Channel(row.obj, "color", "", (0, 1, 2), indexed=True)
             rgb = paintdata.values(color, frame)
             rgba = np.broadcast_to(np.array([*rgb[:3], 1], np.float32), (*size[::-1], 4))
@@ -153,7 +159,7 @@ def mask_frames(row, tex, size, i, j, channel, frame):
         return 1 - m if channel in {2, 4} else m
 
     a = get(i)
-    return a, get(j) if row.kind == "MOVIE" and i != j else a
+    return a, get(j) if row.kind in {"MOVIE", "FLAT"} and i != j else a
 
 
 def separated(a, b, t, p, ma, mb):
@@ -175,13 +181,15 @@ def separated(a, b, t, p, ma, mb):
 
 
 def compute(scene, row, fx, bank):
+    from . import compositions, flat_pixels
+
     if fx.mute:
         return "off", ZERO
     warp = chosen(scene, row, fx, 1) or row
     tex = source(warp)
-    if warp.kind != "MOVIE" or not tex:
+    art = flat_pixels.identity(warp)
+    if not art and (warp.kind != "MOVIE" or not tex):
         return None, LOCAL
-    image = tex.image
     frame = scene.frame_current_final
     p = controls(fx, frame)
     if p.get("过滤"):
@@ -197,11 +205,17 @@ def compute(scene, row, fx, bank):
         detail = 100 if p["详细分析"] else 60
     matte = chosen(scene, row, fx, 0)
     mt = source(matte)
-    if matte and matte.kind != "SOLID" and not mt:
+    matte_art = flat_pixels.identity(matte)
+    if matte and matte.kind != "SOLID" and not mt and not matte_art:
         matte = None
-    size = dimensions(image.size, detail)
-    time = film.clock_at(scene, warp, frame)
-    n = tex.image_user.frame_duration
+    if art:
+        size = dimensions(flat_pixels.size(warp.source), detail)
+        time = compositions.sample(scene, warp, frame)
+        n = warp.source.frame_end + 1
+    else:
+        size = dimensions(tex.image.size, detail)
+        time = film.clock_at(scene, warp, frame)
+        n = tex.image_user.frame_duration
 
     def index(t):
         return max(0, min(n - 1, math.floor(t + 0.00001)))
@@ -221,7 +235,9 @@ def compute(scene, row, fx, bank):
     active = active and prev != index_b
     if not active and not matte:
         return "off", ZERO
-    mask_key = identity(mt) if mt else (matte.name, frame, tuple(matte.obj.color)) if matte else None
+    mask_key = matte_art or (
+        identity(mt) if mt else (matte.name, frame, tuple(matte.obj.color)) if matte else None
+    )
     # Mode, source frame and speed are already expressed in the two indices
     # and fraction. Changing only the view or shutter should be immediate.
     settings = tuple(
@@ -242,7 +258,7 @@ def compute(scene, row, fx, bank):
             "其他平滑度",
         )
     )
-    key = (identity(tex), mask_key, size, prev, index_b, t, active, settings)
+    key = (art or identity(tex), mask_key, size, prev, index_b, t, active, settings)
     if LAST.get(bank.session_uid) == key:
         return key, None
     if matte:
@@ -252,9 +268,19 @@ def compute(scene, row, fx, bank):
         data[:, :, 3] = ma * (1 - t) + mb * t
         return key, data
     weights = tuple(p.get(c + "色权重", w) for c, w in zip("红绿蓝", (30, 59, 11)))
-    a = luma(image, prev, size, weights)
-    b = luma(image, index_b, size, weights)
-    data = separated(a, b, t, p, ma, mb) if matte else field(a, b, t, p)
+    data = None
+    if art:
+        first = flat_pixels.Frame(warp.source, prev, size)
+        last = flat_pixels.Frame(warp.source, index_b, size)
+        if not matte:
+            data = flat_pixels.vectors(first, last, t)
+        if data is None:
+            a, b = (flat_pixels.luma(f, weights) for f in (first, last))
+    else:
+        a = luma(tex.image, prev, size, weights)
+        b = luma(tex.image, index_b, size, weights)
+    if data is None:
+        data = separated(a, b, t, p, ma, mb) if matte else field(a, b, t, p)
     if fx["kind"] != "TIMEWARP" and t == 0.5 and data is not CUT:
         data[:, :, :2] *= 0.5
     return key, data
@@ -268,7 +294,7 @@ def update(scene, row, fx):
         key, data = compute(scene, row, fx, image)
     except (OSError, ValueError, RuntimeError, KeyError):
         # Keep the live shader gradient branch for unavailable decoders,
-        # non-movie precomps and modified graphs without the published ports.
+        # 3D stages and modified graphs without the published ports.
         key, data = None, LOCAL
     if data is not None and (image.session_uid not in LAST or LAST[image.session_uid] != key):
         paintdata.store(image, data, pack=False)

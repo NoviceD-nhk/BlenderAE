@@ -6,4 +6,5 @@
 *.cmd text eol=crlf
 *.blend binary
 *.png binary
+*.gif binary
 *.dat binary

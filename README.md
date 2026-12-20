@@ -1,16 +1,16 @@
-# Blender AE 中文试用版
+# Blender AE 中文测试版
 
 **0.1.2.2 · 仅适配 Blender 5.3.x**　用同一条图层时间轴编辑分层插画、图片、视频、音频和三维物体。预览使用 Blender 的真实三维视图，新合成默认采用 EEVEE、标准视图变换、透明背景和 0.75 像素滤镜宽度。位置沿用 Blender 的米制单位和 XYZ 坐标。
 
-![Blender 5.3.1 中文界面，调整选中图层的四个角](docs/边角定位.png)
+![在 Blender AE 中播放《引力之间》，时间轴上的关键帧驱动三维环形体旋转](docs/demos/workspace.gif)
 
-[空白合成](docs/空白合成.png) · [可编辑示例](docs/工作区.png) · [投影控件](docs/投影.png) · [AE 与 Blender 的实渲对照](docs/图层效果实测.html)
+[下载安装包](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.2.2/blender_ae-0.1.2.2.zip) · [更新说明](https://github.com/NoviceD-nhk/BlenderAE/releases/tag/v0.1.2.2) · [空白合成](docs/空白合成.png) · [可编辑示例](docs/工作区.png) · [边角定位](docs/边角定位.png) · [投影控件](docs/投影.png) · [AE 与 Blender 的实渲对照](docs/图层效果实测.html)
 
 ## 安装与启动
 
-**安装扩展**　v0.1.2.2 为本地性能修复版，安装包为 `dist/blender_ae-0.1.2.2.zip`。GitHub 公开版本仍为 [v0.1.2.1](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.2.1/blender_ae-0.1.2.1.zip)。GitHub 自动生成的 `Source code` 压缩包用于查看和修改源码，不能直接作为 Blender 扩展安装。
+**安装扩展**　下载 [blender_ae-0.1.2.2.zip](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.2.2/blender_ae-0.1.2.2.zip)，保留 ZIP 格式。GitHub 自动生成的 `Source code` 压缩包用于查看和修改源码，不能直接作为 Blender 扩展安装。
 
-Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Blender 中的 `0.1.2+2` 对应本地版本 `0.1.2.2`。从旧版更新时，请保存工程，从磁盘安装新 ZIP，允许覆盖后重启 Blender。
+Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Blender 中的 `0.1.2+2` 对应测试版 `0.1.2.2`。从旧版更新时，请保存工程，从磁盘安装新 ZIP，允许覆盖后重启 Blender。
 
 在 Blender 5.3 的「编辑 → 偏好设置」中选择「从磁盘安装」，选中 ZIP 并启用。回到布局工作区，点顶栏「Blender AE」，或按 F3 搜索「打开 Blender AE」。扩展自绘面板使用中文，Blender 自带的窗口、对话框按钮和节点编辑器沿用你的原生界面语言。要让这些区域也显示中文，可用上面的启动器，或在界面偏好中选择「简体中文」。
 
@@ -78,6 +78,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 时间轴上的关键帧
 
+![拖框选中三个关键帧，按 F9 缓动，再按住 Alt 拖动末帧，等比拉长整段动画](docs/demos/keyframes.gif)
+
 - 从时间轴空白处拖框多选。Shift 加单击或框选可增减选择。单击属性名选中这一行的全部关键帧，也可以右键选择值相同、前面或后面的帧。
 - Alt + 左右方向键逐帧移动，另加 Shift 每次移动 10 帧。先开始拖动再按 Shift 可对齐播放头。选中至少三个不同时间的关键帧，按 Alt 拖首帧或末帧可等比伸缩，另一端固定。Esc 取消拖动。
 - Ctrl + C、Ctrl + X、Ctrl + V 复制、剪切和粘贴选中的关键帧。Ctrl + Shift + V 反向粘贴。首个关键帧落在播放头，只处理有动画的轴。跨合成按秒保持时长。可将单个属性粘贴到选中的同类型属性，也可向多层粘贴，多个来源按时间轴顺序与目标逐层配对。
@@ -86,6 +88,10 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 操作参考 Adobe 的[选择关键帧](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animation-keyframes/setting-selecting-deleting-keyframes.html)、[移动与复制关键帧](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animation-keyframes/editing-moving-copying-keyframes.html)和[快捷键表](https://helpx.adobe.com/after-effects/desktop/get-started/keyboard-shortcuts/keyboard-shortcuts-reference.html)。
 
 ## 图表编辑器
+
+![在速度图中拖动黄色手柄，调整两段运动的加速和减速过程](docs/demos/speed-graph.gif)
+
+![切到值图，拖动 Y 轴关键帧，改变位置和到达时间](docs/demos/value-graph.gif)
 
 按 **Shift + F3** 或点击时间轴搜索栏右边的曲线图标，在图层条和图表之间切换。选中有动画的图层，按 P 或 T，单击属性名称。图表自动为位置显示速度，为不透明度显示数值。底部也能指定「值图」或「速度图」。见 [Adobe 图表编辑器说明](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/animation-basics/animation-basics.html)。
 
@@ -518,6 +524,8 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ## 混合模式和分层 PSD
 
+![在相乘和叠加图层上方拖动使用屏幕模式的夕照光效，预览照亮山峰与湖面的效果](docs/demos/mix-light.gif)
+
 - 参照 [After Effects 的 Photoshop 分层导入说明](https://helpx.adobe.com/after-effects/desktop/import-files/import-still-images/preparing-importing-still-images.html)，PSD 文件夹转为同名预合成。支持嵌套文件夹、组显隐、组透明度和组像素蒙版。隐藏整个文件夹不会关掉里面各层的可见性。无蒙版且完全不透明的「穿透」组默认开 ☀，带蒙版、透明度或独立混合的组默认关 ☀。需要在外层打图钉时可以手动关 ☀。文件夹里的像素层仍可单独更新。
 
 - 可以导入分层 RGB 和灰度 PSD，也能读取相同类型的 PSB。支持 8、16 位整数和 32 位浮点通道，能读未压缩、RLE、ZIP 和带预测的 ZIP。[Adobe 图像资源和图层记录规范](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)说明了不同的图层区和通道结构，32 位预测按[字节分组与行差分规则](https://psd-tools.readthedocs.io/en/stable/_modules/psd_tools/compression.html)还原。
@@ -569,7 +577,7 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 - 普通图层和三维模型的实时混合模式依赖 EEVEE。
 - 钢笔支持同层多条开放或闭合路径，支持联动和独立手柄，预览描线每段取 48 份，实际裁切在最近的弦上用贝塞尔法线和曲率修正距离。尖角、急弯与自交处仍为近似。图钉基于网格变形。PSD 和 PSB 读取分层 RGB、灰度或 8/16 位 CMYK 栅格内容，单层上限为 6400 万像素，单个通道压缩数据不超过 256 MiB。文字、智能对象、样式、穿透组的复杂混合与高级混合选项还原程度有限。解析依据见 [Adobe PSD 文件格式说明](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)。
 - 音频支持时间伸缩与时间重映射。嵌套的伸缩率会相乘，音高跟随播放速度。内外两层各设为 200% 时，外部第 80 帧对应内部第 20 帧。预览直接走 Blender 视口，帧率取决于硬件和场景，最终输出使用 Blender 原生渲染。
-- 本版已在本机 Blender 5.3.1 验证。复杂生产工程建议先在副本中试用。
+- 本版已在本机 Blender 5.3.1 验证。复杂生产工程建议先在副本中测试。
 
 ## 本地开发
 

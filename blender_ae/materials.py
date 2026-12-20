@@ -766,6 +766,65 @@ def controls(obj, *, shown=False):
         yield from fx_controls(n, shown=shown)
 
 
+def clone_graph(source):
+    """Copy a single effect, keeping repeated uses of its own kernels in sync."""
+    from . import animation
+
+    tree = source.copy()
+    tree.use_fake_user = False
+    animation.isolate(tree)
+    kernels = {}
+    for inner in tree.nodes:
+        src_group = getattr(inner, "node_tree", None)
+        if src_group and src_group.get("bae_iteration"):
+            if src_group not in kernels:
+                kernels[src_group] = src_group.copy()
+                animation.isolate(kernels[src_group])
+            inner.node_tree = kernels[src_group]
+    if tree.get("bae_local_data"):
+        from . import paintdata
+
+        paintdata.isolate(tree)
+    return tree
+
+
+def release_graph(old_tree):
+    """Wait for downstream samplers to release this effect before dropping it."""
+    if not old_tree or old_tree.users:
+        return
+    from . import sampling
+
+    if old_tree.get("bae_local_data") == "WAVES":
+        from . import waveworld
+
+        waveworld.discard(old_tree)
+    unused = list(sampling.samplers(old_tree))
+    kernels = {
+        n.node_tree
+        for n in old_tree.nodes
+        if getattr(n, "node_tree", None) and n.node_tree.get("bae_iteration")
+    }
+    data_image = None
+    if old_tree.get("bae_local_data"):
+        from . import paintdata
+
+        data_image = paintdata.bank(old_tree)
+    bank = old_tree.nodes.get("BA.Measurements") if old_tree.get("bae_signal") else None
+    img = bank.image if bank else None
+    table = next((n.image for n in old_tree.nodes if n.get("bae_table_tap") and n.image), None)
+    bpy.data.node_groups.remove(old_tree)
+    sampling.cleanup(unused)
+    for group in kernels:
+        if not group.users:
+            bpy.data.node_groups.remove(group)
+    if data_image and not data_image.users and data_image.get("bae_local_data"):
+        bpy.data.images.remove(data_image)
+    if table and not table.users and table.get("bae_table"):
+        bpy.data.images.remove(table)
+    if img and not img.users and img.get("bae_samples"):
+        bpy.data.images.remove(img)
+
+
 def change(obj, uid, action):
     from .animation import bag, isolate
 
@@ -855,43 +914,14 @@ def change(obj, uid, action):
 
             temporal.clean(obj.active_material, n)
         tree_for(obj).nodes.remove(n)
-        if not old_tree.users:
-            from . import sampling
-
-            if old_tree.get("bae_local_data") == "WAVES":
-                from . import waveworld
-
-                waveworld.discard(old_tree)
-            unused = list(sampling.samplers(old_tree))
-            kernels = {
-                n.node_tree
-                for n in old_tree.nodes
-                if getattr(n, "node_tree", None) and n.node_tree.get("bae_iteration")
-            }
-            data_image = None
-            if old_tree.get("bae_local_data"):
-                from . import paintdata
-
-                data_image = paintdata.bank(old_tree)
-            bank = old_tree.nodes.get("BA.Measurements") if old_tree.get("bae_signal") else None
-            img = bank.image if bank else None
-            table = next((n.image for n in old_tree.nodes if n.get("bae_table_tap") and n.image), None)
-            bpy.data.node_groups.remove(old_tree)
-            sampling.cleanup(unused)
-            for group in kernels:
-                if not group.users:
-                    bpy.data.node_groups.remove(group)
-            if data_image and not data_image.users and data_image.get("bae_local_data"):
-                bpy.data.images.remove(data_image)
-            if table and not table.users and table.get("bae_table"):
-                bpy.data.images.remove(table)
         if referenced and (mask := tree_for(obj).nodes.get("BA.Mask")):
             from . import paths
 
             paths.rebuild(obj, mask)
-            return
-            if img and not img.users and img.get("bae_samples"):
-                bpy.data.images.remove(img)
+        else:
+            rewire(obj, stack)
+        release_graph(old_tree)
+        return
     else:
         j = i + (1 if action == "down" else -1)
         if not 0 <= j < len(stack):

@@ -50,7 +50,7 @@ try {
     & "$PSScriptRoot\Build-BlenderAE.ps1" -Executable $blender
     python -B -m unittest discover -s tests -p 'test_*.py' -v
     if ($LASTEXITCODE -ne 0) { throw '时间换算未通过' }
-    foreach ($name in @('core','nesting','media','deform','blending','modes','clipping','matte','native','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','colorfx','immersive','generators','flowfx','wipes','paths','maskfx','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','camera','cineware','projected','collapsed','multistage','audiotime','mapclock','project','levels','keys','effectmask','graph','basic_color')) {
+    foreach ($name in @('core','nesting','media','deform','blending','modes','clipping','matte','native','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','colorfx','immersive','generators','flowfx','wipes','paths','maskfx','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','camera','cineware','projected','collapsed','multistage','audiotime','mapclock','project','levels','keys','effectmask','graph','basic_color','cliptest')) {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
@@ -62,6 +62,7 @@ try {
         Invoke-BlenderAECheck -Name 'projectui' -Expected 'PROJECTUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'maskui' -Expected 'MASKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'hueui' -Expected 'HUEUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'stackui' -Expected 'STACKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'graphui' -Expected 'GRAPHUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'keysui' -Expected 'KEYSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'demo' -Expected 'DEMO PASS' -Interactive

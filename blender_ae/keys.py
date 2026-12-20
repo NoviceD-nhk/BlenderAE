@@ -301,6 +301,9 @@ def copy(scene):
     if not times:
         raise ValueError("请选择要复制的关键帧")
     records = [(r.name, layers[r.name]) for r in scene.bae.layers if r.name in layers]
+    from . import fx_clip
+
+    fx_clip.clear()
     clipboard = records, rate(scene), min(times), max(times)
     return len(times)
 

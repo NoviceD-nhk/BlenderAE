@@ -93,8 +93,10 @@ def keyboard(ctx, event):
         if k in {"C", "X"} and not event.shift and ui.key_selection:
             return ("key_cut" if k == "X" else "key_copy",)
         if k == "V":
-            from . import keys
+            from . import fx_clip, keys
 
+            if not event.shift and fx_clip.clipboard:
+                return ("fx_stack", "paste")
             if keys.clipboard:
                 return ("key_reverse" if event.shift else "key_paste",)
         if k == "D":
@@ -343,6 +345,14 @@ def move(op, ctx, event, x, y):
         from . import footage
 
         footage.seek(ctx, source_frame(op.cmd, x))
+    elif kind == "effect":
+        from . import fx_stack
+
+        fx_stack.insertion(ctx, event)
+    elif kind == "fx_header":
+        from . import fx_stack
+
+        fx_stack.hover(op, ctx, x, y)
     elif kind == "source":
         from . import project_ops
 
@@ -527,6 +537,18 @@ def release(op, ctx, event):
     kind, *args = op.cmd
     s = ctx.scene
     p = s.bae
+    if kind == "fx_header":
+        from . import fx_stack
+
+        where = ui.drag.get("fx_before")
+        ui.drag.clear()
+        if op.moved and where is not None:
+            return commands.run(ctx, ("fx_stack", "move", where), op.report)
+        row = model.active(s)
+        if row and not op.moved:
+            fx_stack.focus(p, row, [args[0]])
+        workspace.redraw(ctx)
+        return UI
     if kind == "source":
         from . import project_ops
 
@@ -572,7 +594,13 @@ def release(op, ctx, event):
         elif not op.double:
             workspace.redraw(ctx)
             return UI
-        return commands.run(ctx, ("add", args[0]), op.report)
+        where = ""
+        if op.moved and target == "inspector":
+            from . import fx_stack
+
+            where = fx_stack.insertion(ctx, event)
+            ui.drag.clear()
+        return commands.run(ctx, ("add", args[0], where), op.report)
     if kind == "select" and op.target and op.target != args[0]:
         p.layers.move(p.layers.find(args[0]), p.layers.find(op.target))
         engine.refresh(s)
@@ -674,6 +702,24 @@ class BAE_OT_input(bpy.types.Operator):
             return UI
         if ty == "MIDDLEMOUSE":
             return start_drag(self, ctx, event, c, ("pan",), x, y)
+        if c.role == "LEFT" and p.tab == "FX":
+            from . import fx_stack
+
+            row = model.active(ctx.scene)
+            if ty == "RIGHTMOUSE" and cmd and cmd[0] in {"fx_header", "fx_color", "fx_reset"}:
+                return commands.run(ctx, ("fx_popup", cmd[1]), self.report)
+            if ty == "LEFTMOUSE" and row and not row.locked:
+                if cmd and cmd[0] == "fx_header":
+                    if not fx_stack.select(ctx.scene, row, cmd[1], event.shift, event.ctrl):
+                        workspace.redraw(ctx)
+                        return UI
+                    return start_drag(self, ctx, event, c, cmd, x, y)
+                if not cmd:
+                    fx_stack.focus(p, row, [])
+                    workspace.redraw(ctx)
+                    return UI
+            if action := fx_stack.key(event, p, row):
+                return commands.run(ctx, action, self.report)
         if c.role == "LEFT" and p.tab == "PROJECT":
             from . import project
 
@@ -869,6 +915,8 @@ def register():
         maps.append(
             (frame_map, frame_map.keymap_items.new("bae.source_transport", code, "PRESS", head=True))
         )
+    for code in ("UP_ARROW", "DOWN_ARROW"):
+        maps.append((frame_map, frame_map.keymap_items.new("bae.input", code, "PRESS", head=True)))
     # Keep Blender's view navigation and editing keys outside these two areas intact.
     for name, space, op in [
         ("Image Generic", "IMAGE_EDITOR", "bae.input"),

@@ -156,6 +156,9 @@ def after_load(*args):
 
 @persistent
 def free_viewports(*_):
+    from . import fx_clip
+
+    fx_clip.clear()
     # EEVEE offscreens reference image caches that Blender frees on shutdown.
     from . import footage, preview
 
@@ -190,7 +193,9 @@ def register():
 
 
 def unregister():
-    from . import dynamics, film, waveworld
+    from . import dynamics, film, fx_clip, waveworld
+
+    fx_clip.clear()
 
     tracking.cancel_all()
     viewer.state.clear()

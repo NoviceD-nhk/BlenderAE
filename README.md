@@ -92,6 +92,12 @@
 
 [实测报告](docs/图层效果实测.html)包括两套程序输出的八组原始 PNG、差值、参数以及测试条件。可下载或从本地直接打开。AE 23.6 安装目录里的 `Corner_Pin.aex` 和 `Drop_Shadow.aex` 是已编译文件。项目使用普通图层的 API 观测结果、原始测试画面和 [Adobe 的扭曲效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)、[透视效果说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/perspective-effects.html)、[模糊和锐化说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/blur-sharpen-effects.html)做独立实现。运行插件、构建和回归测试都不启动 AE。
 
+## 整理和复制图层效果
+
+在左侧「效果控件」点效果名即可选中，Ctrl 加选、Shift 连选、上下键切换，左侧小三角负责折叠。拖动标题可整组排序，也可以把右栏效果直接拖到两项中间的蓝线上。点左侧图标设标签颜色，右键打开菜单，回车改名。圆箭头重置公开参数并清掉相应关键帧，保留手工节点和由驱动接管的值。
+
+鼠标放在效果控件里，用 Ctrl+D 建立独立副本，Ctrl+C / X / V 复制、剪切、粘贴，Delete 删除。粘贴支持多选目标图层，最早的效果关键帧对齐当前时间，复制副本保留原时间。普通材质效果与调整层的合成器节点组需分别复制。跨图层粘贴后需要重新选取本层的蒙版。操作参考 [Adobe 效果控件说明](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/effects-and-animation-presets/effects-animation-presets-overview.html)。
+
 ## 在效果里引用蒙版
 
 用钢笔在图层上画一个闭合蒙版，再给图层添加「反相」或「投影」。在左侧的「效果控件」里展开这一个效果的「合成选项」，点「蒙版引用」旁的加号，选刚才的蒙版。反相只改变圈内的颜色，投影只在圈内显示阴影。点击减号取消引用。

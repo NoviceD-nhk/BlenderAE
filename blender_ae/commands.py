@@ -2,7 +2,7 @@
 import bpy
 from bpy.props import StringProperty
 
-from . import animation, canvas, catalog, engine, materials, model, workspace
+from . import animation, canvas, catalog, engine, fx_stack, materials, model, workspace
 from .dialogs import finish
 from .timing import Span
 
@@ -83,6 +83,15 @@ def _run(ctx, cmd):
     p = s.bae
     r = model.active(s)
     t = s.frame_current
+    if op in {"fx_stack", "fx_reset", "fx_color", "fx_popup"}:
+        if op != "fx_stack":
+            if not r or not r.obj or r.locked:
+                return UI
+            fx_stack.select(s, r, args[0])
+            if op == "fx_reset":
+                fx_stack.focus(p, r, [args[0]])
+            args = [{"fx_reset": "reset", "fx_color": "labels", "fx_popup": "menu"}[op]]
+        return OK if fx_stack.run(ctx, *args) else UI
     if op in {
         "key_copy",
         "key_cut",
@@ -491,8 +500,8 @@ def _run(ctx, cmd):
         parts = set(p.folded.split("|"))
         parts.symmetric_difference_update(args)
         p.folded = "|".join(sorted(parts))
-        if op == "stack_fold":
-            p.inspector_scroll = 0
+        if op == "stack_fold" or (args and str(args[0]).startswith("params:")):
+            fx_stack.reveal(ctx, remeasure=True)
     elif op == "camera_view":
         workspace.refresh_camera(ctx)
     elif op in {"tool", "pin", "pen"}:
@@ -696,7 +705,9 @@ def _run(ctx, cmd):
 
                 if args[0] == "m:" + point_tools.state.get("modifier", ""):
                     point_tools.stop(s)
-            p.inspector_scroll = 0
+            if args[1] == "delete" and p.fx_focus == args[0]:
+                fx_stack.focus(p, r, [])
+            fx_stack.reveal(ctx, args[0], remeasure=True)
         elif op == "nodes":
             ref = args[0]
             if ref.startswith("m:"):
@@ -718,7 +729,13 @@ def _run(ctx, cmd):
                 canvas.status["text"] = f"{catalog.RECORDS[kind].label} · 已写入 {item} 个关键帧"
             else:
                 p.tab = "FX"
-            p.inspector_scroll = 0
+            if isinstance(item, bpy.types.Node) and item.get("bae_fx"):
+                if len(args) > 1 and args[1]:
+                    fx_stack.move(r.obj, [item], args[1])
+                fx_stack.focus(p, r, [item["bae_fx"]])
+                fx_stack.reveal(ctx, item["bae_fx"], remeasure=True)
+            else:
+                p.inspector_scroll = 0
             from . import layerfx
 
             if catalog.FX.get(kind, kind) in layerfx.CORNERS | {"PATH_TEXT"} and r.kind != "ADJUST":
@@ -837,4 +854,4 @@ class BAE_MT_layer(bpy.types.Menu):
         l.operator("bae.action", text=label).action = "delete"
 
 
-CLASSES = [BAE_OT_action, BAE_MT_layer]
+CLASSES = [BAE_OT_action, BAE_MT_layer, fx_stack.BAE_OT_effect_name]

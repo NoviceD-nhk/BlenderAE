@@ -405,11 +405,15 @@ def inspector(c, ctx, r):
                 list(materials.mod_controls(m)),
             )
         )
-    from . import basic_color, fx_mix
+    from . import basic_color, fx_mix, fx_stack
+
+    c.fx_rows = []
+    stack_entries = {}
 
     composite_effects = {}
     hue_effects = {}
     for n in materials.effects(obj):
+        stack_entries[n["bae_fx"]] = n
         if n.get("kind") == "HUE_BANDS" and n.node_tree.get("bae_basic_color"):
             hue_effects[n["bae_fx"]] = n
         if fx_mix.supported(n):
@@ -467,9 +471,26 @@ def inspector(c, ctx, r):
         closed = uid in p.folded.split("|")
         c.rect(0, y, w - 6, 20, CARD)
         c.arrow(14, y + 10, not closed)
-        c.icon(30, y + 10, symbol, ui.MODIFIER if title == "修改器" else ui.DATA, 14)
-        c.label(42, y + 10, name, TEXT if enabled else QUIET, 10.3, w - 122)
-        c.hit(6, y, w - 83, 20, "stack_fold", uid)
+        active, square = (
+            fx_stack.header(c, p, r, stack_entries[uid], y) if uid in stack_entries else (False, "")
+        )
+        if not square:
+            c.icon(
+                30,
+                y + 10,
+                symbol,
+                "181818" if active else ui.MODIFIER if title == "修改器" else ui.DATA,
+                14,
+            )
+        c.label(
+            42,
+            y + 10,
+            name,
+            "171717" if active else TEXT if enabled else QUIET,
+            10.3,
+            w - (141 if uid in stack_entries else 122),
+        )
+        c.hit(6, y, 15 if uid in stack_entries else w - 83, 20, "stack_fold", uid)
         c.iconbtn(
             w - 76,
             y + 1,
@@ -648,6 +669,8 @@ def inspector(c, ctx, r):
         if uid in composite_effects:
             y = fx_mix.panel(c, r, composite_effects[uid], y, w, p.folded.split("|"))
         y += 7
+    c.fx_end = y - 3
+    fx_stack.drop_marker(c, r)
     c.top, c.bottom = 0, h
     c.scrollbar(w - 6, 55, h - 83, p.inspector_scroll, y + p.inspector_scroll - h + 30)
     c.rect(0, h - 28, w, 28, TOP)

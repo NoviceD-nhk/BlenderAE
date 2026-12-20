@@ -1,0 +1,321 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Copy an effect instance, including its graph, controls, keys and labels.
+
+The clipboard keeps one unused graph per effect in memory. Plain control data
+can survive a source layer being edited or deleted. No temporary .blend, image
+export or external clipboard is needed.
+"""
+
+from dataclasses import dataclass
+
+import bpy
+
+from . import animation, keys, materials, model
+from . import canvas as ui
+from .timing import rate
+
+clipboard = []
+TAG = "bae_fx_clip"
+
+
+def value(v):
+    if hasattr(v, "to_list"):
+        return v.to_list()
+    if hasattr(v, "to_dict"):
+        return v.to_dict()
+    if isinstance(v, (int, str, float, bool)):
+        return v
+    return tuple(v)
+
+
+def clip_tree(record):
+    tree = bpy.data.node_groups.get(record.tree)
+    if tree and tree.get(TAG) == record.token:
+        return tree
+    return None
+
+
+def clear():
+    global clipboard
+    for record in clipboard:
+        tree = clip_tree(record)
+        if tree:
+            del tree[TAG]
+            materials.release_graph(tree)
+    clipboard = []
+
+
+@dataclass
+class Driver:
+    axis: int
+    expression: str
+    targets: list
+
+    @classmethod
+    def read(cls, fc):
+        d = fc.driver
+        targets = []
+        for var in d.variables:
+            dest = var.targets[0]
+            if var.type != "SINGLE_PROP" or not dest.id or dest.id_type != "OBJECT":
+                raise ValueError("该效果含原生驱动，请先在节点编辑器里处理驱动")
+            targets.append((var.name, dest.id.name, dest.data_path))
+        if d.type != "SCRIPTED":
+            raise ValueError("该效果的原生驱动类型暂不支持复制")
+        return cls(fc.array_index, d.expression, targets)
+
+    def write(self, ch):
+        refs = [(name, bpy.data.objects.get(obj), path) for name, obj, path in self.targets]
+        if any(not obj for name, obj, path in refs):
+            return False
+        fc = ch.owner.driver_add(ch.path, self.axis if ch.indexed else -1)
+        d = fc.driver
+        d.type = "SCRIPTED"
+        for v in list(d.variables):
+            d.variables.remove(v)
+        for name, obj, path in refs:
+            var = d.variables.new()
+            var.name = name
+            var.type = "SINGLE_PROP"
+            var.targets[0].id = obj
+            var.targets[0].data_path = path
+        d.expression = self.expression
+        return True
+
+
+@dataclass
+class Parameter:
+    key: str
+    initial: object
+    curves: list
+    drivers: list
+
+    @classmethod
+    def read(cls, socket, ch):
+        frames = []
+        for fc in ch.fcurves():
+            if not fc.keyframe_points:
+                continue
+            points = [keys.Point.read(fc.array_index, pt) for pt in fc.keyframe_points]
+            frames.append((fc.array_index, fc.extrapolation, points))
+        return cls(
+            socket.identifier, value(socket.default_value), frames, [Driver.read(fc) for fc in ch.drivers()]
+        )
+
+    def apply(self, socket, ch, scale, offset):
+        socket.default_value = self.initial
+        for axis, extend, samples in self.curves:
+            ch.insert(samples[0].t * scale + offset, axis)
+            fc = ch.fcurves(axis)[0]
+            fc.extrapolation = extend
+            fc.keyframe_points.add(len(samples) - 1)
+            for src, p in zip(samples, fc.keyframe_points):
+                src.write(p, src.t * scale + offset, scale, 1.0, src)
+            fc.update()
+        for d in self.drivers:
+            if not d.write(ch):
+                ui.status["text"] = "控件来源已被删除，保留复制时的数值"
+
+
+def parameters(n):
+    from . import fx_mix
+
+    ports = {i.identifier: i for i in n.node_tree.interface.items_tree if i.item_type == "SOCKET"}
+    for socket in n.inputs:
+        if socket.is_linked or socket.hide_value and socket.name != fx_mix.AMOUNT:
+            continue
+        port = ports.get(socket.identifier)
+        if not port or not hasattr(port, "default_value"):
+            continue
+        ch = materials.make_control(socket, "default_value", socket.name, socket.type, port)
+        if ch:
+            yield socket, port, ch
+
+
+def reset(n):
+    """Reset exposed properties. Keep the user's edited graph and linked inputs."""
+    for socket, port, ch in parameters(n):
+        if ch.drivers():
+            continue
+        ch.disable()
+        socket.default_value = value(port.default_value)
+    n.id_data.update_tag()
+
+
+@dataclass
+class Record:
+    origin: str
+    fps: float
+    tree: str
+    token: str
+    kind: str
+    label: str
+    muted: bool
+    attrs: dict
+    ports: list
+
+    @classmethod
+    def capture(cls, scene, row, n, snapshot):
+        ports = [Parameter.read(socket, ch) for socket, _, ch in parameters(n)]
+        attrs = {
+            k: value(v)
+            for k, v in n.items()
+            if k not in {"bae_fx", "kind", "order", "bae_curve_key", "_RNA_UI"}
+        }
+        tree = n.node_tree
+        token = ""
+        if snapshot:
+            tree = materials.clone_graph(tree)
+            token = model.unique()
+            tree.name = ".剪贴板 · " + token
+            tree[TAG] = token
+        return cls(row.name, rate(scene), tree.name, token, n["kind"], n.label, n.mute, attrs, ports)
+
+    def original(self):
+        tree = clip_tree(self) if self.token else bpy.data.node_groups.get(self.tree)
+        if not tree:
+            raise ValueError("剪贴板里的效果已经失效，请重新复制")
+        return tree
+
+    def times(self):
+        for port in self.ports:
+            for axis, ext, points in port.curves:
+                if points:
+                    yield points[0].t
+        bag = animation.bag(self.original())
+        if bag:
+            for fc in bag.fcurves:
+                if fc.keyframe_points:
+                    yield fc.keyframe_points[0].co.x
+
+    def put(self, scene, row, target, created, first):
+        from . import effect_time, fx_mix, references
+
+        tree = materials.clone_graph(self.original())
+        if TAG in tree:
+            del tree[TAG]
+        if self.token:
+            tree.name = self.label or "粘贴效果"
+        typ = "CompositorNodeGroup" if target.bl_idname == "CompositorNodeTree" else "ShaderNodeGroup"
+        n = materials.node(target, typ, 0)
+        n.node_tree = tree
+        n["kind"] = self.kind
+        n["bae_fx"] = model.unique()
+        created.append((row, n["bae_fx"]))
+        n.label = self.label
+        n.width = 190
+        n.mute = self.muted
+        for k, v in self.attrs.items():
+            n[k] = v
+        if self.origin != row.name:
+            if fx_mix.refs(n):
+                n[fx_mix.REFS] = ""
+                ui.status["text"] = "已粘贴效果，蒙版引用需在目标图层上重新选择"
+            for k in list(n.keys()):
+                if k.startswith("bae_target_"):
+                    del n[k]
+        scale = rate(scene) / self.fps
+        offset = scene.frame_current + scene.frame_subframe - scale * first if first is not None else 0.0
+        if first is not None and (offset or scale != 1):
+            bag = animation.bag(tree)
+            if bag:
+                for fc in bag.fcurves:
+                    for key in fc.keyframe_points:
+                        src = keys.Point.read(fc.array_index, key)
+                        src.write(key, src.t * scale + offset, scale, 1.0, src)
+                    fc.update()
+        params = {param.key: param for param in self.ports}
+        for socket, port, ch in parameters(n):
+            if param := params.get(socket.identifier):
+                param.apply(socket, ch, scale, offset)
+        if tree.get("bae_clock"):
+            effect_time.initialize(row.obj, n)
+        if tree.get("bae_inputs"):
+            for slot, _ in enumerate(references.slots(n)):
+                source = references.uid(n, slot)
+                if (
+                    source == row.name
+                    or source not in {references.LOCAL, references.NONE}
+                    and not scene.bae.layers.get(source)
+                ):
+                    n["bae_source_" + str(slot)] = references.fallback(n, slot)
+            references.refresh(scene, row.obj, n)
+        return n
+
+
+def copy(scene, row, selected):
+    global clipboard
+    records = []
+    try:
+        for n in selected:
+            records.append(Record.capture(scene, row, n, True))
+    except Exception:
+        for rec in records:
+            materials.release_graph(clip_tree(rec))
+        raise
+    clear()
+    clipboard = records
+    keys.clipboard = None
+
+
+def prepare(row, trees):
+    from . import bounds
+
+    obj = row.obj
+    if not obj or row.locked:
+        raise ValueError("请选择可编辑的画面图层")
+    target = materials.tree_for(obj)
+    if not target:
+        raise ValueError("目标图层没有可用的图像效果控件")
+    if any(tree.bl_idname != target.bl_idname for tree in trees):
+        raise ValueError("请选择相同类型的图层。普通效果和调整图层使用不同的节点编辑器")
+    if not obj.get("bae_adjust_tree"):
+        if not target.nodes.get("BA.Surface") or not (
+            target.nodes.get("BA.Image") or target.nodes.get("BA.Info")
+        ):
+            raise ValueError("目标图层需要 Blender AE 的基础材质")
+        if any(t.get("bae_filter") for t in trees) and not bounds.rectangular(obj):
+            if any(t.get("bae_temporal") for t in trees):
+                raise ValueError("时间效果需要平面素材")
+    return target
+
+
+def insert(scene, targets, records, *, duplicate=False):
+    from . import deform, fx_mix, paths
+
+    if not records:
+        raise ValueError("没有可粘贴的效果")
+    trees = [rec.original() for rec in records]
+    plans = [(row, prepare(row, trees)) for row in targets]
+    first = None if duplicate else min((t for rec in records for t in rec.times()), default=None)
+    created = []
+    result = {}
+    try:
+        for row, target in plans:
+            previous = materials.effects(row.obj)
+            built = [rec.put(scene, row, target, created, first) for rec in records]
+            result[row.name] = [n["bae_fx"] for n in built]
+            if duplicate:
+                order = []
+                for n in previous:
+                    order.append(n)
+                    for rec, clone in zip(records, built):
+                        if rec.tree == n.node_tree.name and clone not in order:
+                            order.append(clone)
+            else:
+                order = previous + built
+            for i, n in enumerate(order):
+                n["order"] = i
+            mask = deform.mask_node(row.obj)
+            if mask and any(fx_mix.refs(n) or n.node_tree.get("bae_paths") for n in built):
+                paths.migrate(row.obj, mask, False)
+                if any(n.node_tree.get("bae_guide") for n in built):
+                    paths.ensure_guide(row.obj, mask)
+                paths.rebuild(row.obj, mask)
+            else:
+                materials.rewire(row.obj, order)
+    except Exception:
+        for row, key in reversed(created):
+            materials.change(row.obj, key, "delete")
+        raise
+    return result

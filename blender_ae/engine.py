@@ -608,23 +608,9 @@ def copy_object(src):
                             from . import flat
 
                             n.node_tree = flat.copy_clock(n.node_tree)
+                            animation.isolate(n.node_tree)
                         else:
-                            n.node_tree = n.node_tree.copy()
-                        animation.isolate(n.node_tree)
-                        # One copy per nested operation, shared only between
-                        # repeated nodes in the cloned effect.
-                        kernels = {}
-                        for inner in n.node_tree.nodes:
-                            src_group = getattr(inner, "node_tree", None)
-                            if src_group and src_group.get("bae_iteration"):
-                                if src_group not in kernels:
-                                    kernels[src_group] = src_group.copy()
-                                    animation.isolate(kernels[src_group])
-                                inner.node_tree = kernels[src_group]
-                        if n.node_tree.get("bae_local_data"):
-                            from . import paintdata
-
-                            paintdata.isolate(n.node_tree)
+                            n.node_tree = materials.clone_graph(n.node_tree)
     for m in clone.modifiers:
         if (
             m.type == "NODES"

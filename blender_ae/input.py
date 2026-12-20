@@ -792,6 +792,8 @@ class BAE_OT_input(bpy.types.Operator):
         if ty == "LEFTMOUSE":
             ui.active_panel = c.id
         if ty == "MOUSEMOVE":
+            if c.role == "RIGHT" and ui.previews.move(c, cmd, x):
+                ctx.area.tag_redraw()
             if ui.hover.get(c.id) != cmd:
                 ui.hover.clear()
                 ui.hover[c.id] = cmd
@@ -1005,6 +1007,10 @@ class BAE_OT_input(bpy.types.Operator):
             or cmd == ("viewer", "FORMS")
         ):
             return start_drag(self, ctx, event, c, ("menu", cmd), x, y)
+        if kind == "sample_seek":
+            ui.previews.move(c, cmd, x)
+            ctx.area.tag_redraw()
+            return UI
         if kind == "effect":
             from . import fx_apply
 

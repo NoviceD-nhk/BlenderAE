@@ -68,6 +68,7 @@ try {
         Invoke-BlenderAECheck -Name 'gradeui' -Expected 'GRADEUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'lumetriui' -Expected 'LUMETRIUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'hueui' -Expected 'HUEUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'presetsui' -Expected 'PRESETSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'multiui' -Expected 'MULTIUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'propsui' -Expected 'PROPSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'geomui' -Expected 'GEOMUI PASS' -Interactive
@@ -88,6 +89,7 @@ try {
             Copy-Item -LiteralPath "$work\corner.png" -Destination "$root\docs\边角定位.png" -Force
             Copy-Item -LiteralPath "$work\grid.png" -Destination "$root\docs\网格变形.png" -Force
             Copy-Item -LiteralPath "$work\shadow.png" -Destination "$root\docs\投影.png" -Force
+            Copy-Item -LiteralPath "$work\presetfx.png" -Destination "$root\docs\预设预览.png" -Force
             Copy-Item -LiteralPath "$work\vectors.png" -Destination "$root\docs\形状预设.png" -Force
             Copy-Item -LiteralPath "$work\levelsw.png" -Destination "$root\docs\色阶.png" -Force
             Copy-Item -LiteralPath "$work\wheels.png" -Destination "$root\docs\三色轮.png" -Force

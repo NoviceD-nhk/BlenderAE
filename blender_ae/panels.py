@@ -2,7 +2,7 @@
 """Blender-style project tree, effects library and stack controls."""
 
 from . import canvas as ui
-from . import catalog, icons, materials, model, workspace
+from . import catalog, icons, materials, model, previews, workspace
 from .canvas import (
     BLUE,
     BORDER,
@@ -74,6 +74,7 @@ def draw_right(c, ctx):
     item = model.active(ctx.scene)
     adjusting = item and item.kind == "ADJUST"
     folded = set(p.folded.split("|"))
+    c.sample_open = False
     y = 0
     if area:
         from .nodes import library
@@ -175,6 +176,19 @@ def draw_right(c, ctx):
                 c.tab(start, y, width, title, p.library_tab == key, "library", key)
                 start += width + 12
             if p.library_tab != "MODEL":
+                if w >= 205 and end - y >= 170:
+                    c.sample_open = "dock:samples" in folded
+                    c.iconbtn(
+                        w - 52,
+                        y + 2,
+                        18,
+                        18,
+                        "IMAGE_DATA",
+                        "fold",
+                        "dock:samples",
+                        col=BLUE if c.sample_open else DIM,
+                        size=13,
+                    )
                 c.iconbtn(
                     w - 30,
                     y + 2,
@@ -213,7 +227,6 @@ def draw_right(c, ctx):
             groups.setdefault(r.category, []).append(
                 (r.code, r.label, "ACTION" if r.code.startswith("P") else "SHADERFX")
             )
-    c.top, c.bottom = y, (h if area else end) - 19
 
     def fold_key(cat):
         return ("nodes:" if area else "fx:" + p.library_tab + ":") + cat
@@ -227,6 +240,9 @@ def draw_right(c, ctx):
     c.library_order = [
         key for cat, items in groups.items() if not area and not closed(cat) for key, _, _ in items
     ]
+    if c.sample_open:
+        y = previews.detail(c, y, groups, p, state)
+    c.top, c.bottom = y, (h if area else end) - 19
     selected = set(p.library_chosen.split("|")) & set(c.library_order)
     line = 17.8
     total = sum(18 + (0 if closed(cat) else line * len(items)) for cat, items in groups.items())
@@ -274,6 +290,9 @@ def draw_right(c, ctx):
                     c.icon(26, cy, icons.node(key), tint, 13.5)
                 elif key in catalog.VECTORS:
                     c.icon(30, cy, key, "ffffff", 15)
+                elif key in previews.index():
+                    sample = previews.cursor.get(c.id) if c.sample_open else None
+                    c.swatch(30, cy, key, sample[1] if sample and sample[0] == key else None)
                 elif kind in SAMPLES:
                     c.sample(30, cy, kind)
                 elif symbol == "SHADERFX":
@@ -322,6 +341,10 @@ def draw_right(c, ctx):
     else:
         prefix = "P" if p.library_tab == "PRESET" else "E"
         stats = catalog.statistics(prefix)
+        if c.hover == ("fold", "dock:samples"):
+            footer = "收起预览" if c.sample_open else "展开预览，左右移动鼠标查看动画"
+        elif c.hover[:1] == ("sample_seek",):
+            footer = "左右移动鼠标查看不同帧"
         if footer:
             c.label(9, base + 9.5, footer, DIM, 9.6, w - 14)
         elif not query and not p.library_filter:

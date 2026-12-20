@@ -9,7 +9,7 @@ import blf
 import gpu
 from gpu_extras.batch import batch_for_shader
 
-from . import icons
+from . import icons, previews
 
 # Flat panel chrome. Values are in display space, independent of scene exposure.
 BG = "2d2d2d"
@@ -78,6 +78,7 @@ def shutdown():
         blf.unload(FONT_PATH)
         FONT, FONT_PATH = 0, ""
     icons.shutdown()
+    previews.shutdown()
     hover.clear()
     SHADER = None
     views.clear()
@@ -148,6 +149,7 @@ class Canvas:
         self.scale = min(3, max(0.8, ctx.preferences.system.ui_scale))
         self.hover = hover.get(self.id, ())
         self.glyphs = []
+        self.cards = []
         self.image = None
         self.width = ctx.region.width / self.scale
         self.height = ctx.region.height / self.scale
@@ -304,6 +306,16 @@ class Canvas:
         b = round(self.px_height - y * self.scale + width / 2)
         self.glyphs.append((name, a, b, a + width, b - width, rgba(col)))
 
+    def swatch(self, x, y, key, frame=None, width=22):
+        height = width * 9 / 16
+        if y - height / 2 < self.top or y + height / 2 > self.bottom:
+            return
+        if width < 50:
+            self.rect(x - width / 2 - 0.8, y - height / 2 - 0.8, width + 1.6, height + 1.6, FIELD)
+        a = round((x - width / 2) * self.scale)
+        b = round(self.px_height - (y - height / 2) * self.scale)
+        self.cards.append((key, frame, a, b, a + round(width * self.scale), b - round(height * self.scale)))
+
     def sample(self, x, y, name):
         if y - 7 < self.top or y + 7 > self.bottom:
             return
@@ -423,6 +435,7 @@ class Canvas:
                 draw_texture_2d(*self.image)
                 self.image = None
             icons.draw(self.glyphs)
+            previews.draw(self.cards)
             size = None
             for x, y, t, sz, c in self.texts:
                 if sz != size:
@@ -437,5 +450,6 @@ class Canvas:
         self.texts = []
         self.colors = []
         self.glyphs = []
+        self.cards = []
         if self.role != "POINTS":
             views[self.id] = self

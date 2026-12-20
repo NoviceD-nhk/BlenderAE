@@ -145,13 +145,22 @@ def follow_selection():
             if workspace.role(area) in {"TIME", "LEFT"}:
                 area.tag_redraw()
         return 1.0 / max(24, min(60, s.render.fps))
+    if canvas.drag or canvas.typing:
+        return 0.12
+    if _previous is None or _previous[0] != s.as_pointer() or _previous[2] != len(s.objects):
+        try:
+            if engine.sync_layout(ctx):
+                workspace.redraw(ctx)
+        except (RuntimeError, ValueError, ReferenceError) as exc:
+            canvas.status["text"] = "同步布局物体失败，" + str(exc)
+            print("Blender AE", canvas.status["text"])
     ob = ctx.view_layer.objects.active
     if ob and ob.type == "FONT" and any(m.type == "NODES" for m in ob.modifiers):
         from . import text_motion
 
         text_motion.sync(ob)
-    sig = (s.as_pointer(), ob.as_pointer() if ob else 0)
-    if ob and sig != _previous and ob.select_get() and not canvas.typing:
+    sig = (s.as_pointer(), ob.as_pointer() if ob else 0, len(s.objects))
+    if ob and (_previous is None or sig[:2] != _previous[:2]) and ob.select_get():
         r = next((r for r in s.bae.layers if r.obj == ob or r.name == ob.get("bae_proxy")), None)
         if r and not r.locked and r.name != s.bae.focus:
             model.select(s, r, sync=False)

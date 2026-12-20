@@ -265,7 +265,9 @@ def hit(ctx, xy):
         if not ok or not obj:
             return None
         uid = obj.get(compositions.TAG) or obj.get("bae_id", "")
-        row = rows.get(uid) if uid else next((r for r in rows if r.obj == obj), None)
+        row = rows.get(uid) if uid else None
+        if not row or row.obj != obj and not obj.get(compositions.TAG):
+            row = next((r for r in rows if r.obj == obj), None)
         if row and not row.locked and visible(ctx, row) and row.kind != "ADJUST":
             if picking.covers(ctx, row, graph, obj, matrix, face, position):
                 return row

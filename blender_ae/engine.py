@@ -97,6 +97,69 @@ def add_row(scene, obj, kind, *, managed=True, first=None, duration=None, index=
     return r
 
 
+def sync_layout(ctx):
+    """Reconcile returned native objects in the active composition, by identity."""
+    scene = ctx.scene
+    p = scene.bae
+    if not p.version or scene.get("bae_shot"):
+        return False
+    objects = set(scene.objects)
+    rows = p.layers
+    old = {r.obj for r in rows if r.obj}
+    detached = p.detached_objects
+    for i in reversed(range(len(detached))):
+        if detached[i].obj not in objects or detached[i].obj in old:
+            detached.remove(i)
+    omitted = {ref.obj for ref in detached}
+    additions = [
+        o
+        for o in scene.objects
+        if o not in old
+        and o not in omitted
+        and not o.library
+        and not o.get("bae_proxy")
+        and not o.get("bae_helper")
+    ]
+    missing = [i for i, r in enumerate(rows) if not r.managed and r.obj not in objects]
+    if not missing and not additions:
+        return False
+
+    before = [r.name for r in model.picked(scene)]
+    active = ctx.view_layer.objects.active
+    selected = set(ctx.selected_objects or ())
+    for i in reversed(missing):
+        r = rows[i]
+        if r.obj:
+            detach(r)
+        for other in rows:
+            if other.matte_id == r.name:
+                from . import blending
+
+                blending.remove_matte(other, refresh=False)
+        rows.remove(i)
+    for obj in additions:
+        # New cameras are added after the active shot so a trip through Layout
+        # does not take over the composition camera unexpectedly.
+        kind = native_kind(obj)
+        add_row(scene, obj, kind, managed=False, index=len(rows) if kind == "CAMERA" else 0)
+    chosen = [r.name for r in rows if r.obj in selected and not r.locked]
+    focus = next((r.name for r in rows if r.obj == active and r.name in chosen), None)
+    model.select_ids(scene, chosen or before, focus=focus, sync=False)
+    from . import canvas, timeline
+
+    canvas.key_selection.clear()
+    if p.focus:
+        timeline.reveal(ctx, p.focus)
+    refresh(scene)
+    return True
+
+
+def native_kind(obj):
+    return {"CAMERA": "CAMERA", "LIGHT": "LIGHT", "EMPTY": "NULL", "MESH": "MESH", "FONT": "TEXT"}.get(
+        obj.type, "OBJECT"
+    )
+
+
 def adopt(scene, objects=None):
     """Explicit opt-in for native objects. No deletion or replacement of native materials."""
     scene.bae.version = 1
@@ -105,9 +168,7 @@ def adopt(scene, objects=None):
     for obj in list(scene.objects if objects is None else objects):
         if obj in existing or obj.library or obj.get("bae_proxy") or obj.get("bae_helper"):
             continue
-        k = {"CAMERA": "CAMERA", "LIGHT": "LIGHT", "EMPTY": "NULL", "MESH": "MESH", "FONT": "TEXT"}.get(
-            obj.type, "OBJECT"
-        )
+        k = native_kind(obj)
         add_row(scene, obj, k, managed=False, index=len(rows))
     refresh(scene)
 
@@ -477,6 +538,18 @@ def set_range(row, enabled):
     if row.kind == "ADJUST":
         enabled = enabled and bool(obj.get("bae_mask_pass"))
     span = Span.read(row)
+    # Merely returning from Layout must not overwrite separate native viewport
+    # and render visibility, nor create an action or a driver on the object.
+    if (
+        not row.managed
+        and not row.vis_channels
+        and enabled == (not row.initial_hide)
+        and span.first <= row.id_data.frame_start
+        and span.end > row.id_data.frame_end
+    ):
+        if obj.hide_select != row.locked:
+            obj.hide_select = row.locked
+        return
     expr = f"frame < {span.first} or frame >= {span.end}" if enabled else "True"
     for key, code in (("hide_render", "R"), ("hide_viewport", "V")):
         d = driver_for(obj, key)
@@ -810,6 +883,8 @@ def delete(scene, row):
 
             projected.release(scene, row)
         compositions.remove_proxies(scene, row.name)
+    if obj and not owned and not any(ref.obj == obj for ref in p.detached_objects):
+        p.detached_objects.add().obj = obj
     detach(row)
     p.layers.remove(i)
     if owned and obj:

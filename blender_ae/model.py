@@ -129,6 +129,7 @@ class BAEProject(bpy.types.PropertyGroup):
     source_view: StringProperty()
     source_frame: IntProperty(min=0)
     pass_links: CollectionProperty(type=BAEViewLink)
+    detached_objects: CollectionProperty(type=BAEViewLink)
     version: IntProperty()
     layers: CollectionProperty(type=BAELayer)
     focus: StringProperty()

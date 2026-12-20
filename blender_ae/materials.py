@@ -530,7 +530,7 @@ def fx_controls(n, *, shown=False):
                 from . import fractal
 
                 fractal.decorate(ch)
-            elif n.node_tree.get("bae_filter"):
+            elif n.node_tree.get("bae_filter") or n.node_tree.get("bae_lumetri"):
                 if ch.indexed and not ch.is_color:
                     ch.indices = (0, 1)
                     ch.unit = "m"
@@ -591,7 +591,25 @@ def fx_controls(n, *, shown=False):
                 from . import temporal
 
                 temporal.control(n, ch)
-            if n.node_tree.get("bae_lumetri") and socket.name == "通道":
+            if n.node_tree.get("bae_lumetri"):
+                if (
+                    shown
+                    and ch.label in {"辅助阴影色彩", "辅助高光色彩", "辅助阴影亮度", "辅助高光亮度"}
+                    and "校正色轮" in n.inputs
+                    and n.inputs["校正色轮"].default_value == 1
+                ):
+                    continue
+                if ch.label in {
+                    "最小饱和度",
+                    "最大饱和度",
+                    "饱和度柔和度",
+                    "最小明度",
+                    "最大明度",
+                    "明度柔和度",
+                    "曲线强度",
+                }:
+                    ch.step = 0.005
+            if n.node_tree.get("bae_lumetri") and socket.name in {"通道", "校正色轮", "选区视图"}:
                 ch.keyable = False
             yield f"fx:{uid}:{socket.identifier}", ch
             if n.node_tree.get("bae_lumetri") and socket.name in {"通道", "启用色相饱和度曲线"}:
@@ -852,7 +870,7 @@ def release_graph(old_tree):
         data_image = paintdata.bank(old_tree)
     bank = old_tree.nodes.get("BA.Measurements") if old_tree.get("bae_signal") else None
     img = bank.image if bank else None
-    table = next((n.image for n in old_tree.nodes if n.get("bae_table_tap") and n.image), None)
+    tables = {n.image for n in old_tree.nodes if n.get("bae_table_tap") and n.image}
     bpy.data.node_groups.remove(old_tree)
     sampling.cleanup(unused)
     for group in kernels:
@@ -860,8 +878,9 @@ def release_graph(old_tree):
             bpy.data.node_groups.remove(group)
     if data_image and not data_image.users and data_image.get("bae_local_data"):
         bpy.data.images.remove(data_image)
-    if table and not table.users and table.get("bae_table"):
-        bpy.data.images.remove(table)
+    for table in tables:
+        if not table.users and table.get("bae_table"):
+            bpy.data.images.remove(table)
     if img and not img.users and img.get("bae_samples"):
         bpy.data.images.remove(img)
 

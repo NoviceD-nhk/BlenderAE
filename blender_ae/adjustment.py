@@ -13,7 +13,17 @@ PRESETS = {
     "EXPOSURE": ("颜色校正", "曝光度", "curve"),
     **{
         catalog.FX[code]: (catalog.RECORDS[code].category, catalog.RECORDS[code].label, "SHADERFX")
-        for code in ("E06.18", "E06.24", "E06.25", "E06.04", "E06.22", "E06.03", "E04.06", "E11.00")
+        for code in (
+            "E06.18",
+            "E06.24",
+            "E06.25",
+            "E06.26",
+            "E06.04",
+            "E06.22",
+            "E06.03",
+            "E04.06",
+            "E11.00",
+        )
     },
     "CUSTOM": materials.LIBRARY["CUSTOM"],
     **{
@@ -228,7 +238,7 @@ def owners(obj):
 
 
 def rewire(obj, stack):
-    if any(n.node_tree.get("bae_curves") for n in stack):
+    if any(n.node_tree.get("bae_curves") or n.node_tree.get("bae_lumetri") for n in stack):
         obj["bae_tone_curves"] = True
     elif "bae_tone_curves" in obj:
         del obj["bae_tone_curves"]
@@ -253,6 +263,16 @@ def group(kind):
     from . import basic_color
 
     t, src, out = make((PRESETS.get(kind) or LEGACY.get(kind))[1] if kind != "CUSTOM" else "自制合成效果")
+    if kind == "LUMETRI":
+        from . import colorfx, keylight
+
+        try:
+            g = keylight.Composite(t, kind, src, out)
+            g.finish(colorfx.lumetri(g))
+            return t
+        except Exception:
+            bpy.data.node_groups.remove(t)
+            raise
     if kind in {"SPACE", "KEYLIGHT", "SPILL", "KEY_CLEAN", "HARD_MATTE", "SOFT_MATTE"}:
         from . import icc_fx, keylight, refine, spill
 

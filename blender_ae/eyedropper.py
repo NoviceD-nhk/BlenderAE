@@ -219,9 +219,17 @@ class BAE_OT_sample_color(bpy.types.Operator):
                     from . import lumetri_curves
                     from .dialogs import finish
 
-                    lumetri_curves.add_sample(
-                        ch, int(self.tag.split(":")[-1]), color, ctx.scene.frame_current_final
-                    )
+                    mode = self.tag.split(":")[-1]
+                    if mode == "white":
+                        from . import grade_widgets
+
+                        grade_widgets.white_balance(ch, color, ctx.scene.frame_current_final)
+                    elif mode in {"set", "plus", "minus"}:
+                        from . import grade_hsl
+
+                        grade_hsl.pick(ch, mode, color, ctx.scene.frame_current_final)
+                    else:
+                        lumetri_curves.add_sample(ch, int(mode), color, ctx.scene.frame_current_final)
                     finish(ctx, sync=False)
                     return {"FINISHED"}
                 axes = {fc.array_index for fc in ch.fcurves()}

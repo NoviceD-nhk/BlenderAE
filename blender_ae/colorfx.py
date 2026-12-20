@@ -232,12 +232,15 @@ def lumetri(g):
         describe(g, label, unit, section or title)
         return x
 
+    from . import grade_lut, lumetri_curves
+
     title = "基本校正"
+    input_color = grade_lut.lookup(g, g.color, "Input")
     temp = g.mul(p("色温"), 0.005)
     tint = g.mul(p("色调"), 0.004)
     heat = g.combine(g.add(temp, tint), g.mul(-1, tint), g.minus(tint, temp))
     exposure = g.pow(2, p("曝光度", 0, -10, 10))
-    c = g.scale(g.vec("MULTIPLY", g.color, g.vec("ADD", WHITE, heat)), exposure)
+    c = g.scale(g.vec("MULTIPLY", input_color, g.vec("ADD", WHITE, heat)), exposure)
     contrast = g.mul(p("对比度"), 0.01)
     neutral = (0.18,) * 3
     c = g.vec("ADD", neutral, g.scale(g.vec("SUBTRACT", c, neutral), g.add(1, contrast)))
@@ -258,15 +261,28 @@ def lumetri(g):
 
     c = saturate_color(c, sat)
     title = "创意"
+    c = grade_lut.lookup(g, c, "Look")
     fade = g.mul(p("褪色胶片", 0, 0, 100, "%"), 0.01)
     c = g.mix(fade, c, g.vec("ADD", (0.13,) * 3, g.scale(c, 0.74)))
     sharp = g.mul(p("锐化"), 0.02)
-    blur = g.average([(*g.sample(g.offset(x, y), 1), 1) for x, y in ((-1, 0), (0, -1), (1, 0), (0, 1))])[0]
-    c = g.vec("ADD", c, g.scale(g.vec("SUBTRACT", g.color, blur), sharp))
+    neighbors = []
+    for x, y in ((-1, 0), (0, -1), (1, 0), (0, 1)):
+        uv = g.vec("ADD", g.uv, g.combine(g.mul(g.texel[0], x), g.mul(g.texel[1], y), 0))
+        neighbors.append(g.sample(uv, True))
+    from .filters import Filter
+
+    blur = Filter.average(g, [(*p, 1) for p in neighbors])[0]
+    unsharp = g.vec("SUBTRACT", g.color, blur)
+    c = g.vec("ADD", c, g.scale(unsharp, sharp))
     vibrance = g.mul(p("自然饱和度"), 0.01)
     c = saturate_color(c, g.add(1, g.mul(vibrance, g.inv(g.clip(g.split_color(c, "HSV")[1])))))
-    from . import lumetri_curves
-
+    c = saturate_color(c, g.mul(p("创意饱和度", 100, 0, 200, "%"), 0.01))
+    shadows = p("阴影色调", (0.5, 0.5, 0.5))
+    highlights = p("高光色调", (0.5, 0.5, 0.5))
+    balance = g.mul(p("色调平衡"), 0.01)
+    mix = g.clip(g.minus(channels.gray(g, c), balance))
+    tints = vector_mix(g, mix, shadows, highlights)
+    c = g.vec("ADD", c, g.vec("SUBTRACT", tints, (0.5, 0.5, 0.5)))
     c = lumetri_curves.build(g, c)
     title = "色轮与匹配"
     for zone, weight in zip(("阴影", "中间调", "高光"), (low, mid, high)):
@@ -274,22 +290,9 @@ def lumetri(g):
         lift = g.mul(p(zone + "亮度"), 0.005)
         correction = g.vec("ADD", g.vec("SUBTRACT", tint, (0.5, 0.5, 0.5)), channels.rgb(g, lift))
         c = g.vec("ADD", c, g.scale(correction, weight))
-    title = "HSL 辅助"
-    hue = g.mul(p("选择色相", 110, 0, 360, "°"), 1 / 360)
-    width = g.mul(p("色相范围", 60, 0, 360, "°"), 1 / 720)
-    softness = g.mul(p("范围柔和度", 15, 0, 180, "°"), 1 / 360)
-    h, s, l = g.split_color(c, "HSL")
-    distance = g.abs(g.minus(h, hue))
-    selected = g.inv(g.feather(g.minimum(distance, g.inv(distance)), width, softness))
-    selected = g.mul(selected, g.feather(s, p("最小饱和度", 0.1, 0, 1), 0.06))
-    selected = g.mul(selected, g.feather(l, p("最小明度", 0, 0, 1), 0.06))
-    selected = g.mul(selected, g.inv(g.feather(l, p("最大明度", 1, 0, 1), 0.06)))
-    shift = g.add(h, g.mul(p("色相偏移", 0, -360, 360, "°"), 1 / 360))
-    sat = g.clip(g.mul(s, g.mul(p("辅助饱和度", 100, 0, 200, "%"), 0.01)))
-    lit = g.clip(g.add(l, g.mul(p("辅助明度"), 0.01)))
-    c = g.mix(selected, c, g.colorize((g.frac(shift), sat, lit), "HSL"))
-    show = g.checkbox("显示选区")
-    describe(g, "显示选区", section=title)
+    from . import grade_hsl
+
+    c, show, keyview = grade_hsl.build(g, c, unsharp)
     title = "晕影"
     strength = p("数量", 0, -3, 3)
     midpoint = g.mul(p("中点", 50, 0, 100, "%"), 0.01)
@@ -299,7 +302,7 @@ def lumetri(g):
     d = g.radius(g.mul(g.minus(x, 0.5), g.add(1, roundness)), g.mul(g.minus(y, 0.5), g.inv(roundness)))
     edge = g.feather(d, g.mul(0.7071, midpoint), g.mul(0.5, feather))
     c = g.scale(c, g.pow(2, g.mul(strength, edge)))
-    return g.mix(show, c, channels.rgb(g, selected))
+    return vector_mix(g, show, c, keyview)
 
 
 def build(g):

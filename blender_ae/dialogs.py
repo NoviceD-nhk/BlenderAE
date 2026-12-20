@@ -873,6 +873,7 @@ class BAE_OT_color_table(bpy.types.Operator):
     kind: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
     targets: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
     before: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
+    slot: StringProperty(options={"SKIP_SAVE", "HIDDEN"})
 
     def find(self, ctx):
         row = ctx.scene.bae.layers.get(self.uid)
@@ -884,6 +885,8 @@ class BAE_OT_color_table(bpy.types.Operator):
             if not effect:
                 raise ValueError("效果已删除")
             self.kind = effect.get("kind", "")
+            if self.kind == "LUMETRI" and self.slot in {"Input", "Look"}:
+                self.kind = "LUT"
         if self.kind not in {"AMP", "LUT"}:
             raise ValueError("此效果不支持载入映射")
         return row, effect
@@ -917,14 +920,15 @@ class BAE_OT_color_table(bpy.types.Operator):
                 return {"FINISHED"}
             if not fx:
                 new = fx = materials.add(row.obj, self.kind)
-            color_tables.apply(fx, name, data)
+            color_tables.apply(fx, name, data, self.slot)
         except (ValueError, OSError, RuntimeError) as exc:
             if new:
                 materials.change(row.obj, new["bae_fx"], "delete")
             self.report({"WARNING"}, str(exc) if isinstance(exc, ValueError) else "载入映射失败")
             return {"CANCELLED"}
         ctx.scene.bae.tab = "FX"
-        ctx.scene.bae.inspector_scroll = 0
+        if not self.slot:
+            ctx.scene.bae.inspector_scroll = 0
         finish(ctx)
         return {"FINISHED"}
 

@@ -265,7 +265,14 @@
 
 「Lumetri 颜色」的 RGB 曲线可直接调节总曲线与红、绿、蓝通道，还可以导入、导出 .acv 和 .amp。[色相饱和度曲线](docs/选色曲线.png)提供色相对饱和度、色相、亮度及亮度对饱和度、饱和度对饱和度五个独立图表。点右侧吸管，到预览选颜色。新增的中间点负责调节，两侧的点限制范围。按 Shift 拖动只改变上下位置。Alt 单击或右键删除中间点，双击重置这一条。打开秒表后，重置会保留控制点并在当前帧回到中线。参考 [Adobe 的 Lumetri 说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)。
 
-「自动颜色」「自动对比度」「自动色阶」「色调均化」与「颜色链接」按[颜色校正效果说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)实现。为保持动态预览，使用 16 至 30 个分布采样点估计颜色统计，细小色块可能漏采。视频的瞬时平滑增加前后两个时间样本。「CC 内核」可编辑九个系数和除数。「Lumetri 颜色」覆盖基本校正、创意、曲线、分区色彩、HSL 辅助和晕影。RGB 曲线在节点编辑器内调整，原厂外观库和自动匹配尚未接入。
+素材层和调整图层都能使用 Lumetri。先在「基本校正」载入输入 LUT，还可在「创意」中另选外观。两张表各自有取样空间与强度，点文件名右侧的 × 可以单独清除。建议先点「取中性灰」在画面中选一块有细节的灰色，再继续调色。吸管取当前预览色，其他效果或叠加图层会影响结果。
+
+- 打开[色轮与匹配](docs/三色轮.png)，分别调节阴影、中间调和高光。圆盘选色，左侧滑杆调亮度，Shift 拖动可以微调，Esc 撤回本次拖动，双击回到中性值。打开参数秒表后松手打帧。交互参考 [Adobe 色轮说明](https://helpx.adobe.com/ie/premiere/desktop/correct-color/add-color-effects/correct-color-using-color-wheel.html)。
+- 打开 [HSL 辅助](docs/辅助选色.png)取色、添加或减去颜色。上侧三角控制边界，下侧三角控制柔和度，拖动色带中间可以移动范围。「显示选区」提供颜色/灰色、颜色/黑色和白色/黑色三种检查方式。关掉显示选区，展开「HSL 校正」即可用单色轮或三色轮调整选中的颜色。交互参考 [Adobe 的 HSL 辅助说明](https://helpx.adobe.com/uk/premiere/desktop/correct-color/add-color-effects/correct-color-using-hsl-secondary-controls.html)。
+
+每条色带保留一段连续范围，减色时从较近边界收窄。选区降噪与模糊用四个邻近样本估算。颜色计算和边缘柔化与 Adobe 有差异，未包含 Adobe 原厂外观库和自动匹配。
+
+「自动颜色」「自动对比度」「自动色阶」「色调均化」与「颜色链接」按[颜色校正效果说明](https://helpx.adobe.com/after-effects/desktop/adjust-colors/work-with-color-correction-effects/color-correction-effects.html)实现。为保持动态预览，使用 16 至 30 个分布采样点估计颜色统计，细小色块可能漏采。视频的瞬时平滑增加前后两个时间样本。「CC 内核」可编辑九个系数和除数。
 
 ## 沉浸式视频
 

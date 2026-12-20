@@ -619,11 +619,25 @@ def inspector(c, ctx, r):
                         c.label(34, y + 10, ch.section, TEXT, 10, w - 44)
                         c.hit(11, y, w - 21, 20, "fold", key)
                     y += 20
+                    if opened and uid in stack_entries and stack_entries[uid].node_tree.get("bae_lumetri"):
+                        from . import grade_widgets
+
+                        y = grade_widgets.panel(c, r, stack_entries[uid], y, w, controls, ch.section)
                 subsection = ch.section
                 if not opened:
                     continue
             else:
                 subsection = None
+            if (
+                uid in stack_entries
+                and ch.label in {"输入 LUT 取样空间", "输入 LUT取样空间", "外观取样空间"}
+                and not ch.added
+            ):
+                from . import grade_lut
+
+                y = grade_lut.panel(
+                    c, r, stack_entries[uid], y, w, "Input" if ch.label.startswith("输入") else "Look"
+                )
             vector = len(ch.indices) > 1 and not ch.is_color
             if y >= c.top - 3 and y < c.bottom - 8:
                 if ch.keyable:

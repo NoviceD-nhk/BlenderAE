@@ -168,6 +168,11 @@ def reset(n, obj=None):
         n.node_tree["bae_data_key"] = ""
         if "bae_grain_ready" in n:
             del n["bae_grain_ready"]
+    if n.node_tree.get("bae_lumetri"):
+        from . import color_tables, grade_lut
+
+        for slot in grade_lut.SLOTS:
+            color_tables.reset(n, slot)
     if n.node_tree.get("bae_table"):
         from . import color_tables
 

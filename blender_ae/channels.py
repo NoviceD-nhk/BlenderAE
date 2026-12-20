@@ -50,6 +50,9 @@ def pick(g, index, items, color=False):
 
 
 def gray(g, value):
+    if g.t.bl_idname == "CompositorNodeTree":
+        r, green, b = g.parts(value)
+        return g.add(g.mul(r, 0.2126), g.add(g.mul(green, 0.7152), g.mul(b, 0.0722)))
     return g.make("RGBToBW", value).outputs[0]
 
 

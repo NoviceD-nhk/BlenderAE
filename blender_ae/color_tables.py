@@ -45,10 +45,14 @@ def read(path, kind):
     return p.name, table
 
 
-def apply(fx, name, table):
+def taps_for(t, slot):
+    return [n for n in t.nodes if n.get("bae_table_tap") and n.get("bae_lut_slot", "") == slot]
+
+
+def apply(fx, name, table, slot=""):
     t = fx.node_tree
-    taps = [n for n in t.nodes if n.get("bae_table_tap")]
-    toggle = t.nodes.get("BA.UseTable")
+    taps = taps_for(t, slot)
+    toggle = t.nodes.get("BA.UseTable" + slot)
     if not taps or not toggle:
         raise ValueError("查找表节点已被移除")
     old = taps[0].image
@@ -67,28 +71,28 @@ def apply(fx, name, table):
     for n in taps:
         n.image = image
     toggle.outputs[0].default_value = 1
-    fx["bae_filename"] = name
+    fx["bae_filename" + slot] = name
     if old and not old.users and old.get("bae_table"):
         bpy.data.images.remove(old)
     t.update_tag()
 
 
-def reset(fx):
+def reset(fx, slot=""):
     t = fx.node_tree
-    toggle = t.nodes.get("BA.UseTable")
+    toggle = t.nodes.get("BA.UseTable" + slot)
     if not toggle:
         return
     toggle.outputs[0].default_value = 0
     unused = set()
-    for n in t.nodes:
-        if n.get("bae_table_tap") and n.image and n.image.get("bae_table"):
+    for n in taps_for(t, slot):
+        if n.image and n.image.get("bae_table"):
             unused.add(n.image)
             n.image = None
     for image in unused:
         if not image.users:
             bpy.data.images.remove(image)
-    if "bae_filename" in fx:
-        del fx["bae_filename"]
+    if "bae_filename" + slot in fx:
+        del fx["bae_filename" + slot]
     t.update_tag()
 
 

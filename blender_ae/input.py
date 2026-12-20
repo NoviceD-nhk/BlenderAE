@@ -276,6 +276,18 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         op.prior_keys = set(ui.key_selection)
         op.prior_target = ui.key_selection.target
         op.initial_keys = op.prior_keys if event.shift else set()
+    elif k == "grade_range":
+        from . import grade_hsl
+
+        if p.layers[cmd[1]].locked:
+            return UI
+        op.tone_edit = grade_hsl.Edit(ctx, cmd)
+    elif k in {"grade_wheel", "grade_light"}:
+        from . import grade_widgets
+
+        if p.layers[cmd[1]].locked:
+            return UI
+        op.tone_edit = grade_widgets.Edit(ctx, cmd, x, y, op.double)
     elif k == "select_plot":
         from . import lumetri_curves
 
@@ -510,7 +522,7 @@ def move(op, ctx, event, x, y):
         keys.marquee(s, c, (op.start_x, op.start_y), (x, y), op.initial_keys)
     elif kind in {"graph_key", "graph_handle"}:
         op.curve_edit.move(s, event, dx, dy)
-    elif kind in {"tone_plot", "select_plot"}:
+    elif kind in {"tone_plot", "select_plot", "grade_range", "grade_wheel", "grade_light"}:
         op.tone_edit.move(ctx, event, x - op.last_x, y - op.last_y)
     elif kind == "key":
         if op.retime.drag(
@@ -533,7 +545,7 @@ def cancel_drag(op, ctx):
         from . import footage
 
         footage.seek(ctx, op.old_source)
-    elif kind in {"tone_plot", "select_plot"}:
+    elif kind in {"tone_plot", "select_plot", "grade_range", "grade_wheel", "grade_light"}:
         op.tone_edit.cancel()
     elif kind == "value" and op.moved:
         _, uid, tag, i = op.cmd
@@ -656,7 +668,7 @@ def release(op, ctx, event):
             workspace.redraw(ctx)
             return UI
         return commands.run(ctx, ("select_none",), op.report)
-    if kind in {"tone_plot", "select_plot"}:
+    if kind in {"tone_plot", "select_plot", "grade_range", "grade_wheel", "grade_light"}:
         if op.tone_edit.finish():
             finish(ctx, sync=False)
             return OK
@@ -1047,6 +1059,9 @@ class BAE_OT_input(bpy.types.Operator):
             "level_stop",
             "tone_plot",
             "select_plot",
+            "grade_range",
+            "grade_wheel",
+            "grade_light",
             "value",
             "scroll",
             "divider",

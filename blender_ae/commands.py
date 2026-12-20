@@ -359,8 +359,27 @@ def _run(ctx, cmd):
             finish(ctx)
             return OK
         return UI
+    if op == "reset_hsl":
+        from . import curve_files, grade_hsl
+
+        grade_hsl.reset(curve_files.effect(ctx, *args), s.frame_current_final)
+        finish(ctx, sync=False)
+        return OK
+    if op == "clear_table":
+        from . import color_tables
+
+        row = p.layers.get(args[0])
+        if row and not row.locked:
+            for n in materials.effects(row.obj):
+                if n.get("bae_fx") == args[1]:
+                    color_tables.reset(n, args[2])
+                    finish(ctx, sync=False)
+                    return OK
+        return UI
     if op == "table":
-        bpy.ops.bae.color_table("INVOKE_DEFAULT", uid=args[0], fx=args[1])
+        bpy.ops.bae.color_table(
+            "INVOKE_DEFAULT", uid=args[0], fx=args[1], slot=args[2] if len(args) > 2 else ""
+        )
         return UI
     if op == "mesh_options":
         bpy.ops.bae.mesh_options("INVOKE_DEFAULT", uid=args[0], modifier=args[1])

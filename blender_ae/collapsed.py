@@ -79,6 +79,8 @@ def needs(row):
     ):
         return False
     obj = row.obj
+    if row.source.get("bae_psd_group_mask"):
+        return True
     if row.matte_id or row.is_matte or row.blend != "NORMAL" or row.preserve_alpha or row.clipping:
         return True
     if abs(obj.color[3] - 1) > 1.0e-6 or any(

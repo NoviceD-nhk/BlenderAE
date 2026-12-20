@@ -147,3 +147,65 @@ def deep_psd(path, planes, depth, *, mask=None, profile=None, gray=False, large=
         + layer
         + bytes(2 + w * h * (depth // 8) * (1 if gray else 3))
     )
+
+
+def folders(path, *, inverse=False, hidden=False, nested=False, pass_through=False):
+    from itertools import count
+
+    import numpy as np
+
+    w, h = 96, 64
+    records = bytearray()
+    channels = bytearray()
+    line = bytes([0 if inverse else 255] * (w // 2) + [255 if inverse else 0] * (w // 2))
+    counter = count(1)
+
+    def layer(name, color=None, *, section=0, opacity=255, off=False, mask=False, mode=b"norm"):
+        table = bytearray()
+
+        def plane(label, arr):
+            payload = encode_plane(arr, 8, 2, False)
+            channels.extend(payload)
+            table.extend(pack("hI", label, len(payload)))
+
+        if color is not None:
+            for i, x in enumerate(color):
+                plane(i, np.full((h, w), x))
+            plane(-1, np.ones((h, w)))
+        if mask:
+            plane(-2, np.frombuffer(line * h, np.uint8).reshape(h, w) / 255)
+        bounds = pack("iiiiBBH", 0, 0, h, w, 0, 0, 0) if mask else b""
+        extra = chunk(bounds) + chunk(b"") + bytes(4)
+        extra += b"8BIMluni" + chunk(pack("I", len(name)) + name.encode("utf-16-be"))
+        extra += b"8BIMlyid" + chunk(pack("I", next(counter)))
+        if section:
+            extra += b"8BIMlsct" + chunk(pack("I", section) + b"8BIM" + mode)
+        rect = (0, 0, h, w) if color is not None else (0, 0, 0, 0)
+        records.extend(
+            pack("iiiiH", *rect, len(table) // 6)
+            + table
+            + b"8BIMnorm"
+            + bytes((opacity, 0, 2 * off, 0))
+            + chunk(extra)
+        )
+
+    layer("底板", (1, 0, 0))
+    layer("边界", section=3)
+    if nested:
+        layer("边界", section=3)
+    layer("手掌", (0, 0, 1))
+    layer("手指", (0, 1, 0))
+    layer("草稿", (1, 1, 0), off=True)
+    if nested:
+        layer("内层", section=1)
+    layer(
+        "手部",
+        section=2,
+        mode=b"pass" if pass_through else b"norm",
+        off=hidden,
+        mask=not pass_through,
+        opacity=255 if pass_through else 128,
+    )
+    info = pack("h", next(counter) - 1) + records + channels
+    header = pack("4sH6sHIIHH", b"8BPS", 1, b"", 3, h, w, 8, 3)
+    path.write_bytes(header + chunk(b"") * 2 + chunk(chunk(info) + chunk(b"")) + bytes(2 + w * h * 3))

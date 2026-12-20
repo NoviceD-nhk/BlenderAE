@@ -553,6 +553,10 @@ def install(scene, row, source, *, proxy=None):
     from . import compositions
 
     obj = proxy or row.obj
+    if row.source and (mask := row.source.get("bae_psd_group_mask")):
+        from . import psd_layers
+
+        psd_layers.use_mask(source, mask)
     old_tree = materials.tree_for(obj)
     if not old_tree or not row.source:
         raise ValueError("该预合成无法合成为独立画面")

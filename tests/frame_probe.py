@@ -86,7 +86,15 @@ class FrameProbe:
         self.params(**values)
         s = self.scene
         s.frame_set(t)
-        bpy.ops.render.render(write_still=True)
+        path = Path(bpy.path.abspath(s.render.filepath))
+        prior = path.stat().st_mtime_ns if path.exists() else None
+        status = bpy.ops.render.render(write_still=True)
+        assert "FINISHED" in status and path.exists() and path.stat().st_mtime_ns != prior, (
+            s.name,
+            t,
+            path,
+            status,
+        )
         pic = bpy.data.images.load(s.render.filepath, check_existing=False)
         pic.colorspace_settings.name = "Non-Color"
         data = np.empty(self.h * self.w * 4, np.float32)

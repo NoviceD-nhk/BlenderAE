@@ -214,6 +214,7 @@ def create(
     first=None,
     duration=None,
     asset_id="",
+    defer_refresh=False,
 ):
     kind = form
     name = name or SHAPES.get(form, model.LABELS.get(form, ("图层",))[0])
@@ -280,7 +281,8 @@ def create(
         from . import adjustment
 
         adjustment.attach(scene, r)
-    refresh(scene)
+    if not defer_refresh:
+        refresh(scene)
     return r
 
 

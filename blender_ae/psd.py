@@ -8,7 +8,7 @@ File Formats Specification, Layer and Mask Information section.
 import os
 import struct
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -120,6 +120,7 @@ class Record:
     group: int
     pos: int = 0
     unsupported: bool = False
+    children: list = field(default_factory=list)
 
     @property
     def shape(self):
@@ -172,6 +173,8 @@ def record(reader, index):
                 uid = str(num)
         if key in (b"lsct", b"lsdk") and size >= 4:
             group = reader.length()
+            if size >= 12 and reader.read(4) == b"8BIM":
+                mode = reader.read(4)
         if key in (b"lfx2", b"lrFX", b"vmsk", b"vsms", b"soLD"):
             extra = True
         reader.goto(next_pos)
@@ -280,15 +283,9 @@ def records(reader):
         reader.skip(sum(size for _, size in item.entries))
         if reader.f.tell() > end:
             raise ValueError("PSD 图层通道被截断")
-    # Section dividers appear in reverse order in the file.
-    hidden = [False]
-    for item in reversed(items):
-        if item.group in (1, 2):
-            hidden.append(hidden[-1] or item.hidden)
-        elif item.group == 3 and len(hidden) > 1:
-            hidden.pop()
-        else:
-            item.hidden |= hidden[-1]
+    from . import psd_layers
+
+    reader.layers = psd_layers.structure(items)
     names = {}
     for item in items:
         names[item.name] = names.get(item.name, 0) + 1
@@ -307,7 +304,7 @@ def records(reader):
     )
 
 
-def pixels(reader, item, depth):
+def pixels(reader, item, depth, mask_only=False):
     reader.goto(item.pos)
     w, h = item.shape
     if w * h > 64000000:
@@ -315,7 +312,7 @@ def pixels(reader, item, depth):
     pix = np.ones((h, w, 4), np.float32)
     mask = None
     for k, size in item.entries:
-        if size < 2 or k not in (0, 1, 2, -1, -2):
+        if size < 2 or k not in (0, 1, 2, -1, -2) or (mask_only and k != -2):
             reader.skip(size)
             continue
         if size > max(16 * 1024 * 1024, w * h * 5 + 65536) and k != -2:
@@ -370,10 +367,10 @@ def linearize(reader, data, depth):
         rgb *= chunk[:, 3:4]
 
 
-def image_from_record(reader, item, depth):
+def image_from_record(reader, item, depth, mask_only=False):
     import bpy
 
-    data = pixels(reader, item, depth)
+    data = pixels(reader, item, depth, mask_only)
     w, h = item.shape
     floating = depth > 8 or reader.profile is not None or reader.gray_curve is not None
     if floating:
@@ -396,63 +393,19 @@ def image_from_record(reader, item, depth):
 
 
 def import_psd(scene, filepath, first):
-    from . import canvas, engine, mixmath, model, project
+    from . import canvas, model, psd_layers
 
-    ids = []
     with open(filepath, "rb") as stream:
         reader = Reader(stream)
         width, height, depth, items = records(reader)
         if not items:
             raise ValueError("未找到带有栅格内容的 PSD 图层")
-        unit = scene.bae.width / scene.render.resolution_x
-        try:
-            for item in items:
-                img = image_from_record(reader, item, depth)
-                w, h = item.shape
-                row = engine.create(
-                    scene,
-                    "PSD",
-                    item.name,
-                    color=(1, 1, 1, item.opacity),
-                    image=img,
-                    size=(unit * w, unit * h),
-                    first=first,
-                )
-                ids.append(row.name)
-                row.path = filepath
-                row.original_layer_id = item.uid
-                top, left, bottom, right = item.rect
-                row.obj.location = (
-                    (left + right - width) * unit * 0.5,
-                    (height - top - bottom) * unit * 0.5,
-                    0,
-                )
-                row.obj["bae_psd_rect"] = item.rect
-                row.obj["bae_psd_unit"] = unit
-                row.enabled = not item.hidden
-        except Exception:
-            for uid in ids:
-                engine.delete(scene, scene.bae.layers[uid])
-            raise
-    # Apply the complete stack once. Rebuilding render layers during each
-    # engine.create would be quadratic on layered artwork.
-    unsupported = False
-    for index, (uid, item) in enumerate(zip(ids, items)):
-        row = scene.bae.layers[uid]
-        project.remember(row, label=item.name)
-        row.blend = mixmath.PSD.get(item.blend, "NORMAL")
-        row.clipping = bool(index and item.clipping)
-        unsupported |= (
-            item.blend not in mixmath.PSD or item.unsupported or bool(not index and item.clipping)
-        )
-    selected = set(ids)
-    for r in scene.bae.layers:
-        r.selected = r.name in selected
-    if unsupported:
+        job = psd_layers.Import(scene, reader, filepath, width, height, depth)
+        job.run(first if first is not None else scene.frame_start)
+    if job.warning:
         canvas.status["text"] = "已读取像素层，部分样式、智能对象或混合设置需复核"
     if reader.profile_warning:
         canvas.status["text"] = "嵌入的颜色配置文件无法读取，按默认色彩空间导入"
-    engine.refresh(scene)
     return model.active(scene)
 
 
@@ -460,7 +413,7 @@ def reload(scene, row):
     """Refresh shared PSD media once, including sources inside nested compositions."""
     import bpy
 
-    from . import materials, project, tone_scope
+    from . import materials, project, psd_layers, tone_scope
 
     path = bpy.path.abspath(row.path)
     canonical = project.normal(path)
@@ -469,9 +422,9 @@ def reload(scene, row):
     decoded = {}
     with open(path, "rb") as stream:
         reader = Reader(stream)
-        _, _, depth, items = records(reader)
+        width, height, depth, items = records(reader)
         lookup = {}
-        for item in items:
+        for item in psd_layers.contents(reader.layers):
             lookup[item.uid] = None if item.uid in lookup else item
 
         def target(key, rect, old):
@@ -509,6 +462,21 @@ def reload(scene, row):
         try:
             for key in dict.fromkeys(swaps.values()):
                 decoded[key] = image_from_record(reader, lookup[key], depth)
+            for owner in project.scenes():
+                old = owner.get(psd_layers.MASK)
+                if not old or project.normal(owner.get(psd_layers.PATH, "")) != canonical:
+                    continue
+                uid = owner.get(psd_layers.GROUP)
+                item = lookup.get(uid)
+                if not item or not item.children or tuple(old.size) != (width, height):
+                    continue
+                key = "mask/" + uid
+                if key not in decoded:
+                    image = psd_layers.group_mask(reader, item, width, height, depth)
+                    if not image:
+                        continue
+                    decoded[key] = image
+                swaps[old] = key
         except Exception:
             for image in decoded.values():
                 bpy.data.images.remove(image)

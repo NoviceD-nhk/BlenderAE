@@ -259,10 +259,17 @@ def draw(c, ctx):
         ):
             live_mix.clear_grid()
         if not empty:
-            image = live_mix.draw(ctx, c, box)
-            if not editing:
-                sample(ctx)
-                capture(ctx, image)
+            # A POST_PIXEL composite would cover Blender's earlier native gizmo
+            # pass. Edit against the native viewport in transform modes; the
+            # accurate AE composite returns when the native tool is left.
+            from . import gizmo
+
+            transforming = gizmo.native_pointer(ctx) and ctx.space_data.show_gizmo
+            if not transforming:
+                image = live_mix.draw(ctx, c, box)
+                if not editing:
+                    sample(ctx)
+                    capture(ctx, image)
     from . import eyedropper, viewer
 
     viewer.draw(c, ctx)
@@ -270,11 +277,11 @@ def draw(c, ctx):
         eyedropper.draw(c, ctx, box, image)
     c.rect(0, 0, w, header, ui.PANEL)
     c.rect(0, header - 0.65, w, 0.65, ui.BORDER)
-    c.rect(12, 8, 9, 9, "ac9b7d")
     n = min(w - 61, max(79, min(w * 0.42, ui.text_width(s.name, round(11.5 * c.scale)) / c.scale + 44)))
     c.label(27, 12, "合成", ui.TEXT, 11.4)
     c.label(57, 12, s.name, ui.BLUE, 11.4, n - 40)
-    c.rect(9, 22.5, n + 22, 1.55, ui.TEXT)
+    c.rounded(7, 2, n+5, 20, ui.HOVER if c.hover == ("settings",) else ui.FIELD, 3)
+    c.rounded(12, 8, 9, 9, "ac9b7d",1.5)
     c.hit(7, 0, n + 8, 24, "settings")
     c.menu(n + 23, 12, "settings")
     tools = any(workspace.role(a) == "TOOLS" for a in ctx.screen.areas)
@@ -311,7 +318,7 @@ def draw(c, ctx):
                 ("ADD", ("create_menu",)),
                 ("GREASEPENCIL", ("tool", "PEN")),
                 ("PINNED", ("tool", "PIN")),
-                ("ZOOM_SELECTED", ("camera_view",)),
+                ("VIEW_CAMERA", ("camera_view",)),
             )
         ):
             c.iconbtn(
@@ -330,24 +337,25 @@ def draw(c, ctx):
     label = (
         f"({100 * (box[2] - box[0]) * c.scale / max(1, s.render.resolution_x):.1f}%)" if box else "自由视图"
     )
-    c.rect(6, h - 19, 66, 16, "1b1b1b")
-    c.label(11, y, label, ui.DIM, 10.1, 52)
-    c.arrow(64, y, True, ui.DIM)
-    c.hit(6, h - 20, 67, 19, "camera_view")
+    camera = ctx.space_data.region_3d.view_perspective == "CAMERA"
+    if camera:
+        c.rounded(6, h - 19, 66, 16, ui.FIELD, 2.5)
+        c.label(11, y, label, ui.DIM, 10.1, 52)
+        c.arrow(64, y, True, ui.DIM)
+        c.hit(6, h - 20, 67, 19, "camera_zoom_menu")
+    else:
+        # Keep return-to-camera in the left footer's reliably clickable
+        # region while the native transform gizmo is active.
+        c.btn(6, h - 20, 67, 18, "返回相机", "camera_view",
+              bg=ui.FIELD, col=ui.TEXT, size=10.1)
     if w > 250:
-        camera = bool(box)
-        c.btn(
-            79,
-            h - 20,
-            82,
-            18,
-            "摄像机视图" if camera else "回到摄像机",
-            "camera_view",
-            bg=None,
-            icon="VIEW_CAMERA",
-            col=ui.DIM if camera else ui.BLUE,
-            size=10.2,
-        )
+        if camera:
+            c.btn(
+                79, h - 20, 82, 18, "摄像机视图", "camera_view",
+                bg=ui.ACCENT, icon="VIEW_CAMERA", col=ui.SELECT_TEXT, size=10.2,
+            )
+        else:
+            c.label(86, y, "自由视图", ui.DIM, 10.2, 70)
         c.iconbtn(166, h - 20, 18, 18, "SETTINGS", "settings", size=13, col=ui.DIM)
     if w > 335:
         c.iconbtn(
@@ -369,6 +377,9 @@ def draw(c, ctx):
     elif w > 165 and w < 250:
         c.label(w - 8, y, clock(s.frame_current, rate(s)), ui.TEXT, 10.2, 82, "RIGHT")
         c.hit(w - 89, h - 20, 85, 18, "goto")
+    if w > 550:
+        c.btn(360, h - 20, 100, 18, "后期合成", "post_open",
+              bg=ui.FIELD, col=ui.TEXT, size=10.2)
     if w > 490:
         c.label(
             w - 12,

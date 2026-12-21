@@ -736,6 +736,8 @@ def place(scene, src, first, *, duration=None, index=0, kind="FLAT", title=None)
     materials.create(obj)
     obj["bae_size"] = (w, h)
     engine.container(scene).objects.link(obj)
+    if kind == "FLAT":
+        engine.align_plane(scene, obj)
     row = engine.add_row(
         scene,
         obj,

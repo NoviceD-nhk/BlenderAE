@@ -620,9 +620,10 @@ def compile_nodes(scene, t, parts, views):
 
 
 def sync(scene):
-    from . import collapsed
+    from . import collapsed, postprocess
 
     collapsed.sync(scene)
+    postprocess.ensure_order(scene)
     scene_items = scene.bae.layers
     record = current(scene)
     if (
@@ -694,6 +695,7 @@ def sync(scene):
         tree.allow_usage_in_scene_compositor_effect = True
         record = scene.compositor_effects.new("图层合成")
         record.node_group = tree
+        postprocess.ensure_order(scene)
     else:
         tree = record.node_group
     record.enable_for_preview = False

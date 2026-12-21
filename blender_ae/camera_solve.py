@@ -231,7 +231,7 @@ def export(scene, row, m, task):
         "text": ("TEXT", "跟踪文字"),
     }[task]
     width = scene.bae.width * 0.12
-    output = engine.create(scene, kind, title, first=first, duration=duration, size=(width, width))
+    output = engine.create(scene, kind, title, first=first, duration=duration, size=(width, width), align_camera=False)
     output.obj.location = point
     if orientation is not None:
         output.obj.rotation_euler = Matrix(orientation.tolist()).to_euler("XYZ")

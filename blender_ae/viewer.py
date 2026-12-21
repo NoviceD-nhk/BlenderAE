@@ -232,7 +232,6 @@ def draw(c, ctx):
     if workspace.node_area(ctx) or ctx.screen.is_animation_playing:
         return
     active = p.focus
-    focus = None
     if p.show_handles:
         for row in p.layers:
             if not (row.selected or row.kind == "NULL") or not visible(ctx, row):
@@ -265,10 +264,8 @@ def draw(c, ctx):
                 c.icon(x, y, "LIGHT" if row.kind == "LIGHT" else "FORCE_FORCE", col, 18)
             if row.name == active and not p.tool:
                 cross(c, center, col)
-                if not row.locked and p.pointer in {"SELECT", "SPIN"}:
-                    focus = (row, center)
-        if focus:
-            gizmo.draw(c, ctx, *focus, state.get("grip"))
+                # Native gizmos provide axis selection and transforms. The layer
+                # outline remains a selection/anchor aid, not another axis gizmo.
     if state.get("region") != ctx.region.as_pointer():
         return
     mode = state.get("mode")
@@ -493,35 +490,17 @@ def begin(op, ctx, event):
     op.angle = 0.0
     op.axis = Vector((0.0, 0.0))
     op.add = event.shift or event.ctrl
-    grip = gizmo.pick(c, op.xy)
+    # In explicit transform modes Blender owns the modal interaction. Its own
+    # gizmo handlers have priority, and a plain click passes through to native
+    # selection. SELECT restores the full AE preview/free drag and edge resize.
+    if gizmo.native_pointer(ctx):
+        return PASS
+    grip = ()
     op.index = 2
-    # The Z arrow can lie directly over the lower-left grip on a small null.
-    if mode == "SELECT" and not (r and r.kind == "NULL" and grip and grip[2] == r.name):
+    if mode == "SELECT":
         op.handle = handle(ctx, op.xy, r)
     if op.handle >= 0:
         mode = "SCALE"
-        grip = ()
-    elif (
-        mode in {"SPIN", "SELECT"}
-        and grip
-        and r
-        and r.name == grip[2]
-        and p.show_handles
-        and visible(ctx, r)
-        and not r.locked
-    ):
-        op.index = grip[1]
-        if grip[0] == "axis_rotate":
-            mode = "SPIN"
-        elif mode == "SELECT":
-            mode = "AXIS"
-            _, center, dirs, axes, _, _ = c.transform_gizmo
-            op.direction = dirs[op.index]
-            size = (
-                at(ctx, op.xy + Vector((1, 0)), r.obj.matrix_world.translation)
-                - at(ctx, op.xy, r.obj.matrix_world.translation)
-            ).length
-            op.step = axes[op.index] * size
     elif mode == "SELECT":
         target = None
         if r and visible(ctx, r) and not r.locked and p.show_handles:
@@ -551,13 +530,21 @@ def begin(op, ctx, event):
         else:
             mode = "MARQUEE"
     elif mode == "TEXT":
-        loc = at(ctx, op.xy, Vector())
+        plane = engine.camera_plane(ctx.scene)
+        if plane:
+            basis = plane[0]
+            hit_point = under(ctx, op.xy, basis.inverted_safe())
+            loc = basis @ hit_point if hit_point is not None else basis.translation
+            view_angles = basis.to_euler()[:]
+        else:
+            loc = at(ctx, op.xy, Vector())
+            view_angles = ctx.region_data.view_rotation.to_euler()[:]
         bpy.ops.bae.create(
             "INVOKE_DEFAULT",
             form="TEXT",
             place_at=True,
             cursor=loc,
-            view_angles=ctx.region_data.view_rotation.to_euler()[:],
+            view_angles=view_angles,
         )
         return CANCEL
     elif mode == "BRUSH":
@@ -764,13 +751,27 @@ def draw_shape(op, ctx):
         a, b = op.xy - Vector((45, 45)), op.xy + Vector((45, 45))
     if min(abs(b.x - a.x), abs(b.y - a.y)) < 1.0:
         return False
-    left = at(ctx, a, Vector())
-    right = at(ctx, b, Vector())
-    across = at(ctx, Vector((b.x, a.y)), Vector())
-    size = ((across - left).length, (across - right).length)
-    row = engine.create(ctx.scene, op.mode, size=size, color=tuple(ctx.scene.bae.fill_ink))
-    row.obj.location = (left + right) * 0.5
-    row.obj.rotation_euler = ctx.region_data.view_rotation.to_euler()
+    plane = engine.camera_plane(ctx.scene)
+    if plane:
+        basis, unit, _ = plane
+        inv = basis.inverted_safe()
+        left = under(ctx, a, inv)
+        right = under(ctx, b, inv)
+        if left is None or right is None:
+            return False
+        size = (abs(right.x-left.x)/unit, abs(right.y-left.y)/unit)
+        if min(size) < 1e-7:
+            return False
+        row = engine.create(ctx.scene, op.mode, size=size, color=tuple(ctx.scene.bae.fill_ink))
+        row.obj.location = basis @ ((left + right) * 0.5)
+    else:
+        left = at(ctx, a, Vector())
+        right = at(ctx, b, Vector())
+        across = at(ctx, Vector((b.x, a.y)), Vector())
+        size = ((across - left).length, (across - right).length)
+        row = engine.create(ctx.scene, op.mode, size=size, color=tuple(ctx.scene.bae.fill_ink), align_camera=False)
+        row.obj.location = (left + right) * 0.5
+        row.obj.rotation_euler = ctx.region_data.view_rotation.to_euler()
     ctx.scene.bae.scroll = 0
     return True
 

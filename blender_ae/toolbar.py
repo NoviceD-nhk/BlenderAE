@@ -10,6 +10,8 @@ from . import engine, model, workspace
 
 FORMS = ("RECT", "ELLIPSE", "TRIANGLE", "STAR")
 NAMES = {
+    "SCALE": "缩放工具（Blender 原生）",
+    "MOVE": "位移工具（Blender 原生）",
     "SELECT": "选择工具   V",
     "HAND": "抓手工具   H",
     "ZOOM": "缩放工具   Z",
@@ -80,6 +82,8 @@ def choose(ctx, tool):
     p = s.bae
     if tool == "SNAP":
         p.snapping = not p.snapping
+    elif tool == "AUTO_KEY":
+        s.tool_settings.use_keyframe_insert_auto = not s.tool_settings.use_keyframe_insert_auto
     elif tool == "BOUNDS":
         p.show_handles = not p.show_handles
     elif tool == "FORMS":
@@ -130,15 +134,14 @@ def draw(c, ctx):
 
     def divider():
         nonlocal x
-        c.rect(x + 3, y + 1, 0.85, h0 - 2, "303030")
+        c.rect(x + 3, y + 3, 0.85, h0 - 6, ui.BORDER)
         x += 7.0
 
     def button(symbol, cmd, title, active=False, menu=False):
         nonlocal x
         tips[cmd] = title
         if active:
-            c.rounded(x + 1, y + 0.4, gap - 2, h0 - 0.8, "101010", 1.7)
-            c.stroke(x + 1, y + 0.4, gap - 2, h0 - 0.8, "292929", 0.6)
+            c.rounded(x + 1, y + 1.5, gap - 2, h0 - 3, ui.ACCENT, 3)
         c.iconbtn(
             x,
             y,
@@ -146,7 +149,7 @@ def draw(c, ctx):
             h0,
             symbol,
             *cmd,
-            col=ui.BLUE if active else "dddedd" if c.hover == cmd else ui.DIM,
+            col=ui.SELECT_TEXT if active else ui.TEXT if c.hover == cmd else ui.DIM,
             size=16.5,
         )
         if menu:
@@ -158,8 +161,9 @@ def draw(c, ctx):
 
     button("UI_HOME", ("viewer", "HOME"), "项目和合成")
     divider()
-    for tool in ("SELECT", "HAND", "ZOOM", "ORBIT", "SPIN", "ANCHOR"):
-        button("UI_" + tool, ("viewer", tool), NAMES[tool], t == tool)
+    for tool in ("SELECT", "MOVE", "SPIN", "SCALE", "HAND", "ZOOM", "ORBIT", "ANCHOR"):
+        icon = {"MOVE": "ORIENTATION_GLOBAL", "SCALE": "DRIVER_TRANSFORM"}.get(tool, "UI_" + tool)
+        button(icon, ("viewer", tool), NAMES[tool], t == tool)
         if tool == "ZOOM":
             divider()
     divider()
@@ -174,7 +178,7 @@ def draw(c, ctx):
         )
     divider()
     button("UI_CUBE", ("viewer", "FORMS"), "平面和立体形状", menu=True)
-    button("UI_CAMERA", ("camera_view",), "回到摄像机   数字键盘 0")
+    button("UI_CAMERA", ("camera_view",), "切换摄像机 / 自由视图  ·  数字键盘 0", workspace.camera_active(ctx))
     if w > 640:
         button("UI_VIEW", ("viewer", "BOUNDS"), "显示图层控件   Ctrl Shift H", p.show_handles)
         divider()
@@ -187,6 +191,10 @@ def draw(c, ctx):
         tips[cmd] = "移动时吸附边缘、中心和其他图层"
         x += 56
         divider()
+        if t in {"MOVE", "SPIN", "SCALE"}:
+            active_key=s.tool_settings.use_keyframe_insert_auto
+            button("REC", ("viewer", "AUTO_KEY"), "原生自动关键帧（Blender Auto Keying）", active_key)
+            divider()
     if t == "PIN" and w - x > 126:
         c.btn(x, y + 1, 69, h0 - 2, "删除图钉", "pin_remove", bg=None, size=10.6)
         x += 72
@@ -233,8 +241,8 @@ def draw(c, ctx):
         hint = "拖动锚点保持画面位置"
     if not hint and t == "ZOOM":
         hint = "单击放大    Alt 单击缩小"
-    if not hint and t == "SPIN":
-        hint = "拖动旋转    Shift 以 45° 对齐"
+    if not hint and t in {"MOVE", "SPIN", "SCALE"}:
+        hint = "原生变换预览（V 返回完整合成）"
     if not hint and t == "HAND":
         hint = "拖动平移视图"
     if not hint and t == "ORBIT":

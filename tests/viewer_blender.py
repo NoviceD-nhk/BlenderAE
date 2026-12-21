@@ -105,8 +105,28 @@ def run():
     yield from gesture(pos, (pos[0] + 33, pos[1] + 20))
     assert r.obj.scale.x > 1.1 and r.obj.scale.y > 1.1, r.obj.scale
     yield from press("W", center)
-    yield from gesture(center, (cx - 39, cy + 35))
-    assert abs(r.obj.rotation_euler.z) > 0.1
+    yield .55
+    # W now uses the real Blender rotation ring, not the old free-drag delta.
+    # Grab its front-facing Z ring at 45 degrees and feed several motion events.
+    from math import cos, sin, pi
+    with C.temp_override(area=area, region=reg):
+        pivot=xy(viewer.screen(C,r.obj.matrix_world.translation))
+    start_angle=pi/4
+    before=r.obj.rotation_euler.z
+    for fraction in (1.05, .9, .75, 1.2, .6, 1.35):
+        radius=C.preferences.view.gizmo_size*C.preferences.system.ui_scale*fraction
+        def ring(a):
+            return round(pivot[0]+cos(a)*radius), round(pivot[1]+sin(a)*radius)
+        start=ring(start_angle)
+        event("MOUSEMOVE",start,"NOTHING");yield .12
+        event("LEFTMOUSE",start);yield .12
+        for i in range(1,6):
+            end=ring(start_angle+.85*i/5)
+            event("MOUSEMOVE",end,"NOTHING");yield .10
+        event("LEFTMOUSE",end,"RELEASE");yield .25
+        if abs(r.obj.rotation_euler.z-before)>.10:
+            break
+    assert abs(r.obj.rotation_euler.z-before) > 0.1, tuple(r.obj.rotation_euler)
     print("OK transform, animation, cancel and anchor", flush=True)
     yield from press("B", center, ctrl=True)
     assert p.pointer == "BRUSH"

@@ -24,7 +24,12 @@ def here(ctx):
 def redraw(ctx=None):
     ctx = ctx or bpy.context
     if ctx.screen:
+        from . import gizmo
+
+        ae = here(ctx)
         for area in ctx.screen.areas:
+            if ae and area.type == "VIEW_3D":
+                gizmo.configure(ctx, area)
             if area.type in {"DOPESHEET_EDITOR", "IMAGE_EDITOR", "VIEW_3D", "NODE_EDITOR"}:
                 area.tag_redraw()
 
@@ -47,6 +52,10 @@ def later(func, seconds=0.04):
 
 def role(area):
     if area.type == "IMAGE_EDITOR":
+        # Blender suppresses navigation gizmos in fullscreen. Motion's unique
+        # repeat+pin signature must survive that temporary display change.
+        if area.spaces.active.show_repeat and area.spaces.active.use_image_pin:
+            return "MOTION"
         if not area.spaces.active.show_repeat and not area.spaces.active.show_gizmo_navigate:
             return "FOOTAGE"
         if area.spaces.active.show_repeat and not area.spaces.active.show_gizmo_navigate:
@@ -81,7 +90,11 @@ def view(area, camera=True):
     sp.show_region_header = False
     sp.overlay.show_overlays = False
     sp.show_gizmo = False
-    sp.shading.type = "RENDERED"
+    # Cold opening a huge native Cycles scene should load the editing layout
+    # before allocating/compiling its expensive rendered preview.
+    scene = bpy.context.scene
+    heavy = scene.render.engine == "CYCLES" and len(scene.objects) > 10000
+    sp.shading.type = "SOLID" if heavy else "RENDERED"
     sp.shading.use_scene_world_render = True
     sp.shading.use_scene_lights_render = True
     sp.shading.use_compositor = "CAMERA"
@@ -298,6 +311,73 @@ def restore_view():
         if sp.region_3d.view_perspective == "CAMERA" and not sp.overlay.show_overlays:
             view(area)
     redraw(ctx)
+
+
+def composition_area(ctx):
+    """Use the viewport under the cursor, or the actual composition from a dock."""
+    if ctx.area and ctx.area.type == "VIEW_3D":
+        return ctx.area
+    if not ctx.screen:
+        return None
+    return max((a for a in ctx.screen.areas if a.type == "VIEW_3D"),
+               key=lambda a: a.width*a.height, default=None)
+
+
+def camera_active(ctx):
+    area = composition_area(ctx)
+    return bool(area and area.spaces.active.region_3d.view_perspective == "CAMERA")
+
+
+def toggle_camera(ctx):
+    """Use Blender's own camera toggle, preserving the previous free view."""
+    if not here(ctx):
+        return
+    area = composition_area(ctx)
+    if not area or not region(area):
+        raise ValueError("请先打开合成预览")
+    if not ctx.scene.camera:
+        raise ValueError("当前合成没有摄像机")
+    sp = area.spaces.active
+    sp.use_local_camera = False
+    reg = region(area)
+    with ctx.temp_override(area=area, region=reg):
+        if not bpy.ops.view3d.view_camera.poll():
+            raise ValueError("当前无法切换摄像机视角")
+        result = bpy.ops.view3d.view_camera()
+        if "FINISHED" not in result:
+            raise ValueError("摄像机视角切换未完成")
+    # Not a scene/transform edit. The native operation remembers angle, pan,
+    # zoom and the previous perspective/orthographic state.
+    redraw(ctx)
+
+
+def camera_zoom(ctx, percent):
+    """Set the native camera viewport magnification without moving the camera."""
+    from math import sqrt
+    from bpy_extras.view3d_utils import location_3d_to_region_2d
+
+    area = composition_area(ctx)
+    reg = region(area) if area else None
+    cam = ctx.scene.camera
+    if not area or not reg or not cam or not camera_active(ctx):
+        raise ValueError("请先切换到摄像机视图")
+    rv = area.spaces.active.region_3d
+    if percent <= 0:
+        fit_camera(area, ctx.scene)
+    else:
+        world = cam.matrix_world.normalized()
+        points = [location_3d_to_region_2d(reg, rv, world @ v)
+                  for v in cam.data.view_frame(scene=ctx.scene)]
+        if any(point is None for point in points):
+            raise ValueError("当前无法计算摄像机画面尺寸")
+        width = max(point.x for point in points) - min(point.x for point in points)
+        if width <= 0:
+            raise ValueError("摄像机画面不可见")
+        wanted = ctx.scene.render.resolution_x * percent / 100
+        zoom = 50 * ((sqrt(2) + rv.view_camera_zoom / 50) * sqrt(wanted / width) - sqrt(2))
+        prop = rv.bl_rna.properties["view_camera_zoom"]
+        rv.view_camera_zoom = min(prop.hard_max, max(prop.hard_min, zoom))
+    area.tag_redraw()
 
 
 def refresh_camera(ctx):

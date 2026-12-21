@@ -53,11 +53,9 @@ CATEGORY_COLORS = {
 
 def section(c, y, title, key, opened):
     cmd = ("fold", key)
-    if c.hover == cmd:
-        c.rect(0, y, c.width, 24, "2a2a2a")
-    c.rect(0, y, c.width, 1.1, "171717")
-    c.label(11, y + 12.2, title, TEXT if opened else DIM, 11.35, c.width - 42)
-    c.menu(c.width - 22, y + 12.2, *cmd)
+    c.rect(0, y+1, c.width, 22, ui.HOVER if c.hover == cmd else ui.PANEL_HEADER)
+    c.arrow(10, y+12.2, opened, DIM)
+    c.label(22, y + 12.2, title, TEXT if opened else DIM, 11.35, c.width - 29)
     c.hit(0, y, c.width, 24, *cmd)
     return y + 24
 
@@ -779,8 +777,6 @@ def draw_left(c, ctx):
     x = span + 27
     c.tab(x, 0, 34, "项目", p.tab == "PROJECT", "tab", "PROJECT")
     c.menu(x + 40, 12, "source_menu" if p.tab == "PROJECT" else "context")
-    if p.tab == "PROJECT":
-        c.rect(x + 33, 22.5, 14, 1.55, TEXT)
     if p.tab == "PROJECT":
         project(c, ctx)
     else:

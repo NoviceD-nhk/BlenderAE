@@ -1,108 +1,129 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Screen-size translation arrows and axis rotation grips in the composition view."""
+"""Native Blender transform gizmos for the AE composition viewport.
 
-from math import atan2, cos, pi, sin, tau
+Do not approximate real 3D axes with projected or invented screen arrows. The
+built-in object gizmos invoke Blender's transform operators and respect its
+orientation, snapping, undo, multi-object transform and Auto Keying settings.
+"""
 
-from bpy_extras.view3d_utils import location_3d_to_region_2d as project
-from mathutils import Vector
+import bpy
 
-COLORS = ("ff6365", "8ad44f", "449eff")
-RADIUS = 29
-LENGTH = 55
-EDGE = "12171cd5"
+from . import model
 
-
-def direction(angle):
-    return Vector((cos(angle), sin(angle)))
-
-
-def layout(ctx, row, center):
-    obj = row.obj
-    pos = obj.matrix_world.translation
-    # Location channels are in the parent's space, even after the layer rotates.
-    basis = obj.matrix_world.to_3x3() @ obj.matrix_basis.to_3x3().inverted_safe()
-    world = [v.normalized() for v in basis.col]
-    rv = ctx.region_data
-    projected = {}
-    for i, v in enumerate(world):
-        xy = project(ctx.region, rv, pos + v * 0.001)
-        if xy is not None:
-            projected[i] = xy - center
-    # A view-aligned axis collapses to a dot. Give it the largest unoccupied
-    # sector instead, so depth remains draggable from the composition camera.
-    order = sorted(range(3), key=lambda i: projected[i].length if i in projected else 0, reverse=True)
-    angles = {}
-    peak = max((a.length for a in projected.values()), default=0)
-    for i in order:
-        d = projected.get(i)
-        if (
-            d is not None
-            and d.length > max(0.00001, 0.2 * peak)
-            and all(d.normalized().dot(direction(a)) < 0.78 for a in angles.values())
-        ):
-            angles[i] = atan2(d.y, d.x) % tau
-        else:
-            used = sorted(angles.values()) or [0]
-            gap, base = max((b - a, a) for a, b in zip(used, used[1:] + [used[0] + tau]))
-            angles[i] = (base + gap / 2) % tau
-    order = sorted(angles, key=angles.get)
-    arcs = {}
-    for j, i in enumerate(order):
-        left, right = angles[order[j - 2]], angles[order[j - 1]]
-        gap = (right - left) % tau
-        arcs[i] = (left + gap / 2, min(0.58, gap * 0.34))
-    return [direction(angles[i]) for i in range(3)], world, arcs
+MODE = {"MOVE": "translate", "SPIN": "rotate", "SCALE": "scale"}
+NATIVE_POINTERS = {"MOVE", "SPIN", "SCALE"}
+TOOLS = {"MOVE": "builtin.move", "SPIN": "builtin.rotate", "SCALE": "builtin.scale"}
+_saved_orientation = {}
+_saved_shading = {}
+_pending_shading = set()
 
 
-def pick(c, xy):
-    data = getattr(c, "transform_gizmo", None)
-    if not data:
-        return ()
-    uid, center, dirs, _, arcs, movable = data
-    delta = (xy - center) / c.scale
-    if movable:
-        for i, d in enumerate(dirs):
-            along = d.dot(delta)
-            if 10 <= along <= LENGTH + 9 and abs(d.x * delta.y - d.y * delta.x) < (
-                6 if along > LENGTH - 13 else 4.5
-            ):
-                return ("axis_move", i, uid)
-    if abs(delta.length - RADIUS) <= 5:
-        angle = atan2(delta.y, delta.x)
-        for i, (mid, sweep) in arcs.items():
-            if abs((angle - mid + pi) % tau - pi) <= sweep + 0.055:
-                return ("axis_rotate", i, uid)
-    return ()
+def native_pointer(ctx):
+    p = ctx.scene.bae
+    return p.pointer in NATIVE_POINTERS and not p.tool
 
 
-def draw(c, ctx, row, center, active):
-    dirs, world, arcs = layout(ctx, row, center)
-    move = ctx.scene.bae.pointer == "SELECT"
-    if row.obj.rotation_mode in {"QUATERNION", "AXIS_ANGLE"}:
-        arcs = {}
-    c.transform_gizmo = (row.name, center, dirs, world, arcs, move)
-    hot = active or c.hover
+def orientation(scene, row):
+    """For newly camera-aligned cards, object LOCAL is their actual XY plane."""
+    slot = scene.transform_orientation_slots[0]
+    uid = scene.session_uid
+    aligned = bool(row and row.obj and row.obj.get("bae_plane_normal"))
+    if aligned:
+        if uid not in _saved_orientation:
+            _saved_orientation[uid] = slot.type
+        if slot.type != "LOCAL":
+            slot.type = "LOCAL"
+    elif uid in _saved_orientation:
+        previous = _saved_orientation.pop(uid)
+        if slot.type == "LOCAL":
+            try:
+                slot.type = previous
+            except (TypeError, ValueError):
+                slot.type = "GLOBAL"
 
-    def pt(v):
-        return c.coords(*(center + v * c.scale))
 
-    for i, (mid, sweep) in arcs.items():
-        bright = hot[:2] == ("axis_rotate", i)
-        color = "ffffff" if bright else COLORS[i]
-        path = [pt(direction(mid + sweep * (j / 10 - 1)) * RADIUS) for j in range(21)]
-        c.polyline(path, EDGE, 3.3)
-        c.polyline(path, color, 2.35 if bright else 1.6)
-    if move:
-        for i, v in enumerate(dirs):
-            bright = hot[:2] == ("axis_move", i)
-            color = "ffffff" if bright else COLORS[i]
-            side = Vector((-v.y, v.x))
-            tip = v * LENGTH
-            for tint, margin in ((EDGE, 0.95), (color, 0)):
-                c.line(*pt(v * 7), *pt(tip - v * 7), tint, 1.85 + margin * 2)
-                base = tip - v * (10 + margin)
-                normal = side * (3.65 + margin)
-                c.polygon([pt(tip + v * margin), pt(base - normal), pt(base + normal)], tint)
-            x, y = pt(tip + v * 8)
-            c.label(x + 0.75, y + 0.75, "XYZ"[i], EDGE, 10.5, align="CENTER")
-            c.label(x, y, "XYZ"[i], color, 10.5, align="CENTER")
+def configure(ctx, area):
+    """Set only the composition region's native gizmo switches; never draw a fake handle."""
+    if not ctx.scene or area.type != "VIEW_3D":
+        return
+    p = ctx.scene.bae
+    row = model.active(ctx.scene)
+    enabled = bool(p.show_handles and not p.tool and row and row.obj and not row.locked
+                   and row.selected and row.kind != "SOUND" and row.enabled
+                   and row.first <= ctx.scene.frame_current < row.end)
+    mode = MODE.get(p.pointer) if enabled else None
+    space = area.spaces.active
+    free_view = space.region_3d.view_perspective != "CAMERA"
+    # Blender 5.3's rendered camera view can omit the native transform pass.
+    # Temporarily use solid editing to guarantee visible, interactive handles;
+    # V (SELECT) restores the original render/material preview and AE effects.
+    shade_key = ctx.scene.session_uid, space.as_pointer()
+    if mode:
+        if shade_key not in _saved_shading:
+            _saved_shading[shade_key] = space.shading.type, space.shading.color_type
+        # Let the native tool group register and draw first. The switch in the
+        # next UI tick refreshes Blender's own transform overlay after EEVEE.
+        if space.shading.type != "SOLID" and shade_key not in _pending_shading:
+            from . import workspace
+
+            _pending_shading.add(shade_key)
+            def editing_shading():
+                _pending_shading.discard(shade_key)
+                c = bpy.context
+                if shade_key not in _saved_shading or not workspace.here(c) or c.scene.session_uid != shade_key[0]:
+                    return
+                target = next((a for a in c.screen.areas if a.type == "VIEW_3D" and a.spaces.active.as_pointer() == shade_key[1]), None)
+                if target and c.scene.bae.show_handles and native_pointer(c):
+                    target.spaces.active.shading.type = "SOLID"
+                    target.tag_redraw()
+            workspace.later(editing_shading, .15)
+    elif shade_key in _saved_shading:
+        _pending_shading.discard(shade_key)
+        shading_type, color_type = _saved_shading.pop(shade_key)
+        if space.shading.color_type != color_type:
+            space.shading.color_type = color_type
+        if space.shading.type != shading_type:
+            space.shading.type = shading_type
+    # Keep native geometry overlays quiet, but leave Blender's own transform
+    # draw pass enabled only while an explicit transform tool is active.
+    if space.overlay.show_overlays != bool(mode):
+        space.overlay.show_overlays = bool(mode)
+    if mode:
+        for name in ("show_floor", "show_axis_x", "show_axis_y", "show_axis_z", "show_cursor",
+                     "show_text", "show_extras", "show_relationship_lines", "show_outline_selected"):
+            if hasattr(space.overlay, name) and getattr(space.overlay, name):
+                setattr(space.overlay, name, False)
+    native_tool = TOOLS.get(p.pointer) if mode else None
+    # Blender initializes its tool widget group from the normal View3D tool
+    # header/toolbar. They also expose orientation, pivot and native tool
+    # options to the user while manipulating the composition.
+    for name in ("show_region_header", "show_region_tool_header", "show_region_toolbar"):
+        if getattr(space, name) != bool(native_tool):
+            setattr(space, name, bool(native_tool))
+    if ctx.mode == "OBJECT" and ctx.workspace:
+        target = native_tool or "builtin.select_box"
+        tool = ctx.workspace.tools.from_space_view3d_mode("OBJECT", create=False)
+        if tool is None or tool.idname != target:
+            region = next((r for r in area.regions if r.type == "WINDOW"), None)
+            if region:
+                with bpy.context.temp_override(area=area, region=region):
+                    if bpy.ops.wm.tool_set_by_id.poll():
+                        bpy.ops.wm.tool_set_by_id(name=target)
+    flags = {
+        "show_gizmo": bool(mode or free_view),
+        "show_gizmo_tool": bool(native_tool), "show_gizmo_context": bool(mode),
+        "show_gizmo_navigate": free_view, "show_gizmo_modifier": False,
+        "show_gizmo_empty_image": False, "show_gizmo_empty_force_field": False,
+        "show_gizmo_light_size": False, "show_gizmo_light_look_at": False,
+        "show_gizmo_camera_lens": False, "show_gizmo_camera_dof_distance": False,
+        **{f"show_gizmo_object_{name}": mode == name for name in ("translate", "rotate", "scale")},
+    }
+    for name, value in flags.items():
+        if getattr(space, name) != value:
+            setattr(space, name, value)
+    orientation(ctx.scene, row if mode else None)
+
+
+def release(scene):
+    if scene and scene.session_uid in _saved_orientation:
+        orientation(scene, None)

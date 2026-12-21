@@ -56,11 +56,13 @@ def run():
     uid = row.name
     assert row.kind == "NULL" and row.obj.type == "EMPTY" and row.obj.data is None
     c = canvas.views[area.as_pointer()]
-    origin = c.transform_gizmo[1]
+    with C.temp_override(area=area, region=region):
+        origin = viewer.screen(C, row.obj.matrix_world.translation)
+    assert not area.spaces.active.show_gizmo_object_translate # SELECT is AE free selection
     assert p.pointer == "SELECT" and p.show_handles
     assert len(bounds(row)) == 8 and not viewer.collapsed(bounds(row))
     start = origin + Vector((-14, 10)) * c.scale
-    assert not gizmo.pick(c, start) and pick(start) == row
+    assert pick(start) == row
     bpy.ops.screen.screenshot(filepath=str(WORK / "null.png"))
     # Clicking inside the outline must beat the solid behind it, even after deselecting.
     model.select(scene, None)
@@ -94,34 +96,15 @@ def run():
     child_delta = p.layers[card].obj.matrix_world.translation - child_origin
     assert (child_delta - row.obj.location).length < 1e-5, (child_delta, row.obj.location)
 
-    def controls():
-        view = canvas.views[area.as_pointer()]
-        assert view.transform_gizmo[0] == uid
-        return view, view.transform_gizmo
-
-    for i in range(3):
-        c, (_, center, dirs, _, _, _) = controls()
-        tip = center + dirs[i] * (c.scale * 50)
-        assert gizmo.pick(c, tip) == ("axis_move", i, uid)
-        old = row.obj.location.copy()
-        yield from gesture(window(tip), window(tip + dirs[i] * (c.scale * 15)))
-        delta = row.obj.location - old
-        assert all(v > 0.02 if k == i else abs(v) < 1e-4 for k, v in enumerate(delta)), delta
-        assert tuple(row.obj.scale) == (1, 1, 1)
-    c, (_, center, _, _, arcs, _) = controls()
-    angle = arcs[2][0]
-    start = center + gizmo.direction(angle) * (c.scale * gizmo.RADIUS)
-    end = center + gizmo.direction(angle + 0.3) * (c.scale * gizmo.RADIUS)
-    yield from gesture(window(start), window(end))
-    assert abs(row.obj.rotation_euler.z - 0.3) < 0.05
-    row.obj.rotation_euler.z = 0
+    # Exact axis drags are covered in axisview using native Blender gizmos.
+    # Keep null-specific selection and nested-parent direct manipulation here.
     # Drag a corner on the usual XY plane, then with the null turned edge-on.
     for angle, axes in ((0, (0, 1)), (1.57079633, (0, 2))):
         row.obj.rotation_euler.x = angle
         yield from redraw()
         corner = bounds(row)[4]
-        c, (_, center, *_) = controls()
-        assert not gizmo.pick(c, corner)
+        with C.temp_override(area=area, region=region):
+            center = viewer.screen(C, row.obj.matrix_world.translation)
         old = row.obj.scale.copy()
         yield from gesture(window(corner), window(corner + (corner - center) * 0.4))
         delta = row.obj.scale - old

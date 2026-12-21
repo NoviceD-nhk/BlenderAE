@@ -236,6 +236,12 @@ class BAE_OT_create(lighting.LightFields, bpy.types.Operator):
 
     def invoke(self, ctx, event):
         self.title = FORMS.get(self.form, "图层")
+        if self.form in {"SOLID", "ADJUST"}:
+            # New interactive creation belongs to the native compositor.
+            # EXEC_DEFAULT/engine.create remain legacy-compatible for old
+            # extensions, imported projects and their existing geometry.
+            bpy.ops.bae.post_add("INVOKE_DEFAULT", kind=self.form)
+            return {"CANCELLED"}
         if self.form == "LIGHT":
             self.title = lighting.TYPES[self.light_type]
             return ctx.window_manager.invoke_props_dialog(
@@ -263,13 +269,18 @@ class BAE_OT_create(lighting.LightFields, bpy.types.Operator):
         u.prop(self, "color")
 
     def execute(self, ctx):
+        size = (self.width, self.height)
+        if self.form in {"SOLID", "ADJUST"} and not (
+            self.properties.is_property_set("width") or self.properties.is_property_set("height")
+        ):
+            size = None
         row = engine.create(
             ctx.scene,
             self.form,
             self.title or None,
             color=(*self.color, 1),
             light_type=self.light_type,
-            size=(self.width, self.height),
+            size=size,
             text=self.body,
         )
         if self.form == "LIGHT":
@@ -323,10 +334,12 @@ class BAE_MT_new(bpy.types.Menu):
         u.operator_context = "INVOKE_DEFAULT"
         u.menu("BAE_MT_shapes")
         u.menu("BAE_MT_fields")
-        for key in ("SOLID", "TEXT", "ADJUST", "NULL", "CAMERA", "LIGHT", "GEOMETRY"):
+        for key in ("TEXT", "NULL", "CAMERA", "LIGHT", "GEOMETRY"):
             if key == "NULL":
                 u.separator()
             u.operator("bae.create", text=FORMS[key]).form = key
+        u.separator()
+        u.menu("BAE_MT_post", text="后期合成（纯色／调整）")
         u.separator()
         u.operator("bae.load", text="导入素材…")
 

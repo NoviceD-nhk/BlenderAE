@@ -20,7 +20,7 @@ from .canvas import (
 )
 from .timing import clock, nearest, rate, ticks
 
-ROW = 16.5
+ROW = 20
 HEAD = 73
 FOOT = 16
 
@@ -48,7 +48,7 @@ def num(value, precision=2):
 def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
     driven = bool(channel.drivers(i))
     command = ("parameter", row.name, tag, i)
-    tint = ("cf9af8" if driven else BLUE) if not row.locked else QUIET
+    tint = ("cf9af8" if driven else TEXT) if not row.locked else QUIET
     if channel.boolean:
         x = x + w - 15
         c.checkbox(x, y, value)
@@ -58,7 +58,7 @@ def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
         return
     if channel.choices:
         idx = max(0, min(len(channel.choices) - 1, int(value) - 1))
-        c.rect(x, y - 8, w, 16, FIELD)
+        c.rounded(x, y - 8, w, 16, ui.FIELD, 2.5)
         c.label(x + 4, y, channel.choices[idx], tint, 9.6, w - 18)
         c.arrow(x + w - 7, y, True, DIM)
         c.hit(x, y - 9, w, 18, *(command if driven else ("pick_value", row.name, tag)))
@@ -83,13 +83,14 @@ def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
         x += width
         w -= width
     if hot:
-        c.rect(x - 1, y - 8.5, w + 2, 17, FIELD)
-        c.stroke(x - 1, y - 8.5, w + 2, 17, BLUE)
+        c.rounded(x - 1, y - 8.5, w + 2, 17, ui.ACCENT, 3)
+        c.rounded(x, y - 7.5, w, 15, FIELD, 2.3)
         text = ui.typing.get("text", "")
         if ui.typing.get("replace"):
             c.rect(x + 1, y - 7, w - 2, 14, "365f88")
         c.label(x + w - 2, y, text[-12:] + "|", TEXT, 10.5, w - 2, "RIGHT")
     else:
+        c.rounded(x-1, y-7.7, w+1, 15.4, ui.HOVER if c.hover == cmd else FIELD, 2.5)
         val = num(value, 0 if channel.integer else 2)
         c.label(x + w - 3, y, val + channel.unit, tint, 9.9, w - 2, "RIGHT")
     c.hit(x - 1, y - 8, w + 2, 16, *cmd)
@@ -185,9 +186,7 @@ def toolbar(c, ctx):
     labelw = min(167, max(42, ui.text_width(s.name, round(11.6 * c.scale)) / c.scale + 6))
     c.rect(x, 7.5, 9, 9, "ac9b7d")
     c.tab(x + 19, 0, labelw, s.name, True, "settings")
-    c.rect(x - 3, 22.5, 24, 1.55, TEXT)
     x += 19 + labelw
-    c.rect(x, 22.5, 15, 1.55, TEXT)
     c.menu(x + 8, 12, "context")
     x += 39
     actions = [
@@ -251,8 +250,8 @@ def ruler(c, ctx, left, tr):
     p = s.bae
     t = s.frame_current
     fps = rate(s)
-    c.label(47, 37, clock(t, fps), BLUE, 13.1, 89, "CENTER")
-    c.label(47, 50, f"{t:05}   ({fps:.2f} 帧/秒)", BLUE, 8.9, 92, "CENTER")
+    c.label(9, 37, clock(t, fps), BLUE, 13.1, 89)
+    c.label(9, 50, f"{t:05}  {fps:g} fps", DIM, 9.4, 92)
     c.hit(2, 27, 91, 29, "goto")
     isolated = bool(p.motion_focus or p.motion_solo or p.motion_hide)
     gap = 60 if isolated else 0
@@ -280,8 +279,8 @@ def ruler(c, ctx, left, tr):
             else DIM,
             size=15,
         )
-    c.rect(0, 57, left, 16, "202020")
-    c.rect(0, 57, left, 0.65, "202020")
+    c.rect(0, 57, left, 16, ui.RULER)
+    c.rect(0, 57, left, 0.65, BORDER)
     for x, ic in ((7, "UI_VISIBILITY"), (20, "UI_SPEAKER"), (46, "UI_LOCK")):
         c.icon(x, 65, ic, DIM, 12)
     c.dot(33, 65, 3.1, DIM)
@@ -312,16 +311,16 @@ def ruler(c, ctx, left, tr):
     n = max(1, s.frame_end + 1 - s.frame_start)
     first = tr.left + nav * (tr.first - s.frame_start) / n
     end = first + nav / p.zoom
-    c.rect(tr.left - 6, 30, nav + 12, 7, FIELD)
-    c.rect(first, 30, end - first, 7, "696969")
+    c.rounded(tr.left - 6, 30, nav + 12, 7, FIELD, 3)
+    c.rounded(first, 30, end - first, 7, ui.SCROLL, 3)
     c.hit(tr.left, 28, nav, 11, "navigator", "slide")
     for pos, side in ((first, "in"), (end, "out")):
         c.rect(pos - (5 if side == "in" else 0), 30, 5, 7, BLUE)
         c.hit(pos - 5, 28, 10, 11, "navigator", side)
     c.hit(left + 4, 39, tr.right - left, HEAD - 39, "scrub")
-    c.rect(tr.left, 56, nav, 12, "373737")
+    c.rect(tr.left, 39, nav, 34, ui.RULER)
     if hi > lo:
-        c.rect(lo, 56, hi - lo, 12, "5e5e5e")
+        c.rect(lo, 56, hi - lo, 12, ui.RANGE)
     if tr.left <= tr.x(wa) < tr.right:
         c.rect(lo - 5, 56, 4.4, 12, BLUE)
         c.hit(lo - 6, 55, 10, 14, "work", "in")
@@ -341,13 +340,13 @@ def ruler(c, ctx, left, tr):
                 if tick % round(fps) == 0
                 else f"{tick}f"
             )
-            c.rect(x, 51, 0.67, 4, "999999")
+            c.rect(x, 51, 0.67, 4, ui.TICK)
             if tr.right - x > 15 and abs(tr.x(t) - x) > 12:
                 c.label(max(x, tr.left + 9), 45.7, label, DIM, 9.4, None, "CENTER")
         for i in range(1, 10):
             a = x + step * tr.px * i / 10
             if tr.left <= a < tr.right and step >= 5 and (step * tr.px > 95 or i % 2 == 0):
-                c.rect(a, 52 if i == 5 else 53, 0.6, 3 if i == 5 else 2, "585858")
+                c.rect(a, 52 if i == 5 else 53, 0.6, 3 if i == 5 else 2, QUIET)
         tick += step
     c.rect(0, HEAD - 0.7, c.width, 0.7, BORDER)
     markers.paint(c, tr, 56, scene=s)
@@ -361,15 +360,12 @@ def strip(c, r, y, tr):
         return
     hot = c.hover[:2] == ("bar", r.name)
     color = strip_color(r) if r.enabled else "686868"
-    base = "a5a5a5" if hot else "191919"
-    c.rect(l, y, u - l, ROW, base)
-    c.rect(l + 0.65, y + 0.9, u - l - 1.3, ROW - 1.8, color)
-    if r.selected:
-        c.rect(l + 1, y + 1, u - l - 2, ROW - 2, "ffffff20")
-        c.stroke(l + 0.65, y + 0.85, u - l - 1.3, ROW - 1.7, "e7e7e7", 0.75)
+    # A thin, continuous exposure strip; the name is already in the channel list.
+    # Keep the full row hit target for trimming and dragging.
+    edge = TEXT if r.selected or hot else BORDER
+    c.rounded(l, y + 3, u - l, ROW - 6, edge, 3)
+    c.rounded(l + .8, y + 3.8, u - l - 1.6, ROW - 7.6, color, 2.4)
     c.hit(l, y, u - l, ROW, "bar", r.name)
-    if u - l > 48:
-        c.label(l + 6, y + ROW / 2, r.title, "242424" if r.enabled else "bcbcbc", 10.4, u - l - 15)
     handle = min(4.5, (u - l) * 0.22)
     for q, side in ((start, "in"), (end, "out")):
         if tr.left - 1 <= q <= tr.right + 1:
@@ -377,9 +373,9 @@ def strip(c, r, y, tr):
             if u - l > 15:
                 c.rect(
                     q + (2 if side == "in" else -3),
-                    y + 3,
+                    y + 5,
                     0.8,
-                    ROW - 6,
+                    ROW - 10,
                     BLUE if c.hover == ("trim", r.name, side) else "00000047",
                 )
     markers.paint(c, tr, y + 1, row=r)
@@ -400,28 +396,34 @@ def layer_row(c, p, r, i, y, left, tr, bg):
         hot = c.hover == ("flag", r.name, key)
         if key == "enabled" and r.kind == "SOUND":
             x, glyph = 20, "UI_SPEAKER"
-        if on or hot:
-            if glyph:
-                c.icon(x, cy, glyph, TEXT if on else QUIET, 12)
-            else:
-                c.dot(x, cy, 3.1, TEXT if on else QUIET)
+        if key == "enabled" and r.kind != "SOUND" and not on:
+            glyph = "HIDE_ON"
+        elif key == "locked" and not on:
+            glyph = "UNLOCKED"
+        if glyph:
+            c.icon(x, cy, glyph, TEXT if on or hot else QUIET, 12)
+        elif on or hot:
+            c.dot(x, cy, 3.1, TEXT)
+        else:
+            c.dot(x, cy, 1.7, QUIET)
         if key != "enabled" or r.kind != "SOUND":
             c.hit(x - 6, y, 12.4, ROW, "flag", r.name, key)
         else:
             c.hit(1, y, 25, ROW, "flag", r.name, key)
     c.arrow(60, cy, bool(r.expanded), DIM)
     c.hit(54, y, 13, ROW, "expand", r.name)
-    c.rect(68, cy - 4.5, 9, 9, strip_color(r))
+    c.rounded(68, cy - 4.5, 9, 9, strip_color(r), 1.5)
     c.hit(67, y, 12, ROW, "strip_label", r.name)
     c.label(96, cy, str(i + 1), DIM, 10.1, 17, "RIGHT")
-    if r.selected:
-        c.rect(104, y, max(1, flags - 145), ROW - 0.7, ui.PICK)
-    fg = "151515" if r.selected else (QUIET if r.locked or not r.enabled else TEXT)
-    c.icon(113, cy, icons.layer(r), fg, 12)
+    # Match Blender's selection: one blue row, bright name, no second gray
+    # highlight rectangle and no black label on the selected layer.
+    fg = ui.SELECT_TEXT if r.selected else (QUIET if r.locked or not r.enabled else TEXT)
+    icon_col = fg if r.selected or not r.enabled else ui.OBJECT
+    c.icon(113, cy, icons.layer(r), icon_col, 12)
     c.label(124, cy, r.title, fg, 10.6, max(2, flags - 166))
     for x in (56, 80, 103, flags - 40, flags - 14, flags, stretch, mode, matte):
-        if x < left:
-            c.rect(x, y, 0.6, ROW, "1f1f1f")
+        if x < left and x in (56, 103, flags, stretch, mode, matte):
+            c.rect(x, y, 0.6, ROW, BORDER)
     if r.source and not r.native_parts:
         c.iconbtn(
             flags - 39,
@@ -475,9 +477,7 @@ def layer_row(c, p, r, i, y, left, tr, bg):
     def cell(x, end, label, command):
         if end <= x:
             return
-        c.rect(
-            x + 1.5, y + 1.5, end - x - 3, ROW - 3, ui.HOVER if c.hover == (command, r.name) else "2b2b2b"
-        )
+        c.rounded(x + 1.5, y + 2.5, end - x - 3, ROW - 5, ui.HOVER if c.hover == (command, r.name) else FIELD, 2.5)
         c.label(x + 5, cy, label, TEXT, 10, end - x - 17)
         c.arrow(end - 7, cy, True, QUIET)
         c.hit(x + 1, y, end - x - 2, ROW, command, r.name)
@@ -618,7 +618,36 @@ def draw_time(c, ctx):
     maximum = max(0, len(rows) * ROW - (bottom - HEAD))
     y0 = HEAD - min(p.scroll, maximum)
     c.top, c.bottom = HEAD, bottom
-    for j, (i, r, prop) in enumerate(rows):
+    # Render only the visible slice. Include the two prior rows because a
+    # waveform occupies three rows, and can still be partially onscreen.
+    from math import ceil
+    first_row = max(0, floor((HEAD - y0) / ROW) - 2)
+    end_row = max(first_row, min(len(rows), ceil((bottom - y0) / ROW)))
+    visible_rows = range(first_row, end_row)
+    backgrounds = {}
+    for j in visible_rows:
+        i, r, prop = rows[j]
+        y = y0 + j * ROW
+        if prop in ("skip", "wave") or y + ROW <= HEAD or y >= bottom:
+            continue
+        if prop:
+            bg = ui.TRACK_SELECTED if r.selected else ui.ROW_SUB
+            c.rect(0, y, left, ROW, bg)
+        else:
+            bg = FOCUS if r.selected else ui.ROW_ALT if i % 2 else ui.ROW
+            if c.hover[:2] == ("select", r.name) and not r.selected:
+                bg = ui.ROW_HOVER
+            c.rect(0, y, left, ROW, bg)
+            if r.selected:
+                c.rect(left, y, w-left, ROW, ui.TRACK_SELECTED)
+        backgrounds[j] = bg
+        c.rect(0, y + ROW - 0.6, left, 0.6, BORDER)
+    if not graphing:
+        # Native Dope Sheet has a continuous time grid, even below the last layer.
+        for x in major:
+            c.rect(x, HEAD, 0.67, bottom - HEAD, ui.GRID)
+    for j in visible_rows:
+        i, r, prop = rows[j]
         y = y0 + j * ROW
         if prop == "skip":
             continue
@@ -627,22 +656,10 @@ def draw_time(c, ctx):
                 c.row_hits.append((y, y + ROW * 3, r.name))
                 waveforms.timeline(c, r, tr, y, ROW * 3)
             continue
-        if y + ROW <= HEAD or y >= bottom:
+        bg = backgrounds.get(j)
+        if bg is None:
             continue
         center = y + ROW * 0.5
-        if prop:
-            bg = "333333" if r.selected else "272727"
-            c.rect(0, y, left, ROW, bg)
-        else:
-            bg = FOCUS if r.selected else "353535"
-            if c.hover[:2] == ("select", r.name) and not r.selected:
-                bg = "494949"
-            c.rect(0, y, left, ROW, bg)
-            c.rect(left, y, w - left, ROW, "303030" if r.selected else "262626")
-        c.rect(0, y + ROW - 0.67, w, 0.67, "181818")
-        if not graphing:
-            for x in major:
-                c.rect(x, y, 0.67, ROW, "373737")
         if center < HEAD + 4 or center > bottom - 4:
             continue
         c.row_hits.append((y, y + ROW, r.name))
@@ -721,7 +738,7 @@ def draw_time(c, ctx):
             if is_pin and p.tool == "PIN" and point_tools.state.get("uid") == r.name:
                 selected_prop |= tag in point_tools.pin_selection(r)
             if selected_prop:
-                c.rect(69, y, name_end - 69, ROW - 1, ui.PICK)
+                c.rect(69, y, name_end - 69, ROW - 1, FOCUS)
             if is_pin:
                 name_end -= 17
             name_x = min(132, max(72, left - width - 80)) if groups.item_id(tag) else 72
@@ -729,7 +746,7 @@ def draw_time(c, ctx):
                 name_x,
                 center,
                 ch.label,
-                "111111" if selected_prop else TEXT,
+                ui.SELECT_TEXT if selected_prop else TEXT,
                 10.2,
                 name_end - name_x - 4,
             )
@@ -756,7 +773,7 @@ def draw_time(c, ctx):
                     ROW,
                     "TRASH",
                     *button,
-                    col="ff8b7c" if c.hover == button else "262626" if selected_prop else DIM,
+                    col="ff8b7c" if c.hover == button else ui.SELECT_TEXT if selected_prop else DIM,
                     size=12,
                 )
             cell = width / len(ch.indices)
@@ -794,7 +811,7 @@ def draw_time(c, ctx):
                         center,
                         4.45,
                         styles[k],
-                        BLUE if selected or hot else (KEY if r.first <= k < r.end else QUIET),
+                        ui.KEY_SELECTED if selected else BLUE if hot else (KEY if r.first <= k < r.end else QUIET),
                     )
                     c.hit(x - 6, center - 8, 12, 16, "key", r.name, tag, k)
     if graphing:
@@ -830,9 +847,14 @@ def draw_time(c, ctx):
     c.scrollbar(w - 7, HEAD, bottom - HEAD, p.scroll, maximum)
     x = tr.x(t + s.frame_subframe)
     if tr.left - 1 <= x <= right:
-        c.rect(x, 46, 0.66, bottom - 46, BLUE)
-        c.polygon(((x - 5.4, 41), (x + 5.4, 41), (x + 5.4, 47), (x, 53.5), (x - 5.4, 47)), BLUE)
-        c.hit(x - 6, 40, 12, 14, "scrub")
+        c.rect(x, 45, 1.0, bottom - 45, ui.PLAYHEAD)
+        label = str(t)
+        width = max(23, ui.text_width(label, round(10.2*c.scale))/c.scale + 10)
+        cap_x = min(max(tr.left, x-width/2), right-width)
+        c.rounded(cap_x, 39, width, 14, ui.PLAYHEAD, 2.8)
+        c.polygon(((x-4, 52), (x+4, 52), (x, 56)), ui.PLAYHEAD)
+        c.label(cap_x+width/2, 46, label, ui.SELECT_TEXT, 10.2, width-4, "CENTER")
+        c.hit(cap_x, 39, width, 17, "scrub")
     if wire := ui.drag.get("parent_wire"):
         _, x0, y0, x1, y1, target = wire
         if target:

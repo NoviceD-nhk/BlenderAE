@@ -371,6 +371,27 @@ class Screen:
         if screen.render(ctx, stage):
             screen.write(pic)
 
+    def _draw_raw(self, ctx, *args, **kwargs):
+        """Multi-pass sources must not run the final scene compositor separately."""
+        from . import postprocess
+        if not any(e.enable_for_preview for e in postprocess.effects(args[0])):
+            return self.target.draw_view3d(*args, **kwargs)
+        shading = ctx.space_data.shading
+        previous = shading.use_compositor
+        try:
+            shading.use_compositor = "DISABLED"
+            self.target.draw_view3d(*args, **kwargs)
+        finally:
+            shading.use_compositor = previous
+
+    def _postprocess(self, ctx, scene):
+        from . import postprocess, live_adjust
+        if not postprocess.preview_ready(ctx, scene):
+            return False
+        for part in postprocess.preview_parts(scene):
+            live_adjust.run(self, ctx, part, None, scene)
+        return True
+
     def render(self, ctx, scene=None):
         scene = scene or ctx.scene
         graph = ctx.evaluated_depsgraph_get() if scene == ctx.scene else scene.view_layers[0].depsgraph
@@ -405,7 +426,7 @@ class Screen:
                     start = i
                     break
             if start == len(plan[1]):
-                return True
+                return self._postprocess(ctx, scene)
         elif cards.recipe:
             cards.clear()
         if not start:
@@ -435,7 +456,7 @@ class Screen:
             mask = source(part.matte, *held) if part.matte else None
             if part.stage:
                 self.fill(ctx, part)
-            self.target.draw_view3d(
+            self._draw_raw(ctx,
                 scene,
                 views[part.index],
                 ctx.space_data,
@@ -472,7 +493,7 @@ class Screen:
             return slot
 
         if 0 in views:
-            self.target.draw_view3d(
+            self._draw_raw(ctx,
                 scene,
                 views[0],
                 ctx.space_data,
@@ -508,7 +529,7 @@ class Screen:
                 if part.index:
                     if part.index not in views:
                         return False
-                    self.target.draw_view3d(
+                    self._draw_raw(ctx,
                         scene,
                         views[part.index],
                         ctx.space_data,
@@ -531,7 +552,7 @@ class Screen:
                 whole = views.get(-part.index)
                 if not whole:
                     return False
-                self.target.draw_view3d(
+                self._draw_raw(ctx,
                     scene,
                     whole,
                     ctx.space_data,
@@ -564,7 +585,7 @@ class Screen:
             self.index = self.combine(scene, part, self.index, front)
             if plan is not None:
                 cards.put((plan[0], plan[1][:part.index]), self.index)
-        return True
+        return self._postprocess(ctx, scene)
 
 
 def session(ctx, scene, size):

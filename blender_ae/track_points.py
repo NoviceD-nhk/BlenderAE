@@ -207,9 +207,9 @@ def event(op, ctx, e):
         if nearest is not None and nearest not in chosen and len(chosen) < 3:
             edits.select(m.node_group, (nearest,))
             view.selection = (nearest,)
-        view.menu(ctx)
+        from . import input
         workspace.redraw(ctx)
-        return {"FINISHED"}
+        return input.click_action(op, ctx, e, ("track_menu",), op.report)
     if e.alt:
         return
     if e.shift:
@@ -225,6 +225,13 @@ def event(op, ctx, e):
         return
     workspace.redraw(ctx)
     return {"FINISHED"}
+
+
+def show_menu(ctx):
+    row = model.active(ctx.scene)
+    data = active(ctx, row) if row and not row.locked else None
+    if data and layerfx.kind_of(data[0]) in {tracking.CAMERA, tracking.STABILIZE}:
+        Points(ctx, row, *data).menu(ctx)
 
 
 def modal(op, ctx, e):

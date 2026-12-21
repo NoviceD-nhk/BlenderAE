@@ -6,6 +6,7 @@ import os
 
 import bmesh
 import bpy
+from mathutils import Vector
 
 from . import animation, materials, model, physics
 from .timing import Span, nearest, rate
@@ -171,6 +172,13 @@ def adopt(scene, objects=None, *, camera=None):
     """Explicit opt-in for native objects. No deletion or replacement of native materials."""
     from . import native_groups
 
+    # Native files may be saved outside their playback range. Normalize the
+    # initial playhead before creating full-range layers, otherwise refresh
+    # toggles every grouped object off and makes large scenes unresponsive.
+    if objects is None and not scene.bae.version:
+        frame = max(scene.frame_start, min(scene.frame_current, scene.frame_end))
+        if frame != scene.frame_current:
+            scene.frame_set(frame)
     scene.bae.version = 1
     rows = scene.bae.layers
     existing = native_groups.members(rows)
@@ -291,6 +299,69 @@ def ensure_text_font(d):
                     pass
 
 
+def camera_plane(scene, *, evaluate=True):
+    """A screen-aligned basis in world space, plus world units per comp unit.
+
+    Legacy/new AE cameras retain their original width-based depth. Native shot
+    cameras place newly generated overlays near the front of the frustum so
+    existing geometry does not occlude a new 2D layer. No camera parenting:
+    later camera animation and native 3D editing retain their normal semantics.
+    """
+    camera = scene.camera
+    if not camera or camera.data.type not in {"PERSP", "ORTHO"}:
+        return None
+    if evaluate:
+        scene.view_layers[0].update()
+        if bpy.context.scene == scene:
+            camera = camera.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    data = camera.data
+    frame = data.view_frame(scene=scene)
+    width = max(v.x for v in frame) - min(v.x for v in frame)
+    if width <= 1e-8:
+        return None
+    d0 = abs(frame[0].z)
+    ideal = scene.bae.width * d0 / width if data.type == "PERSP" else scene.bae.width
+    near, far = data.clip_start, data.clip_end
+    if not (camera.get("bae_id") or camera.get("bae_helper")):
+        ideal = min(ideal, max(near * 3.0, near + 0.02))
+    margin = min((far - near) * 0.25, max(near * 0.1, 0.001))
+    depth = max(near + margin, min(far - margin, ideal))
+    factor = depth / d0 if data.type == "PERSP" else 1.0
+    center = Vector(((max(v.x for v in frame) + min(v.x for v in frame)) * factor * 0.5,
+                     (max(v.y for v in frame) + min(v.y for v in frame)) * factor * 0.5, -depth))
+    rotation = camera.matrix_world.to_quaternion()
+    basis = rotation.to_matrix().to_4x4()
+    basis.translation = camera.matrix_world.translation + rotation @ center
+    return basis, width * factor / scene.bae.width, depth - near
+
+
+def align_plane(scene, obj):
+    plane = camera_plane(scene)
+    if not plane:
+        return
+    basis, scale, margin = plane
+    obj.location = basis.translation
+    obj.rotation_euler = basis.to_euler()
+    # Keep the visible scale properties at 100% while preserving the internal
+    # composition units used by media dimensions, masks, and layer effects.
+    obj.delta_scale = (scale,) * 3
+    obj["bae_plane_location"] = tuple(obj.location)
+    obj["bae_plane_rotation"] = tuple(obj.rotation_euler)
+    obj["bae_plane_normal"] = tuple(basis.to_3x3().col[2])
+    obj["bae_plane_scale"] = scale
+    obj["bae_plane_margin"] = margin
+
+
+def layer_offset(obj, offset):
+    """Resolve an initial 2D composition-local offset to world coordinates."""
+    if "bae_plane_location" not in obj:
+        return Vector(offset)
+    from mathutils import Euler
+
+    basis = Euler(obj["bae_plane_rotation"], "XYZ").to_matrix()
+    return Vector(obj["bae_plane_location"]) + basis @ (Vector(offset) * obj["bae_plane_scale"])
+
+
 def create(
     scene,
     form,
@@ -305,6 +376,7 @@ def create(
     duration=None,
     asset_id="",
     defer_refresh=False,
+    align_camera=True,
 ):
     kind = form
     name = name or SHAPES.get(form, model.LABELS.get(form, ("图层",))[0])
@@ -367,6 +439,8 @@ def create(
             obj["bae_size"] = tuple(float(v) for v in size)
         if kind == "GEOMETRY":
             materials.add(obj, "NODES")
+        if align_camera and kind in (model.CARDS | {"ADJUST"}):
+            align_plane(scene, obj)
     r = add_row(scene, obj, kind, first=first, duration=duration)
     r.asset_id = asset_id
     if kind == "SOLID" and not asset_id:
@@ -625,7 +699,17 @@ def refresh(scene):
         # Generated coplanar cards get a sub-millimetre tie-breaker outside user position.
         if r.managed and r.kind in model.CARDS:
             z = 0.000025 * (len(rows) - 1 - i)
-            if abs(r.obj.delta_location.z - z) > 1e-8:
+            if "bae_plane_normal" in r.obj:
+                # In a rotated shot, stacking moves along the camera normal,
+                # not global Z (which can be edge-on to the camera).
+                z = min(z, r.obj.get("bae_plane_margin", 1.0) * 0.25)
+                delta = Vector(r.obj["bae_plane_normal"]) * z
+                if r.obj.parent:
+                    parent = r.obj.parent.matrix_world @ r.obj.matrix_parent_inverse
+                    delta = parent.to_3x3().inverted_safe() @ delta
+                if (r.obj.delta_location - delta).length > 1e-8:
+                    r.obj.delta_location = delta
+            elif abs(r.obj.delta_location.z - z) > 1e-8:
                 r.obj.delta_location.z = z
         strip = sound_strip(scene, r)
         if strip:

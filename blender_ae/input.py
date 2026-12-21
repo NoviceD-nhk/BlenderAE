@@ -837,6 +837,58 @@ class BAE_OT_source_transport(bpy.types.Operator):
         return commands.run(ctx, ("footage", SOURCE_TRANSPORT[event.type]), self.report)
 
 
+# Native popups must be opened on mouse-up; keep immediate transport,
+# selection and transform chrome on the original low-latency path.
+POPUP_ACTIONS = {
+    "camera_zoom_menu", "create_menu", "context", "settings", "new_comp",
+    "layer_settings", "source_menu", "source_remove", "source_rename",
+    "source_folder", "project_search", "layer_search", "search", "goto",
+    "stretch", "nest", "help", "load", "solid", "adjust", "post_open",
+    "fx_popup", "fx_color", "fx_stack", "parameter", "bind", "catalog_info",
+    "catalog_filter", "compose", "mask_ref", "color", "color_table",
+    "mesh_options", "lettering", "edit_mark", "new_mark", "remap", "repeat",
+    "pick_value", "pick_matte", "pick_blend", "pick_parent", "fxop", "strip_label", "table", "icc", "track", "track_menu",
+}
+
+
+def click_action(op, ctx, event, cmd, report):
+    """Native-style click: consume press only on actual AE controls, run on release.
+    The same mouse-up must not be delivered to a newly opened native popup.
+    Drag/modal paths still handle their own press/release separately.
+    """
+    popup = cmd[0] in POPUP_ACTIONS or cmd[:2] in {("shading", "OPTIONS"), ("viewer", "FORMS")}
+    if not popup or event.type not in {"LEFTMOUSE", "RIGHTMOUSE"} or event.value != "PRESS":
+        return commands.run(ctx, cmd, report)
+    c = ui.current(ctx)
+    hit = c.find(*point(ctx, event, c)) if c else None
+    op._ae_click = (cmd, event.type, event.mouse_x, event.mouse_y, ctx.area.as_pointer(), hit)
+    ctx.window_manager.modal_handler_add(op)
+    return {"RUNNING_MODAL"}
+
+
+def finish_click(op, ctx, event):
+    pending = getattr(op, "_ae_click", None)
+    if not pending:
+        return None
+    cmd, button, sx, sy, area_id, hit = pending
+    if event.type in {"ESC", "WINDOW_DEACTIVATE"}:
+        op._ae_click = None
+        return UI
+    if event.type == button and event.value == "RELEASE":
+        op._ae_click = None
+        if not ctx.area or ctx.area.as_pointer() != area_id:
+            return UI
+        c = ui.current(ctx)
+        if hit is not None:
+            if not c or c.find(*point(ctx, event, c)) != hit:
+                return UI
+        elif abs(event.mouse_x - sx) > 10 or abs(event.mouse_y - sy) > 10:
+            return UI
+        return commands.run(ctx, cmd, op.report)
+    # Don't allow the release to reach the native popup before it is opened.
+    return {"RUNNING_MODAL"}
+
+
 class BAE_OT_input(bpy.types.Operator):
     bl_idname = "bae.input"
     bl_label = "图层时间轴操作"
@@ -856,6 +908,11 @@ class BAE_OT_input(bpy.types.Operator):
         c = ui.current(ctx)
         if not c:
             return {"PASS_THROUGH"}
+        if event.type == "ESC" and c.role in {"MOTION", "RIGHT"}:
+            from . import motion
+
+            if motion.is_expanded(ctx):
+                return click_action(self, ctx, event, ("motion_panel",), self.report)
         x, y = point(ctx, event, c)
         p = ctx.scene.bae
         cmd = c.find(x, y)
@@ -877,7 +934,7 @@ class BAE_OT_input(bpy.types.Operator):
                 return {"PASS_THROUGH"}
             shortcut = SOURCE_TRANSPORT.get(ty)
             if shortcut and not event.ctrl:
-                return commands.run(ctx, ("footage", shortcut), self.report)
+                return click_action(self, ctx, event, ("footage", shortcut), self.report)
             if ty == "LEFTMOUSE" and cmd and cmd[0] == "source_seek":
                 return start_drag(self, ctx, event, c, cmd, x, y)
         if ty in {"WHEELUPMOUSE", "WHEELDOWNMOUSE"}:
@@ -925,9 +982,9 @@ class BAE_OT_input(bpy.types.Operator):
                     and event.shift
                     and cmd[0] in {"property", "time_fx", "branch"}
                 ):
-                    return commands.run(ctx, ("hide_prop", *cmd[1:3]), self.report)
+                    return click_action(self, ctx, event, ("hide_prop", *cmd[1:3]), self.report)
                 if ty == "LEFTMOUSE" and cmd[0] in {"branch", "expand"}:
-                    return commands.run(ctx, (*cmd, event.ctrl), self.report)
+                    return click_action(self, ctx, event, (*cmd, event.ctrl), self.report)
                 if cmd[0] in {"time_fx", "time_toggle"}:
                     row = p.layers.get(cmd[1])
                     if not row or not row.obj or row.locked:
@@ -937,13 +994,13 @@ class BAE_OT_input(bpy.types.Operator):
                     uid = cmd[2]
                     if cmd[0] == "time_toggle":
                         return (
-                            commands.run(ctx, ("fxop", uid, "toggle"), self.report)
+                            click_action(self, ctx, event, ("fxop", uid, "toggle"), self.report)
                             if ty == "LEFTMOUSE"
                             else UI
                         )
                     if ty == "RIGHTMOUSE":
                         previous["time_fx"] = (ctx.scene.session_uid, p.focus)
-                        return commands.run(ctx, ("fx_popup", uid), self.report)
+                        return click_action(self, ctx, event, ("fx_popup", uid), self.report)
                     fx_stack.select(ctx.scene, row, uid, event.shift, event.ctrl)
                     if not event.shift and not event.ctrl:
                         fx_stack.focus(p, row, [uid])
@@ -962,7 +1019,7 @@ class BAE_OT_input(bpy.types.Operator):
                 row = model.active(ctx.scene)
                 if row and fx_stack.selected(p, row):
                     if action := fx_stack.key(event, p, row):
-                        return commands.run(ctx, action, self.report)
+                        return click_action(self, ctx, event, action, self.report)
                 if ty in {"DEL", "BACK_SPACE"}:
                     return UI
                 if ty not in {"SPACE", "PAGE_UP", "PAGE_DOWN", "LEFT_ARROW", "RIGHT_ARROW"}:
@@ -972,7 +1029,7 @@ class BAE_OT_input(bpy.types.Operator):
 
             row = model.active(ctx.scene)
             if ty == "RIGHTMOUSE" and cmd and cmd[0] in {"fx_header", "fx_color", "fx_reset"}:
-                return commands.run(ctx, ("fx_popup", cmd[1]), self.report)
+                return click_action(self, ctx, event, ("fx_popup", cmd[1]), self.report)
             if ty == "LEFTMOUSE" and row and not row.locked:
                 if cmd and cmd[0] == "fx_header":
                     if not fx_stack.select(ctx.scene, row, cmd[1], event.shift, event.ctrl):
@@ -984,20 +1041,18 @@ class BAE_OT_input(bpy.types.Operator):
                     workspace.redraw(ctx)
                     return UI
             if action := fx_stack.key(event, p, row):
-                return commands.run(ctx, action, self.report)
+                return click_action(self, ctx, event, action, self.report)
         if c.role == "LEFT" and p.tab == "PROJECT":
             from . import project
 
             if ty == "RIGHTMOUSE":
-                return commands.run(
-                    ctx, ("source_menu", cmd[1] if cmd and cmd[0] == "source" else ""), self.report
+                return click_action(self, ctx, event, ("source_menu", cmd[1] if cmd and cmd[0] == "source" else ""), self.report
                 )
             if ty in {"DEL", "BACK_SPACE", "RET", "NUMPAD_ENTER", "F2"}:
-                return commands.run(
-                    ctx, ("source_remove" if ty in {"DEL", "BACK_SPACE"} else "source_rename",), self.report
+                return click_action(self, ctx, event, ("source_remove" if ty in {"DEL", "BACK_SPACE"} else "source_rename",), self.report
                 )
             if ty == "F" and event.ctrl:
-                return commands.run(ctx, ("project_search",), self.report)
+                return click_action(self, ctx, event, ("project_search",), self.report)
             if ty == "A" and event.ctrl:
                 p.project_selection = "|".join(c.project_order)
                 workspace.redraw(ctx)
@@ -1014,16 +1069,15 @@ class BAE_OT_input(bpy.types.Operator):
 
                 key = "E13.02" if cmd[1] == "NOISE" else cmd[1]
                 if key in catalog.RECORDS:
-                    return commands.run(ctx, ("catalog_info", key), self.report)
+                    return click_action(self, ctx, event, ("catalog_info", key), self.report)
                 return UI
             if cmd and cmd[0] == "select_plot":
-                return commands.run(
-                    ctx, ("tone_action", cmd[2], "select_remove", cmd[3], cmd[4]), self.report
+                return click_action(self, ctx, event, ("tone_action", cmd[2], "select_remove", cmd[3], cmd[4]), self.report
                 )
             if cmd and cmd[0] == "tone_plot":
-                return commands.run(ctx, ("tone_action", cmd[2], "remove", cmd[3], cmd[4]), self.report)
+                return click_action(self, ctx, event, ("tone_action", cmd[2], "remove", cmd[3], cmd[4]), self.report)
             if cmd and cmd[0] == "mark":
-                return commands.run(ctx, ("edit_mark", *cmd[1:]), self.report)
+                return click_action(self, ctx, event, ("edit_mark", *cmd[1:]), self.report)
             if cmd and cmd[0] in {
                 "value",
                 "color",
@@ -1033,7 +1087,7 @@ class BAE_OT_input(bpy.types.Operator):
                 "clock",
                 "parameter",
             }:
-                return commands.run(ctx, ("parameter", *cmd[1:]), self.report)
+                return click_action(self, ctx, event, ("parameter", *cmd[1:]), self.report)
             if cmd and cmd[0] in {"graph_key", "graph_handle"}:
                 cmd = ("key", *cmd[1:4])
             if cmd and cmd[0] in {"select", "bar", "key", "value", "stretch", "trim"}:
@@ -1045,7 +1099,7 @@ class BAE_OT_input(bpy.types.Operator):
                     ui.key_selection.add(tuple(cmd[1:]))
                 else:
                     ui.key_selection.clear()
-            return commands.run(ctx, ("context",), self.report)
+            return click_action(self, ctx, event, ("context",), self.report)
         if ty == "ESC" and ui.previews.audition.playing:
             ui.previews.audition.stop()
             workspace.redraw(ctx)
@@ -1059,7 +1113,7 @@ class BAE_OT_input(bpy.types.Operator):
         if ty != "LEFTMOUSE":
             key = keyboard(ctx, event)
             if key:
-                return commands.run(ctx, key, self.report)
+                return click_action(self, ctx, event, key, self.report)
             return {"PASS_THROUGH"}
         if not cmd:
             if c.role == "TIME":
@@ -1067,7 +1121,7 @@ class BAE_OT_input(bpy.types.Operator):
 
                 if c.track.left <= x < c.track.right and timeline.HEAD < y < c.height - timeline.FOOT:
                     return start_drag(self, ctx, event, c, ("marquee",), x, y)
-                return commands.run(ctx, ("select_none",), self.report)
+                return click_action(self, ctx, event, ("select_none",), self.report)
             return UI
         now = time.monotonic()
         self.double = previous.get("hit") == (c.id, cmd) and now - previous.get("time", 0) < 0.4
@@ -1077,7 +1131,7 @@ class BAE_OT_input(bpy.types.Operator):
             if p.layers[cmd[1]].locked:
                 return UI
             if event.alt:
-                return commands.run(ctx, ("parent_drop", cmd[1], ""), self.report)
+                return click_action(self, ctx, event, ("parent_drop", cmd[1], ""), self.report)
             return start_drag(self, ctx, event, c, cmd, x, y)
         if (
             kind
@@ -1114,35 +1168,35 @@ class BAE_OT_input(bpy.types.Operator):
                 workspace.redraw(ctx)
                 return UI
         if kind == "motion_color" and cmd[1] == "swatch" and event.alt:
-            return commands.run(ctx, ("motion_color", "remove", cmd[2]), self.report)
+            return click_action(self, ctx, event, ("motion_color", "remove", cmd[2]), self.report)
         if kind == "puppet" and cmd[1] in {"ARM", "BODY", "LEG"} and event.shift:
-            return commands.run(ctx, (*cmd, "", True), self.report)
+            return click_action(self, ctx, event, (*cmd, "", True), self.report)
         if kind == "motion_tool":
             from . import motion_tools
 
             operation = (*cmd, event.alt, event.ctrl)
             if cmd[1] in motion_tools.DIALOGS and not event.ctrl:
                 return start_drag(self, ctx, event, c, ("menu", cmd, operation), x, y)
-            return commands.run(ctx, operation, self.report)
+            return click_action(self, ctx, event, operation, self.report)
         if cmd == ("curve", "user") and event.alt:
-            return commands.run(ctx, ("motion_page", "EASE"), self.report)
+            return click_action(self, ctx, event, ("motion_page", "EASE"), self.report)
         if kind == "stagger" and (event.alt or event.shift):
             return start_drag(
                 self, ctx, event, c, ("menu", cmd, ("motion_tool", "stagger", event.alt)), x, y
             )
         if kind == "flag" and cmd[2] == "solo" and event.alt:
-            return commands.run(ctx, ("solo_only", cmd[1]), self.report)
+            return click_action(self, ctx, event, ("solo_only", cmd[1]), self.report)
         if kind == "property":
-            return commands.run(ctx, ("property_click", *cmd[1:], event.shift), self.report)
+            return click_action(self, ctx, event, ("property_click", *cmd[1:], event.shift), self.report)
         if kind == "source":
             from . import project_ops
 
             return project_ops.press(self, ctx, event, c, cmd)
         if kind == "mark":
             if event.ctrl:
-                return commands.run(ctx, ("remove_mark", *cmd[1:]), self.report)
+                return click_action(self, ctx, event, ("remove_mark", *cmd[1:]), self.report)
             if self.double:
-                return commands.run(ctx, ("edit_mark", *cmd[1:]), self.report)
+                return click_action(self, ctx, event, ("edit_mark", *cmd[1:]), self.report)
         if kind in {"select", "bar", "trim"}:
             row = p.layers[cmd[1]]
             if row.locked:
@@ -1156,9 +1210,9 @@ class BAE_OT_input(bpy.types.Operator):
                 model.select(ctx.scene, row, toggle=event.ctrl, extend=event.shift)
             if self.double and not event.ctrl and not event.shift:
                 if row.source:
-                    return commands.run(ctx, ("enter", row.name), self.report)
+                    return click_action(self, ctx, event, ("enter", row.name), self.report)
                 if kind == "select":
-                    return commands.run(ctx, ("layer_settings", row.name), self.report)
+                    return click_action(self, ctx, event, ("layer_settings", row.name), self.report)
             if event.ctrl or event.shift:
                 workspace.redraw(ctx)
                 return UI
@@ -1193,9 +1247,11 @@ class BAE_OT_input(bpy.types.Operator):
             "node",
         }:
             return start_drag(self, ctx, event, c, cmd, x, y)
-        return commands.run(ctx, cmd, self.report)
+        return click_action(self, ctx, event, cmd, self.report)
 
     def modal(self, ctx, event):
+        if getattr(self, "_ae_click", None):
+            return finish_click(self, ctx, event)
         if event.type in {"ESC", "RIGHTMOUSE", "WINDOW_DEACTIVATE"}:
             return cancel_drag(self, ctx)
         if self.entry:
@@ -1232,21 +1288,21 @@ class BAE_OT_view_key(bpy.types.Operator):
                     from . import point_tools
 
                     point_tools.brush_hover(ctx, event)
-                if not cmd and getattr(c, "transform_gizmo", None):
-                    from . import gizmo, viewer
-
-                    cmd = gizmo.pick(c, viewer.pixels(event))
                 if ui.hover.get(c.id) != cmd:
                     ui.hover.clear()
                     ui.hover[c.id] = cmd
                     ctx.area.tag_redraw()
                 return {"PASS_THROUGH"}
             if cmd:
-                return commands.run(ctx, cmd, self.report)
+                return click_action(self, ctx, event, cmd, self.report)
             from . import track_points, viewer
 
             outcome = track_points.event(self, ctx, event)
             return outcome if outcome else viewer.begin(self, ctx, event)
+        if (event.type not in {"LEFTMOUSE", "RIGHTMOUSE", "MOUSEMOVE", "NUMPAD_0"}
+                and ctx.space_data.region_3d.view_perspective != "CAMERA"
+                and not ctx.scene.bae.tool):
+            return {"PASS_THROUGH"}
         if event.type == "DEL" and ctx.scene.bae.tool == "PUPPET":
             return UI
         if event.type == "DEL" and ctx.scene.bae.tool == "PIN":
@@ -1263,10 +1319,12 @@ class BAE_OT_view_key(bpy.types.Operator):
                 return {"PASS_THROUGH"}
         key = keyboard(ctx, event)
         if key:
-            return commands.run(ctx, key, self.report)
+            return click_action(self, ctx, event, key, self.report)
         return {"PASS_THROUGH"}
 
     def modal(self, ctx, event):
+        if getattr(self, "_ae_click", None):
+            return finish_click(self, ctx, event)
         from . import viewer
 
         if getattr(self, "track_pick", None):
@@ -1274,6 +1332,49 @@ class BAE_OT_view_key(bpy.types.Operator):
 
             return track_points.modal(self, ctx, event)
         return viewer.modal(self, ctx, event)
+
+
+class BAE_OT_view_mouse(bpy.types.Operator):
+    """Handle AE chrome while passing native transform and navigation events through."""
+    bl_idname = "bae.view_mouse"
+    bl_label = "Blender AE Viewport Mouse"
+    bl_options = {"UNDO"}
+
+    @classmethod
+    def poll(cls, ctx):
+        return BAE_OT_view_key.poll(ctx)
+
+    def invoke(self, ctx, event):
+        from . import gizmo
+        c = ui.current(ctx)
+        if c and c.role == "PREVIEW":
+            x, y = point(ctx, event, c)
+            cmd = c.find(x, y)
+            # Chrome remains clickable in native transform mode. Everything
+            # else must pass through to Blender's own transform gizmos/tools.
+            if gizmo.native_pointer(ctx):
+                if event.type == "LEFTMOUSE" and cmd:
+                    return click_action(self, ctx, event, cmd, self.report)
+                if event.type == "MOUSEMOVE" and ui.hover.get(c.id) != cmd:
+                    ui.hover.clear()
+                    ui.hover[c.id] = cmd
+                    ctx.area.tag_redraw()
+                return {"PASS_THROUGH"}
+            # The upper-right Blender navigation widget in free view should
+            # be left to its own native hit testing, not AE's selection modal.
+            if (event.type == "LEFTMOUSE" and not cmd
+                    and ctx.space_data.region_3d.view_perspective != "CAMERA"
+                    and ctx.space_data.show_gizmo_navigate
+                    and x >= c.width-110 and y < 205):
+                return {"PASS_THROUGH"}
+        if (c and c.role == "PREVIEW" and not cmd
+                and ctx.space_data.region_3d.view_perspective != "CAMERA"
+                and not ctx.scene.bae.tool and event.type in {"LEFTMOUSE", "RIGHTMOUSE"}):
+            return {"PASS_THROUGH"}
+        return BAE_OT_view_key.invoke(self, ctx, event)
+
+    def modal(self, ctx, event):
+        return BAE_OT_view_key.modal(self, ctx, event)
 
 
 def register():
@@ -1346,8 +1447,9 @@ def register():
         if space == "EMPTY":
             common.append("ESC")
         if space == "VIEW_3D":
-            common.extend(("LEFTMOUSE", "RIGHTMOUSE", "ESC"))
-            maps.append((km, km.keymap_items.new(op, "MOUSEMOVE", "ANY", any=True, head=True)))
+            common.append("ESC")
+            for code, value in (("LEFTMOUSE", "PRESS"), ("RIGHTMOUSE", "PRESS"), ("MOUSEMOVE", "ANY")):
+                maps.append((km, km.keymap_items.new("bae.view_mouse", code, value, any=True, head=True)))
         if space == "IMAGE_EDITOR":
             maps.append((km, km.keymap_items.new(op, "MOUSEMOVE", "ANY", any=True, head=True)))
             common += [
@@ -1388,4 +1490,4 @@ def unregister():
     previous.clear()
 
 
-CLASSES = [BAE_OT_source_transport, BAE_OT_input, BAE_OT_view_key]
+CLASSES = [BAE_OT_source_transport, BAE_OT_input, BAE_OT_view_key, BAE_OT_view_mouse]

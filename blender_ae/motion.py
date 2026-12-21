@@ -11,11 +11,26 @@ from .timeline import num
 from .timing import rate
 
 
+def is_expanded(ctx):
+    """True for our dock when Blender shows a temporary maximized screen."""
+    return bool(ctx.screen and ctx.screen.show_fullscreen and ctx.area and (
+        workspace.role(ctx.area) == "MOTION"
+        or (workspace.role(ctx.area) == "RIGHT" and ctx.scene.bae.dock_motion)
+    ))
+
+
 def toggle(ctx):
+    # Use Blender's normal maximized area, not its kiosk-like fullscreen mode.
+    # Focus mode hides the navigation gizmo and has its own native toggle;
+    # toggling in the matching mode avoids converting focus mode to maximize.
+    if is_expanded(ctx):
+        focus_mode = not ctx.area.spaces.active.show_gizmo_navigate
+        bpy.ops.screen.screen_full_area(use_hide_panels=focus_mode)
+        return
     area = next((a for a in ctx.screen.areas if workspace.role(a) == "MOTION"), None)
     if area:
         with ctx.temp_override(area=area, region=workspace.region(area)):
-            bpy.ops.screen.screen_full_area(use_hide_panels=True)
+            bpy.ops.screen.screen_full_area(use_hide_panels=False)
     else:
         p = ctx.scene.bae
         p.dock_motion = not p.dock_motion
@@ -294,13 +309,13 @@ def draw(c, ctx):
     s = ctx.scene
     p = s.bae
     w, h = c.width, c.height
-    bg = "373737"
+    bg = ui.PANEL
     c.rect(0, 0, w, h, bg)
     from . import motion_dock, motion_ink
 
     if motion_dock.header(c, ctx):
         return
-    c.rect(0, 27, w, 46, "272727")
+    c.rect(0, 27, w, 46, ui.TOP)
     from .timeline import display_hex
 
     fill = motion_ink.active(s, False)[2]
@@ -351,9 +366,9 @@ def draw(c, ctx):
         yy = y + 9 + (side - 18) * (i // 3) * 0.5
         cmd = ("snap", i)
         rx, ry = min(16, (ex - ax) * 0.24), min(15, side * 0.16)
-        c.dot(xx, yy, min(7.2, rx * 0.6), ui.BLUE if c.hover == cmd else "232323")
+        c.dot(xx, yy, min(7.2, rx * 0.6), ui.ACCENT if i == p.anchor_pick else ui.WIDGET if c.hover == cmd else ui.FIELD)
         if i == p.anchor_pick:
-            c.dot(xx, yy, min(3.4, rx * 0.4), "aaaeb0")
+            c.dot(xx, yy, min(3.4, rx * 0.4), ui.SELECT_TEXT)
         c.hit(xx - rx, yy - ry, 2 * rx, 2 * ry, *cmd)
     y += (side + 22) if p.motion_graph or p.motion_anchor else 12
     for name, label, limit in [
@@ -367,19 +382,18 @@ def draw(c, ctx):
         c.label(13, y, label, ui.TEXT, 10.8)
         left = 50
         right = w - 56
-        c.rect(left, y - 0.8, right - left, 1.6, "222222")
+        c.rounded(left, y - 6.5, right-left, 13, ui.WIDGET_EDGE, 3)
+        c.rounded(left+.7, y - 5.8, right-left-1.4, 11.6, ui.FIELD, 2.5)
         px = left + min(1, val / limit) * (right - left)
-        c.polygon(((px - 5, y - 2), (px, y - 6), (px + 5, y - 2), (px + 5, y + 6), (px - 5, y + 6)), ui.DIM)
-        c.polygon(
-            ((px - 4, y - 1), (px, y - 5), (px + 4, y - 1), (px + 4, y + 5), (px - 4, y + 5)), "212121"
-        )
+        c.rounded(left+.7, y-5.8, max(0,px-left-1.4), 11.6, ui.ACCENT, 2.5)
+        c.rounded(max(left,min(px-2,right-4)), y-5.3, 4, 10.6, ui.TEXT, 1.8)
         c.hit(left - 6, y - 10, right - left + 12, 20, "motion_value", name, left, right, limit)
         from . import toolbar
         from .timeline import value_field
 
         ch = toolbar.setting(p, name)
         value_field(c, w - 49, y, 44, toolbar.OPTIONS, name, ch, 0, val, bg)
-        y += min(42, max(23, (room - y - 95) / 3))
+        y += min(30, max(23, (room - y - 95) / 3))
     y += motion_dock.favorites(c, p, y - 5)
     controls = [
         ("UI_NULL", "空对象", "null"),
@@ -391,7 +405,8 @@ def draw(c, ctx):
         tall = y + 52 < h - 39
         cmd = (op, "user") if op == "curve" else (op,)
         if tall:
-            c.icon(cx, y + 12, glyph, ui.BLUE if c.hover == cmd else ui.TEXT, 22)
+            c.rounded(w*i/3+5, y-2, w/3-10, 44, ui.HOVER if c.hover == cmd else ui.TOP, 3)
+            c.icon(cx, y + 12, glyph, ui.BLUE if c.hover == cmd else ui.TEXT, 19)
         c.label(
             cx,
             y + (35 if tall else 9),
@@ -408,9 +423,9 @@ def draw(c, ctx):
         if s.use_preview_range:
             start, end = s.frame_preview_start, s.frame_preview_end + 1
         length = max(1, end - start - 1)
-        c.rect(5, strip, w - 10, 37, "404040")
-        c.rect(5, strip, w - 10, 7, "202020")
-        c.rect(5, strip + 8, w - 10, 13, "334e67")
+        c.rect(5, strip, w - 10, 37, ui.BG)
+        c.rect(5, strip, w - 10, 7, ui.RULER)
+        c.rounded(5, strip + 8, w - 10, 13, ui.ACCENT, 2)
         px = 6 + (w - 12) * min(1, max(0, (s.frame_current - start) / length))
         c.rect(px, strip + 4, 1, 32, ui.BLUE)
         for i in range(41):
@@ -427,4 +442,4 @@ def draw(c, ctx):
         c.stroke(x + 2, h - 29, step - 4, 21, ui.BLUE if c.hover == ("curve", mode) else "777777", 0.7)
         c.hit(x, h - 34, step, 33, "curve", mode)
     if c.role == "MOTION":
-        c.stroke(0, 0, w, h, "477aa6" if c.hover else "202020", 0.74)
+        c.stroke(0, 0, w, h, ui.LINE if c.hover else ui.BORDER, 0.74)

@@ -420,7 +420,10 @@ def place(scene, ids, at=None, index=None, position=None, *, snap=False):
                     for n, target in enumerate((w, w * engine.aspect(scene))):
                         margin = (target - size[n]) / 2
                         xy[n] = min((0, margin, -margin), key=lambda v: abs(v - xy[n]))
-                row.obj.location.xy = xy
+                if "bae_plane_location" in row.obj:
+                    row.obj.location = engine.layer_offset(row.obj, (*xy, 0))
+                else:
+                    row.obj.location.xy = xy
             p.layers.move(p.layers.find(uid), index + i)
         for r in p.layers:
             r.selected = r.name in added

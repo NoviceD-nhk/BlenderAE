@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WORK = Path(os.environ.get("BAE_TEST_DIR", ROOT / ".work"))
 sys.path.insert(0, str(ROOT))
 import blender_ae
-from blender_ae import engine, model, native_groups
+from blender_ae import engine, layer_space, layer_stack, model, native_groups
 
 blender_ae.register()
 C = bpy.context
@@ -100,6 +100,23 @@ assert abs(bone.location.x - 1.25) < 1e-5
 assert abs(costume[1].matrix_world.translation.x - original.translation.x - 3) < 1e-5
 assert abs(parts[4].matrix_world.translation.y - 10) < 1e-5
 assert abs(parts[4].matrix_world.translation.z - 3) < 1e-5
+# A full rig and the whole scene share a single orthographic camera. The
+# working preview can read those two passes without expanding 1,082 members.
+model.select_ids(s, [character.name, group.name])
+assert layer_space.toggle(s, character)
+engine.refresh(s)
+assert len(s[layer_space.STAGE].view_layers) == 2 and len(rows) == 4
+parts_2d = layer_stack.layout(s, preview=True)
+assert len(parts_2d) == 2 and all(p.canvas and len(p.objects) == 1 for p in parts_2d)
+assert costume[0].active_material and costume[0].active_material.get(layer_space.HELPER)
+s.frame_set(1)
+moved = costume[1].matrix_world.copy()
+s.frame_set(11)
+assert costume[1].matrix_world != moved
+assert not layer_space.toggle(s, character)
+engine.refresh(s)
+assert not s.get(layer_space.STAGE) and not mesh.materials and not costume[0].material_slots
+assert rig.parent == root and parts[0].name in sub.objects
 character.solo = True
 engine.refresh(s)
 assert all(o.hide_render for o in parts) and not costume[1].hide_render

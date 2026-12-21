@@ -61,6 +61,8 @@ class BAELayer(bpy.types.PropertyGroup):
     stretch: FloatProperty(default=100, min=-10000, max=10000)
     enabled: BoolProperty(default=True)
     frame_mix: IntProperty(name="帧混合", default=0, min=0, max=2)
+    motion_blur: BoolProperty(name="运动模糊", default=False, options=set())
+    is_2d: BoolProperty(name="二维图层", default=False, options=set())
     audio_switch: IntProperty(default=-1, min=-1, max=1)
     solo: BoolProperty(default=False)
     locked: BoolProperty(default=False)
@@ -167,9 +169,14 @@ class BAEProject(bpy.types.PropertyGroup):
     inspector_scroll: IntProperty(min=0)
     library_scroll: IntProperty(min=0)
     query: StringProperty()
+    font_picker: StringProperty(options={"SKIP_SAVE"})
+    font_filter: StringProperty(options={"SKIP_SAVE"})
+    font_scroll: IntProperty(min=0, options={"SKIP_SAVE"})
+    font_index: IntProperty(min=0, options={"SKIP_SAVE"})
     project_filter: StringProperty()
     layer_filter: StringProperty()
     frame_blending: BoolProperty(name="启用帧混合", default=True)
+    motion_blur_master: BoolProperty(name="启用运动模糊", default=True, options=set())
     column_mode: BoolProperty(default=True)
     column_parent: BoolProperty(default=True)
     graph_open: BoolProperty(default=False)
@@ -271,6 +278,7 @@ def select(scene, row, *, toggle=False, extend=False, sync=True):
     p = scene.bae
     if row and row.locked:
         return
+    p.font_picker = ""
     if extend and p.focus and p.layers.find(p.focus) != -1 and row:
         anchor, tip = p.layers.find(p.focus), p.layers.find(row.name)
         a, b = sorted([anchor, tip])

@@ -476,7 +476,10 @@ def can_remove(row):
                 or any(w.scene == row.source for w in bpy.context.window_manager.windows)
                 or any(r.source == row.source and r != row for s in bpy.data.scenes for r in s.bae.layers)):
             return False
-    return all(parts.isdisjoint(s.objects) for s in bpy.data.scenes if s not in {scene, row.source})
+    return all(
+        parts.isdisjoint(s.objects) for s in bpy.data.scenes
+        if s not in {scene, row.source} and not s.get("bae_2d_aux")
+    )
 
 
 def release(row, remove):

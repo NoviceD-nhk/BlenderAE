@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One Blender undo boundary per click/drag, no persistent modal event capture."""
 
+import sys
 import time
 
 import bpy
+from bpy.props import BoolProperty, EnumProperty
 
-from . import animation, commands, engine, markers, model, workspace
+from . import animation, commands, engine, inline, markers, model, workspace
 from . import canvas as ui
 from .commands import OK, UI
 from .dialogs import finish
@@ -51,10 +53,15 @@ def do_scroll(p, c, value):
     elif c.role == "LEFT":
         p.inspector_scroll = int(scroll)
     elif c.role == "RIGHT":
-        p.library_scroll = int(scroll)
+        if getattr(c, "fonts", False):
+            p.font_scroll = int(scroll)
+        else:
+            p.library_scroll = int(scroll)
 
 
 def get_scroll(p, c):
+    if getattr(c, "fonts", False):
+        return min(c.max_scroll, p.font_scroll)
     return min(
         c.max_scroll,
         {"TIME": p.scroll, "LEFT": p.inspector_scroll, "RIGHT": p.library_scroll}.get(c.role, 0),
@@ -66,6 +73,15 @@ def keyboard(ctx, event):
     from . import toolbar
 
     last = previous.pop("property", None)
+    if k == "T" and inline.primary(event) and event.alt and event.shift:
+        return ("type_text",)
+    if k == "T" and inline.primary(event) and not event.alt and not event.shift:
+        return ("viewer", "TEXT")
+    if k == "F" and inline.primary(event) and not event.shift and not event.alt:
+        return ("layer_search" if workspace.role(ctx.area) == "TIME" else "search",)
+    if event.oskey and not event.ctrl:
+        # Let Blender handle native Command shortcuts such as undo and save.
+        return None
     if k in {"A", "P", "S", "R", "T", "M", "L", "F"} and event.alt and event.shift and not event.ctrl:
         return ("prop_key", {"M": "H", "L": "D"}.get(k, k))
     if k in {"SLASH", "NUMPAD_SLASH"} and event.ctrl:
@@ -147,8 +163,6 @@ def keyboard(ctx, event):
             return ("settings",)
         if k in {"M", "T"} and event.alt:
             return ("remap",)
-        if k == "F":
-            return ("layer_search" if workspace.role(ctx.area) == "TIME" else "search",)
         if k == "LEFT_ARROW":
             return ("step", -1)
         if k == "RIGHT_ARROW":
@@ -669,7 +683,7 @@ def type_number(op, ctx, event):
         finish(ctx, sync=False)
         return OK
     text = ui.typing["text"]
-    if event.ctrl and event.type == "A":
+    if inline.primary(event) and event.type == "A":
         ui.typing["replace"] = True
     else:
         if event.type in {"BACK_SPACE", "DEL"}:
@@ -677,7 +691,7 @@ def type_number(op, ctx, event):
             ui.typing["replace"] = False
         else:
             token = NAMED_DIGITS.get(event.type, event.unicode or "")
-            if event.ctrl and event.type == "V":
+            if inline.primary(event) and event.type == "V":
                 token = ctx.window_manager.clipboard.strip().replace(",", ".")
             if token and all(c in "0123456789.-+" for c in token):
                 ui.typing["text"] = (("" if ui.typing["replace"] else text) + token)[:22]
@@ -825,6 +839,39 @@ SOURCE_TRANSPORT = {
 }
 
 
+def _effect_items(self, ctx):
+    from . import fx_apply
+
+    return fx_apply.quick_items(self.adjusting)
+
+
+class BAE_OT_quick_effect(bpy.types.Operator):
+    bl_idname = "bae.quick_effect"
+    bl_label = "快速添加效果"
+    bl_description = "输入中英文效果名，按回车应用到选中的图层"
+    bl_options = {"UNDO"}
+    bl_property = "effect"
+
+    adjusting: BoolProperty(options={"HIDDEN", "SKIP_SAVE"})
+    effect: EnumProperty(name="搜索效果", items=_effect_items, options={"SKIP_SAVE"})
+
+    @classmethod
+    def poll(cls, ctx):
+        if not workspace.here(ctx) or not ctx.area or ctx.mode != "OBJECT" or ui.typing or ui.drag:
+            return False
+        return ctx.area.type == "VIEW_3D" or workspace.role(ctx.area) in {"TIME", "LEFT", "RIGHT", "MOTION", "TOOLS"}
+
+    def invoke(self, ctx, event):
+        row = model.active(ctx.scene)
+        self.adjusting = bool(row and row.kind == "ADJUST")
+        ctx.window_manager.invoke_search_popup(self)
+        # The UI owns the popup and executes a separate operator on confirmation.
+        return {"INTERFACE"}
+
+    def execute(self, ctx):
+        return commands.run(ctx, ("add", self.effect), self.report)
+
+
 class BAE_OT_source_transport(bpy.types.Operator):
     bl_idname = "bae.source_transport"
     bl_label = "查看素材帧"
@@ -937,6 +984,8 @@ class BAE_OT_input(bpy.types.Operator):
                 return click_action(self, ctx, event, ("footage", shortcut), self.report)
             if ty == "LEFTMOUSE" and cmd and cmd[0] == "source_seek":
                 return start_drag(self, ctx, event, c, cmd, x, y)
+        if getattr(c, "fonts", False) and ty == "ESC":
+            return commands.run(ctx, ("font_close",), self.report)
         if ty in {"WHEELUPMOUSE", "WHEELDOWNMOUSE"}:
             direction = 1 if ty == "WHEELUPMOUSE" else -1
             if c.role == "TIME" and (event.ctrl or event.alt or (x >= c.track.left and y < 73)):
@@ -1051,8 +1100,8 @@ class BAE_OT_input(bpy.types.Operator):
             if ty in {"DEL", "BACK_SPACE", "RET", "NUMPAD_ENTER", "F2"}:
                 return click_action(self, ctx, event, ("source_remove" if ty in {"DEL", "BACK_SPACE"} else "source_rename",), self.report
                 )
-            if ty == "F" and event.ctrl:
-                return click_action(self, ctx, event, ("project_search",), self.report)
+            if ty == "F" and inline.primary(event):
+                return commands.run(ctx, ("project_search",), self.report)
             if ty == "A" and event.ctrl:
                 p.project_selection = "|".join(c.project_order)
                 workspace.redraw(ctx)
@@ -1211,6 +1260,8 @@ class BAE_OT_input(bpy.types.Operator):
             if self.double and not event.ctrl and not event.shift:
                 if row.source:
                     return click_action(self, ctx, event, ("enter", row.name), self.report)
+                if kind != "trim" and row.obj and row.obj.type == "FONT":
+                    return commands.run(ctx, ("type_text", row.name), self.report)
                 if kind == "select":
                     return click_action(self, ctx, event, ("layer_settings", row.name), self.report)
             if event.ctrl or event.shift:
@@ -1284,6 +1335,9 @@ class BAE_OT_view_key(bpy.types.Operator):
                 ui.active_panel = c.id
             cmd = c.find(*point(ctx, event, c))
             if event.type == "MOUSEMOVE":
+                if not cmd and ctx.scene.bae.pointer in {"SELECT", "MOVE", "SPIN"}:
+                    from . import gizmo, viewer
+                    cmd = gizmo.pick(c, viewer.pixels(event))
                 if ctx.scene.bae.tool in {"CORNER", "PEN"}:
                     from . import point_tools
 
@@ -1298,7 +1352,19 @@ class BAE_OT_view_key(bpy.types.Operator):
             from . import track_points, viewer
 
             outcome = track_points.event(self, ctx, event)
-            return outcome if outcome else viewer.begin(self, ctx, event)
+            if outcome:
+                return outcome
+            if ctx.scene.bae.pointer == "SELECT" and not (inline.primary(event) or event.shift):
+                now, xy = time.monotonic(), viewer.pixels(event)
+                last = previous.pop("preview", None)
+                if last and last[0] == c.id and now - last[1] < 0.4 and (xy - last[2]).length < 5 * c.scale:
+                    row = model.active(ctx.scene)
+                    if row and row.obj and row.obj.type == "FONT" and not row.locked and viewer.visible(ctx, row):
+                        box = viewer.bounds(ctx, row)
+                        if box and viewer.intersect_point_quad_2d(xy, *box[::2]):
+                            return commands.run(ctx, ("type_text", row.name), self.report)
+                previous["preview"] = (c.id, now, xy)
+            return viewer.begin(self, ctx, event)
         if (event.type not in {"LEFTMOUSE", "RIGHTMOUSE", "MOUSEMOVE", "NUMPAD_0"}
                 and ctx.space_data.region_3d.view_perspective != "CAMERA"
                 and not ctx.scene.bae.tool):
@@ -1382,6 +1448,14 @@ def register():
     kc = wm.keyconfigs.addon if wm else None
     if not kc or bpy.app.background:
         return
+    # Screen handles Ctrl+Space before the editor keymaps. A failed poll
+    # leaves Blender's maximize shortcut available in other workspaces.
+    screen = kc.keymaps.new(name="Screen", space_type="EMPTY", region_type="WINDOW")
+    # Use AE's Quick Apply key if the OS reserves Ctrl+Space for an input source.
+    alternate = "oskey" if sys.platform == "darwin" else "ctrl"
+    for key, modifier in (("SPACE", "ctrl"), ("RET", alternate)):
+        item = screen.keymap_items.new("bae.quick_effect", key, "PRESS", head=True, **{modifier: True})
+        maps.append((screen, item))
     # Blender evaluates Frames before Image Generic. While the pointer is over
     # a source, transport keys belong to it, including the very first Space.
     frame_map = kc.keymaps.new(name="Frames", space_type="EMPTY", region_type="WINDOW")
@@ -1490,4 +1564,4 @@ def unregister():
     previous.clear()
 
 
-CLASSES = [BAE_OT_source_transport, BAE_OT_input, BAE_OT_view_key, BAE_OT_view_mouse]
+CLASSES = [inline.BAE_OT_search, BAE_OT_quick_effect, BAE_OT_source_transport, BAE_OT_input, BAE_OT_view_key, BAE_OT_view_mouse]

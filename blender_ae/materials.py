@@ -211,7 +211,7 @@ def surface_tree(obj):
 
 def accepts_lights(row):
     """Only expose the switch on Blender AE's own lit 3D materials."""
-    if not row or row.kind not in {"MESH", "GEOMETRY"} or not row.managed or not row.obj:
+    if not row or row.is_2d or row.kind not in {"MESH", "GEOMETRY"} or not row.managed or not row.obj:
         return None
     obj = row.obj
     tree = surface_tree(obj)
@@ -923,13 +923,18 @@ def clone_graph(source):
     tree.use_fake_user = False
     animation.isolate(tree)
     kernels = {}
-    for inner in tree.nodes:
-        src_group = getattr(inner, "node_tree", None)
-        if src_group and src_group.get("bae_iteration"):
-            if src_group not in kernels:
-                kernels[src_group] = src_group.copy()
-                animation.isolate(kernels[src_group])
-            inner.node_tree = kernels[src_group]
+
+    def localize(parent):
+        for inner in parent.nodes:
+            src_group = getattr(inner, "node_tree", None)
+            if src_group and src_group.get("bae_iteration"):
+                if src_group not in kernels:
+                    child = kernels[src_group] = src_group.copy()
+                    animation.isolate(child)
+                    localize(child)
+                inner.node_tree = kernels[src_group]
+
+    localize(tree)
     if tree.get("bae_local_data"):
         from . import paintdata
 
@@ -947,7 +952,7 @@ def release_graph(old_tree):
         from . import waveworld
 
         waveworld.discard(old_tree)
-    unused = list(sampling.samplers(old_tree))
+    unused = list(sampling.samplers(old_tree, nested=False))
     kernels = {
         n.node_tree
         for n in old_tree.nodes
@@ -962,10 +967,9 @@ def release_graph(old_tree):
     img = bank.image if bank else None
     tables = {n.image for n in old_tree.nodes if n.get("bae_table_tap") and n.image}
     bpy.data.node_groups.remove(old_tree)
-    sampling.cleanup(unused)
     for group in kernels:
-        if not group.users:
-            bpy.data.node_groups.remove(group)
+        release_graph(group)
+    sampling.cleanup(unused)
     if data_image and not data_image.users and data_image.get("bae_local_data"):
         bpy.data.images.remove(data_image)
     for table in tables:

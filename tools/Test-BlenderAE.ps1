@@ -71,11 +71,13 @@ try {
     & "$PSScriptRoot\Build-BlenderAE.ps1" -Executable $blender
     python -B -m unittest discover -s tests -p 'test_*.py' -v
     if ($LASTEXITCODE -ne 0) { throw '时间换算未通过' }
-    foreach ($name in @('core','nesting','media','depth','cmyk','psdpath','arms','pen','precision','folders','psdupdate','deform','puppet','dock','motionvalues','motionpresets','motionlinks','motionpaths','motionart','dockfocus','dockcolor','blending','modes','clipping','matte','native','lights','cameraplane','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','optical','artmotion','framemix','colorfx','pixels','photometry','artstats','immersive','generators','flowfx','wipes','paths','maskfx','smear','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','drivers','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','borders','rolling','objective','camera','cineware','projected','collapsed','multistage','audiotime','retime','mapclock','project','levels','keys','layers','effectmask','adfx','graph','basic_color','tonal','curves','lumetri','grade','secondary','multi','geomclip','cliptest','profiles','keylight','keymasks','spill','refine','denoise','adjustgrain')) {
+    foreach ($name in @('core','nesting','media','depth','cmyk','psdpath','arms','pen','precision','folders','psdupdate','deform','puppet','dock','motionvalues','motionpresets','motionlinks','motionpaths','motionart','dockfocus','dockcolor','blending','modes','clipping','matte','native','lights','cameraplane','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','stackperf','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','optical','artmotion','framemix','colorfx','pixels','photometry','artstats','immersive','generators','flowfx','wipes','paths','maskfx','smear','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','drivers','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','borders','rolling','objective','camera','cineware','projected','collapsed','multistage','audiotime','retime','mapclock','project','levels','keys','layers','effectmask','adfx','graph','basic_color','tonal','curves','lumetri','grade','secondary','multi','geomclip','cliptest','profiles','keylight','keymasks','spill','refine','denoise','adjustgrain')) {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
     Invoke-BlenderAECheck -Name 'nativegroups' -Expected 'NATIVEGROUPS PASS'
+    Invoke-BlenderAECheck -Name 'shutter' -Expected 'SHUTTER PASS'
+    Invoke-BlenderAECheck -Name 'layerspace' -Expected 'LAYERSPACE PASS'
     Invoke-BlenderAECheck -Name 'righelpers' -Expected 'RIGHELPERS PASS'
     Invoke-BlenderAECheck -Name 'receivelight' -Expected 'RECEIVELIGHT PASS'
     Invoke-BlenderAECheck -Name 'agent' -Expected 'AGENT PASS'
@@ -126,6 +128,12 @@ try {
         Invoke-BlenderAECheck -Name 'eyedropper' -Expected 'EYEDROPPER PASS' -Interactive
         Invoke-BlenderAECheck -Name 'graphui' -Expected 'GRAPHUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'keysui' -Expected 'KEYSUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'inlineui' -Expected 'INLINEUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'quickfxui' -Expected 'QUICKFXUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'typeui' -Expected 'TYPEUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'characterui' -Expected 'CHARACTERUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'shutterui' -Expected 'SHUTTERUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'layerspaceui' -Expected 'LAYERSPACEUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'layersui' -Expected 'LAYERSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'demo' -Expected 'DEMO PASS' -Interactive
         if ($Capture) {

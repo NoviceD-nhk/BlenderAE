@@ -242,6 +242,11 @@ class BAE_OT_create(lighting.LightFields, bpy.types.Operator):
             # extensions, imported projects and their existing geometry.
             bpy.ops.bae.post_add("INVOKE_DEFAULT", kind=self.form)
             return {"CANCELLED"}
+        if self.form == "TEXT" and workspace.here(ctx):
+            bpy.ops.bae.type_text(
+                "INVOKE_DEFAULT", place_at=self.place_at, cursor=self.cursor, view_angles=self.view_angles
+            )
+            return {"CANCELLED"}
         if self.form == "LIGHT":
             self.title = lighting.TYPES[self.light_type]
             return ctx.window_manager.invoke_props_dialog(
@@ -555,7 +560,8 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
             if r.obj.type == "LIGHT":
                 lighting.draw(self, u)
             if r.obj.type == "FONT":
-                u.prop(self, "body")
+                u.label(text="源文本")
+                u.textbox(self, "body", text="", initial_visible_lines=3)
             if r.kind in {"TEXT", "SOLID", "MESH", "SHAPE", "GEOMETRY"} and materials.tree_for(r.obj):
                 u.prop(self, "color")
             if materials.accepts_lights(r) is not None:
@@ -600,6 +606,7 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
             agent_bridge.draw(u)
             for k, val in [
                 ("空格", "播放或暂停"),
+                ("Ctrl + 空格", "搜索效果，按回车添加到所选图层"),
                 ("V / H / Z / C", "选择、抓手、缩放、环绕视图"),
                 ("W / Y / Q / G", "旋转、锚点、形状、钢笔蒙版"),
                 ("Ctrl + T / B / P", "文字、画笔、图钉"),
@@ -706,14 +713,11 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
                     if r.obj.type == "LIGHT":
                         lighting.apply(self, r.obj.data)
                     if r.obj.type == "FONT":
-                        from . import text_motion
+                        from . import text_edit
 
-                        r.obj.data.body = self.body
-                        engine.ensure_text_font(r.obj.data)
-                        text_motion.sync(r.obj)
-                        from . import lettering
-
-                        lettering.sync_text(r.obj)
+                        if r.obj.data.body != self.body:
+                            r.obj.data.body = self.body
+                        text_edit.sync(r)
                     if r.kind in {"TEXT", "SOLID", "MESH", "SHAPE", "GEOMETRY"} and materials.tree_for(
                         r.obj
                     ):

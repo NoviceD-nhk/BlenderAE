@@ -75,6 +75,10 @@ def camera(stage, row):
 
 
 def match_time(scene):
+    if scene.get("bae_2d_canvas"):
+        from . import layer_space
+
+        layer_space.match_time(scene)
     if bpy.app.background or bpy.app.is_job_running("RENDER"):
         return
     for r in scene.bae.layers:
@@ -258,6 +262,9 @@ def dispose(scene, surface, stage, row=None):
         raise ValueError("正在另一个窗口中查看独立画面，请先返回主合成")
     group = layer_stack.current(scene)
     if group:
+        from . import uv_shader
+
+        uv_shader.clear_passes(group.node_group)
         group.node_group.nodes.clear()
         group.node_group["bae_plan"] = ""
     if row:

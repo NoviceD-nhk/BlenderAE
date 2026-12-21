@@ -9,8 +9,12 @@ from .shaderfx import Shader
 
 
 def socket_type(v):
+    if isinstance(v, tuple) and len(v) == 3:
+        return "NodeSocketVector"
     kind = getattr(v, "type", None)
-    return {"RGBA": "NodeSocketColor", "VECTOR": "NodeSocketVector"}.get(kind, "NodeSocketFloat")
+    return {
+        "RGBA": "NodeSocketColor", "VECTOR": "NodeSocketVector", "BUNDLE": "NodeSocketBundle",
+    }.get(kind, "NodeSocketFloat")
 
 
 class Kernel(Shader):

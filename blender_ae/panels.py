@@ -70,6 +70,11 @@ def draw_right(c, ctx):
 
         return draw(c, ctx)
     item = model.active(ctx.scene)
+    text = not area and item and item.obj and item.obj.type == "FONT"
+    if text and p.font_picker == item.name:
+        from . import fonts
+
+        return fonts.draw(c, p, item)
     adjusting = item and item.kind == "ADJUST"
     folded = set(p.folded.split("|"))
     c.sample_open = False
@@ -86,7 +91,14 @@ def draw_right(c, ctx):
         c.iconbtn(w - 30, 3, 21, 19, "BACK", "leave_nodes", col=DIM)
         y = 30
     else:
-        compact = h < 400
+        if text:
+            from . import text_edit
+
+            shown = "dock:character" not in folded
+            y = section(c, y, "字符 · " + item.title, "dock:character", shown)
+            if shown:
+                y = text_edit.panel(c, item, y)
+        compact = h - y < 400
         if not compact:
             show = "dock:properties" in folded
             y = section(c, y, "属性 · " + (item.title if item else "无选择项"), "dock:properties", show)
@@ -127,8 +139,9 @@ def draw_right(c, ctx):
                         w - 42,
                     )
                 y += 19
-        show = "dock:preview" not in folded
-        y = section(c, y, "预览", "dock:preview", show)
+        show = "dock:preview" not in folded and h - y > 202
+        if not text or h - y >= 168:
+            y = section(c, y, "预览", "dock:preview", show)
         if show:
             x = max(12, min(39, w * 0.16))
             for n, (icon, cmd) in enumerate(
@@ -151,7 +164,7 @@ def draw_right(c, ctx):
 
             align_panel(c, section(c, y, "对齐", "dock:align", True))
             return
-        if not compact or h > 304:
+        if (not compact or h > 304) and end - y >= 108:
             section(c, end, "对齐", "dock:align", aligned)
             if aligned:
                 from .motion import align_panel
@@ -240,10 +253,15 @@ def draw_right(c, ctx):
     ]
     if c.sample_open:
         y = previews.detail(c, y, groups, p, state)
-    c.top, c.bottom = y, (h if area else end) - 19
+    bottom = h if area else end
+    show_footer = bottom - y >= 54
+    c.top, c.bottom = y, max(y, bottom - (19 if show_footer else 0))
     selected = set(p.library_chosen.split("|")) & set(c.library_order)
     line = 17.8
-    total = sum(18 + (0 if closed(cat) else line * len(items)) for cat, items in groups.items())
+    # A short panel with the character controls open still needs clickable
+    # results. Matching categories are already expanded while searching.
+    heading = 0 if query and c.bottom - c.top < 76 else 18
+    total = sum(heading + (0 if closed(cat) else line * len(items)) for cat, items in groups.items())
     maximum = max(0, total - (c.bottom - c.top))
     scroll = min(p.library_scroll, maximum)
     y -= scroll
@@ -252,7 +270,7 @@ def draw_right(c, ctx):
     for cat, items in groups.items():
         opened = not closed(cat)
         tint = CATEGORY_COLORS.get(cat, ui.MODIFIER if area else DIM)
-        if y >= c.top - 6 and y + 14 < c.bottom + 2:
+        if heading and y >= c.top - 6 and y + 14 < c.bottom + 2:
             cmd = ("fold", fold_key(cat))
             if c.hover == cmd:
                 c.rect(0, y, edge, 18, ui.HOVER)
@@ -262,7 +280,7 @@ def draw_right(c, ctx):
             c.label(edge - 6, y + 8.9, str(len(items)), QUIET, 9.5, align="RIGHT")
             if not query:
                 c.hit(0, y, edge, 18, *cmd)
-        y += 18
+        y += heading
         if not opened:
             continue
         for key, name, symbol in items:
@@ -333,6 +351,8 @@ def draw_right(c, ctx):
     upper, base = c.top, c.bottom
     c.top, c.bottom = 0, h
     c.scrollbar(w - 6, upper, base - upper, scroll, maximum)
+    if not show_footer:
+        return
     c.rect(0, base, w, 0.7, "181818")
     if area:
         c.label(10, base + 9.5, "单击或拖入节点编辑器", DIM, 9.9, w - 16)
@@ -494,6 +514,8 @@ def inspector(c, ctx, r):
         )
     if not items and not obj.get("bae_cine"):
         c.label(w / 2, 82, "双击右侧效果或拖入图层", DIM, 10.4, w - 18, "CENTER")
+        if h >= 144:
+            c.label(w / 2, 100, "Ctrl + 空格 搜索并添加效果", DIM, 10.4, w - 18, "CENTER")
     section = None
     y = c.top - p.inspector_scroll
     if obj.get("bae_cine") and r.source:

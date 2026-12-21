@@ -192,27 +192,45 @@ def preview_ready(ctx, scene):
     uid = scene.session_uid
     tick = monotonic()
     previous = _stamps.get(uid)
-    changed = False
-    if previous is None or tick - previous[0] >= .08:
-        signature = _signature(scene)
-        changed = previous is not None and signature != previous[1]
-        _stamps[uid] = (tick, signature)
+    # A single editor redraw after a socket edit may fall inside the old
+    # throttle interval. Check the current graph even on that last draw.
+    signature = _signature(scene)
+    changed = previous is not None and signature != previous[1]
+    graph_changed = changed and tuple((name, graph) for name, _, graph in signature) != tuple((name, graph) for name, _, graph in previous[1])
+    _stamps[uid] = (tick, signature)
     if (not ready or changed or stale) and uid not in _queued:
         _queued.add(uid)
         def sync():
             try:
                 parent = next((s for s in bpy.data.scenes if s.session_uid == uid), None)
                 if parent:
+                    # Scene Effects' viewport compositor caches are scoped to
+                    # their auxiliary scene. Rebuild only tagged post preview
+                    # scenes when a native group changed, not the parent or
+                    # legacy adjustment proxies. The persistent native node
+                    # group remains intact and editable.
+                    if graph_changed:
+                        for name, stage in list(live_adjust.sources(parent).items()):
+                            if name.startswith("post:"):
+                                live_adjust.remove(stage)
                     layer_stack.sync(parent)
-                    for stage in live_adjust.sources(parent).values():
+                    for name, stage in live_adjust.sources(parent).items():
+                        if name.startswith("post:"):
+                            for effect in stage.compositor_effects:
+                                if effect.node_group:
+                                    effect.node_group.update_tag()
+                            stage.update_tag()
                         stage.frame_set(parent.frame_current, subframe=parent.frame_subframe)
                         with bpy.context.temp_override(scene=stage, view_layer=stage.view_layers[0]):
                             stage.view_layers[0].update()
                     workspace.redraw()
+                    # The compositor's native GPU cache can be refreshed on the
+                    # following event-loop turn; redraw once more without user input.
+                    workspace.later(workspace.redraw, .08)
             finally:
                 _queued.discard(uid)
         workspace.later(sync)
-    return ready
+    return ready and not graph_changed and not stale
 
 
 class BAE_OT_post_add(bpy.types.Operator):

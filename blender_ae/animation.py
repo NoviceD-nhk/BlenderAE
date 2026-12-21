@@ -31,6 +31,8 @@ def owners(obj):
     if not obj:
         return
     yield obj
+    if plane := obj.get("bae_2d_transform"):
+        yield plane
     if obj.get("bae_adjust_tree"):
         from . import adjustment
 
@@ -325,18 +327,44 @@ def channels(row):
     if row.kind == "ADJUST" and obj.type != "MESH":
         return {"T": Channel(obj, "color", "不透明度", (3,), 100, 0.5, "%", 0, 100, True)}
     xyz = (0, 1, 2)
+    transform = obj
+    xy = xyz
+    flat = False
+    if row.is_2d:
+        from . import layer_space, model
+
+        transform = layer_space.transform(row)
+        xy = (0, 1)
+        flat = row.kind in model.CARDS
     result = {}
     mod, key = anchor_info(obj)
     if mod:
         socket = getattr(mod.properties.inputs, key, None)
         if socket:
-            result["A"] = Channel(socket, "value", "锚点", xyz, 1, 0.01, "m", indexed=True)
-    result["P"] = Channel(obj, "location", "位置", xyz, 1, 0.01, "m", indexed=True)
-    if obj.rotation_mode not in {"QUATERNION", "AXIS_ANGLE"}:
-        result["R"] = Channel(obj, "rotation_euler", "旋转", xyz, 180 / math.pi, 0.5, "°", indexed=True)
-    result["S"] = Channel(obj, "scale", "缩放", xyz, 100, 0.5, "%", indexed=True)
+            result["A"] = Channel(socket, "value", "锚点", (0, 1) if flat else xyz, 1, 0.01, "m", indexed=True)
+    result["P"] = Channel(transform, "location", "位置", xy, 1, 0.01, "m", indexed=True)
+    if transform.rotation_mode not in {"QUATERNION", "AXIS_ANGLE"}:
+        result["R"] = Channel(
+            transform, "rotation_euler", "旋转", (2,) if flat else xyz, 180 / math.pi, 0.5, "°", indexed=True
+        )
+    result["S"] = Channel(transform, "scale", "缩放", xy if flat else xyz, 100, 0.5, "%", indexed=True)
     if obj.type == "FONT":
         result["L"] = Channel(obj.data, "space_character", "字间距", step=0.005, lower=0, upper=10)
+        scene = row.id_data
+        px = scene.render.resolution_x / scene.bae.width
+        result["text:size"] = Channel(
+            obj.data, "size", "字号", factor=px, unit=" px", step=1, lower=0.1, upper=100000
+        )
+        result["text:leading"] = Channel(
+            obj.data, "space_line", "行距", factor=100, unit="%", step=1, lower=0, upper=1000
+        )
+        result["text:word"] = Channel(
+            obj.data, "space_word", "词距", factor=100, unit="%", step=1, lower=0, upper=1000
+        )
+        if obj.data.text_boxes:
+            result["text:width"] = Channel(
+                obj.data.text_boxes[0], "width", "段落宽度", factor=px, unit=" px", step=2, lower=0, upper=100000
+            )
     if row.kind == "FIELD" and obj.field:
         result["T"] = Channel(obj.field, "strength", "力场强度", step=0.1)
     elif row.kind == "LIGHT":

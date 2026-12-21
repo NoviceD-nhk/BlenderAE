@@ -12,6 +12,7 @@ from . import (
     dialogs,
     engine,
     eyedropper,
+    fonts,
     input,
     live_cards,
     markers,
@@ -22,6 +23,7 @@ from . import (
     picking,
     point_tools,
     postprocess,
+    text_edit,
     tracking,
     viewer,
     workspace,
@@ -35,6 +37,8 @@ _CLASSES = (
     + postprocess.CLASSES
     + input.CLASSES
     + [
+        text_edit.BAE_OT_type,
+        fonts.BAE_OT_load_font,
         eyedropper.BAE_OT_sample_color,
         point_tools.BAE_OT_points,
         markers.BAE_OT_marker,
@@ -47,6 +51,15 @@ _previous = None
 def menu(self, ctx):
     if not workspace.here(ctx):
         self.layout.operator("bae.start", text="Blender AE")
+
+
+@persistent
+def render_setup(scene, *_):
+    # Native Output Properties can change without a timeline edit.
+    if aux := scene.get("bae_2d_canvas"):
+        from . import layer_space
+
+        layer_space.setup(scene, aux)
 
 
 @persistent
@@ -134,6 +147,11 @@ def invalidate(*_):
     preview.reset()
     footage.reset()
     tone_scope.clear()
+    if not bpy.app.background:
+        from . import live_mix
+
+        # Undo/redo also replaces render view layers and their depsgraphs.
+        live_mix.reload_layers()
     global _previous
     _previous = None
     canvas.key_selection.clear()
@@ -173,10 +191,12 @@ def follow_selection():
             canvas.status["text"] = "同步布局物体失败，" + str(exc)
             print("Blender AE", canvas.status["text"])
     ob = ctx.view_layer.objects.active
-    if ob and ob.type == "FONT" and any(m.type == "NODES" for m in ob.modifiers):
-        from . import text_motion
+    if ob and ob.type == "FONT":
+        fonts.warm()
+        if any(m.type == "NODES" for m in ob.modifiers):
+            from . import text_motion
 
-        text_motion.sync(ob)
+            text_motion.sync(ob)
     sig = (s.as_pointer(), ob.as_pointer() if ob else 0, object_count)
     if ob and (_previous is None or sig[:2] != _previous[:2]) and ob.select_get():
         r = s.bae.layers.get(ob.get("bae_proxy", "")) or native_groups.find(s.bae.layers, ob)
@@ -199,13 +219,10 @@ def after_load(*args):
     project.migrate()
     invalidate(*args)
     if not bpy.app.background:
-        from . import live_mix
-
         # Loading a file cancels the window's old layout timers. Drop their
         # references too, including a partial launch interrupted by Ctrl+O.
         workspace.stop()
         canvas.init_font(reload=True)
-        live_mix.reload_layers()
         workspace.later(workspace.restore_view, 0.12)
 
 
@@ -234,6 +251,7 @@ _HANDLERS = [
     (bpy.app.handlers.redo_post, clip_store.restored),
     (bpy.app.handlers.exit_pre, free_viewports),
     (bpy.app.handlers.load_pre, free_viewports),
+    (bpy.app.handlers.render_init, render_setup),
     (bpy.app.handlers.frame_change_pre, frame_start),
     (bpy.app.handlers.frame_change_post, live_cards.frame_changed),
     (bpy.app.handlers.depsgraph_update_post, live_cards.invalidate),
@@ -263,6 +281,7 @@ def unregister():
     from . import dynamics, film, fx_apply, fx_clip, motion_map, waveworld
 
     fx_apply.recent.clear()
+    fonts.reset()
     fx_clip.clear()
 
     tracking.cancel_all()

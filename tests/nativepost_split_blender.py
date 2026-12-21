@@ -57,10 +57,53 @@ def run():
     alpha.inputs["Factor"].default_value=.5
     r.node_group.update_tag()
     workspace.redraw(C)
-    yield .8
-    half=center()
+    # Wait for native preview dependency evaluation, without forcing another
+    # redraw; test guarantees the update arrives autonomously.
+    import time
+    start=time.monotonic()
+    for _ in range(20):
+        yield .15
+        half=center()
+        if max(abs(half[i]-(red[i]+off[i])*.5) for i in range(3))<.05:
+            break
+    print("POST_REFRESH_SECONDS",time.monotonic()-start,flush=True)
     print("SPLIT_HALF",half,flush=True)
     assert max(abs(half[i]-(red[i]+off[i])*.5) for i in range(3))<.05,(red,off,half)
+    # The upstream orthographic canvas and the new native post layers
+    # must compose in the same order and never apply the overlay twice.
+    from blender_ae import layer_space
+    assert layer_space.switch(s,row,True)
+    engine.refresh(s)
+    workspace.redraw(C)
+    yield 1.0
+    assert s.get(layer_space.STAGE)
+    r.enable_for_preview=False
+    workspace.redraw(C)
+    # Wait until the new canvas and disabled-effect draw have settled.
+    last=None
+    stable=0
+    for _ in range(24):
+        yield .15
+        canvas_off=center()
+        stamp=postprocess._stamps.get(s.session_uid)
+        disabled=stamp and stamp[1] and not stamp[1][0][1]
+        if disabled and s.session_uid not in postprocess._queued and last and max(abs(a-b) for a,b in zip(last,canvas_off))<.003:
+            stable+=1
+            if stable>=3:
+                break
+        else:
+            stable=0
+        last=canvas_off
+    assert stable>=3,(stable,canvas_off)
+    r.enable_for_preview=True
+    workspace.redraw(C)
+    for _ in range(24):
+        yield .15
+        canvas_half=center()
+        if max(abs(canvas_half[i]-(red[i]+canvas_off[i])*.5) for i in range(3))<.05:
+            break
+    print("CANVAS_POST",canvas_off,canvas_half,flush=True)
+    assert max(abs(canvas_half[i]-(red[i]+canvas_off[i])*.5) for i in range(3))<.05,(canvas_off,canvas_half)
     assert not paint.errors,paint.errors
     print("NATIVE_POST_SPLIT PASS",flush=True)
 g=run()

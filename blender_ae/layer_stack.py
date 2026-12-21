@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 import bpy
 
-from . import adjustment, compositions, deform, engine, materials, mixmath
+from . import adjustment, compositions, deform, engine, layer_space, materials, mixmath, model, motion_blur
 
 TAG = "bae_pass_id"
 OWNER = "bae_layer_stack"
@@ -31,15 +31,21 @@ class Part:
     path: tuple = ()
     matte: object = field(default=None, repr=False, compare=False)
     only: bool = False
+    blur: bool = False
 
     @property
     def stage(self):
         return self.objects[0].get("bae_nested_scene") or self.row.stage if self.objects else self.row.stage
 
     @property
+    def canvas(self):
+        return self.row.is_2d
+
+    @property
     def split(self):
         return (
-            self.row.is_matte or bool(self.row.matte_id) or bool(self.row.stage) or self.row.kind == "FLAT"
+            self.row.is_matte or bool(self.row.matte_id) or bool(self.row.stage)
+            or self.row.kind == "FLAT" or self.blur or self.canvas and self.row.kind not in model.CARDS
         )
 
     @property
@@ -61,7 +67,7 @@ def walk(parts):
         yield from walk(p.clips)
 
 
-def layout(scene):
+def layout(scene, *, preview=False):
     """Collect adjacent, ordinary geometry into one draw. A clipping group
     is blended into the rest only after its base and children are combined."""
     parts = []
@@ -73,12 +79,14 @@ def layout(scene):
                 obj = row.obj
                 objects = [obj]
                 instances = None
-                if row.native_parts:
+                # The live compositor reads the existing view layer as one
+                # image. Avoid walking every imported part on each redraw.
+                if row.native_parts and not preview:
                     objects.extend(
                         p.obj for p in row.native_parts
                         if p.obj and p.obj != obj and p.obj.type not in {"EMPTY", "CAMERA", "LIGHT", "SPEAKER"}
                     )
-                elif row.kind == "COMP":
+                elif row.kind == "COMP" and not row.native_parts:
                     instances = {
                         tuple(o["bae_route"].split("/")): o
                         for o in compositions.proxy_objects(scene, row.name)
@@ -101,7 +109,8 @@ def layout(scene):
                         and o.type not in {"EMPTY", "CAMERA", "LIGHT", "SPEAKER"}
                     )
             mode = "ADJUST" if row.kind == "ADJUST" else row.blend
-            return Part(mode, [row], objects, atop=row.preserve_alpha, path=path), instances
+            blur = motion_blur.enabled(scene, row, path)
+            return Part(mode, [row], objects, atop=row.preserve_alpha, path=path, blur=blur), instances
 
         for row, *clips in mixmath.clusters(reversed(list(rows))):
             p, instances = make(row)
@@ -124,6 +133,7 @@ def layout(scene):
             if (
                 parts
                 and not p.atop
+                and parts[-1].canvas == p.canvas
                 and not parts[-1].atop
                 and not p.split
                 and not parts[-1].split
@@ -157,7 +167,7 @@ def layout(scene):
             part.mode in mixmath.CUT | mixmath.DISSOLVE | {"ALPHA_ADD", "ADJUST"}
             or part.atop
             or part.clips
-            or part.split
+            or part.split or part.canvas
         ):
             enable = False
         if part.mode != "ADJUST" or (
@@ -175,6 +185,8 @@ def needed(parts):
         p = parts[0]
         if (
             p.row.kind == "FLAT"
+            and not p.canvas
+            and not p.blur
             and not p.stage
             and not p.row.is_matte
             and not p.matte
@@ -189,7 +201,7 @@ def needed(parts):
             if p.index or p.path:
                 return True
             below = True
-        elif p.mode != "NORMAL" or p.atop or p.clips or below or p.split:
+        elif p.canvas or p.mode != "NORMAL" or p.atop or p.clips or below or p.split:
             return True
     return False
 
@@ -354,6 +366,8 @@ def follow_camera(scene, obj=None):
 
 
 def combined_layers(scene, parts, views):
+    if aux := scene.get(layer_space.STAGE):
+        views.update(layers(aux))
     total = max((p.index for p in parts), default=0)
     for part in parts:
         if part.depth and part.index == total:
@@ -365,6 +379,7 @@ def prepare(scene, parts, belong):
     groups = collections(scene)
     views = layers(scene)
     ids = {p.index for p in walk(parts) if p.index}
+    canvas = {p.index for p in walk(parts) if p.canvas}
     subpasses = {clip.index for p in parts for clip in p.clips}
     masks = {p.index for p in parts if p.index and p.mode == "ADJUST"}
     masks |= {p.index for p in walk(parts) if p.only}
@@ -376,14 +391,15 @@ def prepare(scene, parts, belong):
     for part in parts:
         if part.only:
             continue
-        if part.mode == "ADJUST" or part.matte or part.stage or part.row.kind == "FLAT":
+        if part.canvas or part.mode == "ADJUST" or part.matte or part.stage or part.row.kind == "FLAT":
             seen.clear()
         elif part.index:
             under[part.index] = seen.copy()
             if part.mode not in mixmath.CUT:
                 seen.add(part.index)
     last = max(ids)
-    views_required = ids | {-p.index for p in parts if p.depth and p.index != last}
+    views_required = (ids - canvas) | {-p.index for p in parts if p.depth and p.index != last}
+    blurred = {p.index for p in walk(parts) if p.blur}
     if not scene.render.film_transparent:
         views_required.add(0)
     use_final = any(p.depth and p.index == last for p in parts)
@@ -404,6 +420,7 @@ def prepare(scene, parts, belong):
     release_links(scene, root, groups)
     hidden = share_native(scene, root, groups, belong, parts)
     relocate(scene, belong, groups)
+    layer_space.prepare(scene, walk(parts), groups)
     for index in set(views) - views_required:
         scene.view_layers.remove(views.pop(index))
     for index in set(groups) - ids:
@@ -423,6 +440,7 @@ def prepare(scene, parts, belong):
             v[TAG] = index
             views[index] = v
         v = views[index]
+        v.use_motion_blur = not blurred or index in blurred
         for branch in v.layer_collection.children:
             c = branch.collection
             if c.get("bae_objects") or c.get(WORLD):
@@ -436,7 +454,7 @@ def prepare(scene, parts, belong):
             # Lower layers act as holdouts. Move one physically in front of a
             # blended layer and the front surface still hides the rear one.
             hold = index > 0 and index not in subpasses and key in under.get(index, ())
-            exclude = (key != index and not hold) if index > 0 else key > abs(index)
+            exclude = key in canvas or ((key != index and not hold) if index > 0 else key > abs(index))
             if layer.exclude != exclude:
                 layer.exclude = exclude
             if not exclude and layer.holdout != hold:
@@ -448,7 +466,9 @@ def prepare(scene, parts, belong):
 
 def clear(scene, record):
     tree = record.node_group
+    motion_blur.configure(scene)
     scene.compositor_effects.remove(record)
+    layer_space.dispose(scene)
     background(scene, False)
     for v in list(scene.view_layers):
         if SWITCH in v:
@@ -472,6 +492,9 @@ def clear(scene, record):
             del obj.active_material[TRANS]
             blending.sync_transparency(obj)
     if not tree.users:
+        from . import uv_shader
+
+        uv_shader.clear_passes(tree)
         bpy.data.node_groups.remove(tree)
     if not bpy.app.background:
         from . import live_mix
@@ -536,13 +559,16 @@ def coverage_gate(t, part, scene, result, back):
 
 
 def compile_nodes(scene, t, parts, views):
+    from . import uv_shader
+
+    uv_shader.clear_passes(t)
     t.animation_data_clear()
     t.nodes.clear()
     g = deform.Graph(t)
 
     def read(index, x, y):
         layer = materials.node(t, "CompositorNodeRLayers", x, y, "画面." + str(index))
-        layer.scene = scene
+        layer.scene = views[index].id_data
         layer.layer = views[index].name
         return layer.outputs["Alpha" if index < 0 else "Image"]
 
@@ -619,6 +645,12 @@ def compile_nodes(scene, t, parts, views):
         t.links.new(back, out.inputs[0])
 
 
+def shutters(scene, parts):
+    motion_blur.configure(scene, (p for p in walk(parts) if not p.canvas))
+    if aux := scene.get(layer_space.STAGE):
+        motion_blur.configure(aux, (p for p in walk(parts) if p.canvas))
+
+
 def sync(scene):
     from . import collapsed, postprocess
 
@@ -631,17 +663,25 @@ def sync(scene):
         and not scene.get("bae_shot")
         and not any(
             r.stage
+            or r.is_2d
             or r.blend != "NORMAL"
             or r.kind in {"ADJUST", "COMP", "FLAT"} and not r.native_parts
             or r.clipping
             or r.preserve_alpha
             or r.matte_id
+            or r.motion_blur and scene.bae.motion_blur_master
             for r in scene_items
         )
     ):
+        motion_blur.configure(scene)
         return
     parts = layout(scene)
     adjustment.visibility(scene, parts)
+    for part in walk(parts):
+        if part.canvas:
+            for i, obj in enumerate(part.objects):
+                if (control := obj.get(layer_space.CONTROL)) and abs(control.delta_location.z - i * 0.01) > 1e-6:
+                    control.delta_location.z = i * 0.01
     use_stack = needed(parts) and any(p.index for p in parts)
     if not bpy.app.background:
         from . import live_adjust
@@ -650,6 +690,8 @@ def sync(scene):
     if not use_stack:
         if record:
             clear(scene, record)
+        else:
+            motion_blur.configure(scene)
         adjustment.direct(scene, parts)
         return
     belong = object_parts(scene, parts)
@@ -661,6 +703,8 @@ def sync(scene):
                 p.mode,
                 p.index,
                 p.atop,
+                p.blur,
+                p.canvas,
                 (p.only, p.row.is_matte, p.row.matte_id, p.row.matte_mode),
                 uv_shader.signature(p),
                 bool(p.mode == "ADJUST" and p.effect and p.effect.get("bae_adjust_paths")),
@@ -687,6 +731,9 @@ def sync(scene):
     if record and record.node_group.get("bae_plan") == signature:
         # New proxy objects after editing a precomposition use fresh datablocks.
         if all(any(c.get(TAG) == index for c in obj.users_collection) for obj, index in belong.items()):
+            if aux := scene.get(layer_space.STAGE):
+                layer_space.setup(scene, aux)
+            shutters(scene, parts)
             return
     if not record:
         tree = bpy.data.node_groups.new("图层合成 · " + scene.name, "CompositorNodeTree")
@@ -711,12 +758,16 @@ def sync(scene):
 
             mat[TRANS] = True
             blending.sync_transparency(obj)
+    shutters(scene, parts)
     compile_nodes(scene, tree, parts, views)
     tree["bae_plan"] = signature
     tree.update_tag()
     if not bpy.app.background:
         # Alternate viewport graphs can still hold evaluated materials and
         # textures from the old stack until explicitly refreshed.
+        from . import live_mix
+
+        live_mix.invalidate(scene.session_uid)
         for view in views.values():
             view.update()
 
@@ -735,13 +786,18 @@ def interactive(ctx, row):
         return
     for item in scene.bae.layers:
         stage = item.stage
-        if not stage or item.kind != "COMP":
+        if not stage or row and item.kind != "COMP":
             continue
+        if not row:
+            layer_space.interactive(stage)
         with ctx.temp_override(scene=stage, view_layer=stage.view_layers[0]):
             for view in stage.view_layers:
                 view.update()
-    for view in layers(scene).values():
-        view.update()
+    if not row or row.is_2d:
+        layer_space.interactive(scene)
+    if not row or not row.is_2d or any(r.selected and not r.is_2d for r in scene.bae.layers):
+        for view in layers(scene).values():
+            view.update()
     if scene.get("bae_stack_id"):
         from . import live_adjust
 

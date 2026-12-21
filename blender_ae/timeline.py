@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from math import cos, floor, sin
 
 from . import canvas as ui
-from . import icons, levels, markers, materials, model, waveforms, workspace
+from . import icons, layer_space, levels, markers, materials, model, motion_blur, waveforms, workspace
 from . import property_groups as groups
 from .canvas import (
     BG,
@@ -241,8 +241,13 @@ def columns(p, left):
     matte = left - (width if links and p.column_parent else grip)
     mode = matte - width if links and left >= (548 if p.column_parent else 468) else matte
     stretch = mode - (69 if mode < matte else 0)
-    flags = stretch - 49
+    flags = stretch - 67
     return flags, stretch, mode, matte
+
+
+def blur_icon(c, x, y, color, scale=1.0):
+    for offset, opacity in ((-3, "60"), (0, "a0"), (3, "ff")):
+        c.dot(x + offset * scale, y, 3.1 * scale, color[:6] + opacity)
 
 
 def ruler(c, ctx, left, tr):
@@ -257,18 +262,24 @@ def ruler(c, ctx, left, tr):
     gap = 60 if isolated else 0
     if isolated:
         c.btn(102, 32, 57, 18, "退出聚焦", "focus_motion", "reset", col=BLUE, bg=FIELD, size=10)
-    c.search(102 + gap, 32, max(0, left - 228 - gap), p.layer_filter, "layer_search")
+    c.search(102 + gap, 32, max(0, left - 250 - gap), p.layer_filter, "layer_search")
     for i, (glyph, op) in enumerate(
         (
             ("UI_COLUMNS", "columns"),
             ("ACTION", "context"),
             ("ZOOM_SELECTED", "reveal"),
             ("UI_FILM", "frame_blending"),
+            ("", "motion_blur_master"),
             ("UI_GRAPH", "graph"),
         )
     ):
+        x = left - 138 + 22 * i
+        if op == "motion_blur_master":
+            c.btn(x, 30, 21, 21, "", op, bg=None)
+            blur_icon(c, x + 10.5, 40.5, BLUE if p.motion_blur_master else DIM, 1.25)
+            continue
         c.iconbtn(
-            left - 116 + 22 * i,
+            x,
             30,
             21,
             21,
@@ -287,14 +298,16 @@ def ruler(c, ctx, left, tr):
     c.icon(71, 65, "UI_LABEL", DIM, 12.5)
     flags, stretch, mode, matte = columns(p, left)
     c.label(90, 65, "#", DIM, 10.5, align="CENTER")
-    c.label(108, 65, "源名称", DIM, 11, max(12, flags - 147))
-    for x in (56, 80, 103, flags - 40, flags - 14, flags, stretch, mode, matte):
+    c.label(108, 65, "源名称", DIM, 11, max(12, flags - 162))
+    for x in (56, 80, 103, flags - 54, flags - 28, flags - 14, flags, flags + 18, stretch, mode, matte):
         if x < left:
             c.rect(x, 59, 0.72, 12, BORDER)
-    c.icon(flags - 32, 65, "UI_SUN", DIM, 11.6)
-    c.icon(flags - 7, 65, "UI_FILM", DIM, 11.6)
-    c.label(flags - 20, 64.8, "fx", DIM, 10.8, align="CENTER")
-    c.label(flags + 6, 65, "伸缩", DIM, 10.8, 42)
+    c.icon(flags - 46, 65, "UI_SUN", DIM, 11.6)
+    c.icon(flags - 21, 65, "UI_FILM", DIM, 11.6)
+    c.label(flags - 34, 64.8, "fx", DIM, 10.8, align="CENTER")
+    blur_icon(c, flags - 7, 65, DIM)
+    c.label(flags + 9, 65, "2D", DIM, 10.2, align="CENTER")
+    c.label(flags + 24, 65, "伸缩", DIM, 10.8, 42)
     if mode > stretch:
         c.label(stretch + 6, 65, "模式", DIM, 10.8, 62)
     if matte > mode:
@@ -384,7 +397,7 @@ def strip(c, r, y, tr):
 def layer_row(c, p, r, i, y, left, tr, bg):
     cy = y + ROW * 0.5
     flags, stretch, mode, matte = columns(p, left)
-    c.hit(58, y, flags - 99, ROW, "select", r.name)
+    c.hit(58, y, flags - 113, ROW, "select", r.name)
     for x, key, glyph, on in (
         (7, "enabled", "UI_VISIBILITY", r.enabled),
         (20, "audio_switch", "UI_SPEAKER", levels.enabled(r)),
@@ -420,13 +433,13 @@ def layer_row(c, p, r, i, y, left, tr, bg):
     fg = ui.SELECT_TEXT if r.selected else (QUIET if r.locked or not r.enabled else TEXT)
     icon_col = fg if r.selected or not r.enabled else ui.OBJECT
     c.icon(113, cy, icons.layer(r), icon_col, 12)
-    c.label(124, cy, r.title, fg, 10.6, max(2, flags - 166))
-    for x in (56, 80, 103, flags - 40, flags - 14, flags, stretch, mode, matte):
-        if x < left and x in (56, 103, flags, stretch, mode, matte):
+    c.label(124, cy, r.title, fg, 10.6, max(2, flags - 180))
+    for x in (56, 80, 103, flags - 54, flags - 28, flags - 14, flags, flags + 18, stretch, mode, matte):
+        if x < left and x in (56, 103, flags - 14, flags, flags + 18, stretch, mode, matte):
             c.rect(x, y, 0.6, ROW, BORDER)
     if r.source and not r.native_parts:
         c.iconbtn(
-            flags - 39,
+            flags - 53,
             y,
             13,
             ROW,
@@ -438,7 +451,7 @@ def layer_row(c, p, r, i, y, left, tr, bg):
         )
     elif (lit := materials.accepts_lights(r)) is not None:
         c.iconbtn(
-            flags - 39, y, 13, ROW, "LIGHT", "accept_lights", r.name, col=GOLD if lit else QUIET, size=12
+            flags - 53, y, 13, ROW, "LIGHT", "accept_lights", r.name, col=GOLD if lit else QUIET, size=12
         )
     if r.obj and (
         r.obj.get("bae_audio_stack")
@@ -446,10 +459,23 @@ def layer_row(c, p, r, i, y, left, tr, bg):
         or materials.effects(r.obj)
         or any(materials.modifiers(r.obj))
     ):
-        c.label(flags - 20, cy, "fx", TEXT, 10.5, align="CENTER")
-        c.hit(flags - 27, y, 13, ROW, "fx_tab", r.name)
+        c.label(flags - 34, cy, "fx", TEXT, 10.5, align="CENTER")
+        c.hit(flags - 41, y, 13, ROW, "fx_tab", r.name)
+    if layer_space.supported(r):
+        hot = not r.locked and c.hover == ("layer_2d", r.name)
+        c.rounded(flags + 1.5, cy - 6.5, 15, 13, "245a93" if r.is_2d else ui.HOVER if hot else "292929", 2)
+        if r.is_2d or hot:
+            c.label(flags + 9, cy, "2D", "e1f2ff" if r.is_2d else DIM, 9.3, align="CENTER")
+        c.hit(flags, y, 18, ROW, "layer_2d", r.name)
+    if motion_blur.supported(r):
+        hot = c.hover == ("motion_blur", r.name)
+        c.rect(flags - 12.5, cy - 5.5, 11, 11, ui.HOVER if hot else "292929")
+        if r.motion_blur or hot:
+            col = BLUE if r.motion_blur and p.motion_blur_master else QUIET if r.motion_blur else DIM
+            blur_icon(c, flags - 7, cy, col, 0.88)
+        c.hit(flags - 14, y, 14, ROW, "motion_blur", r.name)
     if r.kind == "MOVIE" or (r.obj and r.obj.get("bae_exr_sequence")):
-        x = flags - 7
+        x = flags - 21
         hot = c.hover == ("frame_mix", r.name)
         c.rect(x - 5.5, cy - 5.5, 11, 11, ui.HOVER if hot else "292929")
         col = TEXT if p.frame_blending else QUIET
@@ -461,7 +487,7 @@ def layer_row(c, p, r, i, y, left, tr, bg):
                     c.line(x + j, cy - j, x + j + 1.9, cy - j - 1.9, col, 1.35)
         elif hot:
             c.icon(x, cy, "UI_FILM", DIM, 10.5)
-        c.hit(flags - 14, y, 14, ROW, "frame_mix", r.name)
+        c.hit(flags - 28, y, 14, ROW, "frame_mix", r.name)
     c.label(
         stretch - 5,
         cy,
@@ -471,7 +497,7 @@ def layer_row(c, p, r, i, y, left, tr, bg):
         44,
         "RIGHT",
     )
-    c.hit(flags, y, 49, ROW, "stretch", r.name)
+    c.hit(flags + 18, y, 49, ROW, "stretch", r.name)
     from .blending import MODES
 
     def cell(x, end, label, command):
@@ -885,6 +911,18 @@ def draw_time(c, ctx):
     msg = ui.status.get("text")
     if c.hover == ("frame_blending",):
         msg = "启用合成帧混合" if not p.frame_blending else "关闭合成帧混合，保留各图层设置"
+    elif c.hover[:1] == ("layer_2d",) and (hovered := p.layers.get(c.hover[1])):
+        msg = "二维图层 · 单击恢复三维" if hovered.is_2d else "切换为二维图层 · 不受摄像机和灯光影响"
+        if hovered.locked:
+            msg = "图层已锁定"
+    elif c.hover == ("motion_blur_master",):
+        msg = "关闭合成运动模糊，保留各图层设置" if p.motion_blur_master else "启用合成运动模糊"
+    elif c.hover[:1] == ("motion_blur",) and (hovered := p.layers.get(c.hover[1])):
+        msg = "运动模糊 · 单击关闭" if hovered.motion_blur else "运动模糊 · 单击开启"
+        if not p.motion_blur_master:
+            msg += "（合成总开关已关闭）"
+        if hovered.locked:
+            msg = "图层已锁定"
     elif c.hover[:1] == ("accept_lights",) and (hovered := p.layers.get(c.hover[1])):
         msg = "受灯光影响 · 单击关闭" if materials.accepts_lights(hovered) else "不受灯光影响 · 单击开启"
         if hovered.locked:

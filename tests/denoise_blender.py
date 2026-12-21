@@ -69,7 +69,8 @@ inverse = read(反转匹配=True)
 assert abs(inverse[left] - out[left]).mean() < 0.001
 assert abs(inverse[right] - src[right]).mean() < 0.001
 assert "样本 1" not in visible()
-extent = p.row.obj.get("bae_size")
+# p.image replaces the original object below. Keep values, not a freed ID array.
+extent = tuple(p.row.obj["bae_size"])
 sample = read(
     查看模式=2,
     样本选择=2,

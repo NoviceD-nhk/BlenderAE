@@ -134,10 +134,12 @@ def remember(row, *, label=""):
 
 def migrate():
     """Older project files only kept a reference on each layer."""
-    from . import compositions, levels
+    from . import compositions, filter_loop, levels
 
     for scene in list(scenes()):
         for row in scene.bae.layers:
+            if row.managed and row.obj and row.obj.active_material:
+                filter_loop.upgrade(row.obj)
             if row.obj and levels.LEVEL not in row.obj and levels.present(row):
                 levels.ensure(row.obj)
                 if row.source:

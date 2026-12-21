@@ -5,11 +5,53 @@ A drop has one target. Double-click and Repeat use the selected layers.
 Keep stable layer IDs throughout, as a preset can create a new object.
 """
 
+from functools import lru_cache
+
 import bpy
 
 from . import canvas, catalog, engine, fx_stack, materials, model, workspace
 
 recent = {}
+
+
+@lru_cache(maxsize=2)
+def quick_items(adjusting):
+    """Keep the enum strings alive while Blender owns the search popup."""
+    from .adjustment import PRESETS
+
+    # Use the same effect IDs as the panel. NOISE already has a catalog entry.
+    items = []
+    records = catalog.search("EFFECT")
+    for index, effect in enumerate(records):
+        code = effect.code
+        kind = catalog.FX.get(code)
+        if adjusting and kind not in PRESETS:
+            continue
+        names = [effect.label, effect.alias]
+        if kind in PRESETS:
+            names.append(PRESETS[kind][1])
+        # Blender ranks short standalone words ahead of partial matches.
+        # Keep VR qualified in Chinese, but allow both "VR 模糊" and "VR Blur".
+        if effect.category == "沉浸式视频":
+            names = [effect.alias, effect.label.replace("VR ", "VR"), effect.category]
+        elif code == "E19.04":
+            names.append(effect.category)  # Distinguish Posterize Time from Posterize.
+        title = "   ".join(dict.fromkeys(names))
+        items.append((code, title, effect.category, "SHADERFX", index))
+    library = PRESETS if adjusting else materials.LIBRARY
+    extra = ("CUSTOM", "BLOOM", "GAMMA", "FINE", "CLOUD")
+    for index, kind in enumerate(extra, len(records)):
+        if kind not in library:
+            continue
+        category, label, _ = library[kind]
+        english = kind.title()
+        if kind in {"FINE", "CLOUD"}:
+            english = "Fractal Noise · " + english
+        items.append((kind, label + "   " + english, category, "SHADERFX", index))
+    # Empty searches start on familiar effects. Keep the numeric IDs stable.
+    first = ("E02.11", "E17.16", "E15.08", "E13.02", "E06.18", "E06.24", "E06.20")
+    items.sort(key=lambda item: first.index(item[0]) if item[0] in first else len(first))
+    return items
 
 
 def clear(p):

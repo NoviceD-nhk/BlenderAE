@@ -7,6 +7,8 @@ orientation, snapping, undo, multi-object transform and Auto Keying settings.
 """
 
 import bpy
+from math import atan2, cos, pi, sin, tau
+from mathutils import Vector
 
 from . import model
 
@@ -20,7 +22,8 @@ _pending_shading = set()
 
 def native_pointer(ctx):
     p = ctx.scene.bae
-    return p.pointer in NATIVE_POINTERS and not p.tool
+    row = model.active(ctx.scene)
+    return p.pointer in NATIVE_POINTERS and not p.tool and not (row and row.is_2d)
 
 
 def orientation(scene, row):
@@ -51,7 +54,7 @@ def configure(ctx, area):
     enabled = bool(p.show_handles and not p.tool and row and row.obj and not row.locked
                    and row.selected and row.kind != "SOUND" and row.enabled
                    and row.first <= ctx.scene.frame_current < row.end)
-    mode = MODE.get(p.pointer) if enabled else None
+    mode = MODE.get(p.pointer) if enabled and not row.is_2d else None
     space = area.spaces.active
     free_view = space.region_3d.view_perspective != "CAMERA"
     # Blender 5.3's rendered camera view can omit the native transform pass.
@@ -127,3 +130,82 @@ def configure(ctx, area):
 def release(scene):
     if scene and scene.session_uid in _saved_orientation:
         orientation(scene, None)
+
+
+COLORS = ("ff6365", "8ad44f", "449eff")
+RADIUS = 29
+LENGTH = 55
+EDGE = "12171cd5"
+
+
+def direction(angle):
+    return Vector((cos(angle), sin(angle)))
+
+
+def layout(ctx, row, center):
+    from . import layer_space
+    if not row.is_2d:
+        return [], [], {}
+    view = layer_space.to_view(ctx)
+    axes = [view.col[i].xyz.normalized() for i in (0, 1)]
+    dirs = [direction(0), direction(pi / 2)]
+    arcs = {2: (pi / 4, 0.68)}
+    if row.kind not in model.CARDS:
+        arcs.update({0: (pi * 1.50, 0.55), 1: (pi, 0.55)})
+    return dirs, axes, arcs
+
+
+def pick(c, xy):
+    data = getattr(c, "transform_gizmo", None)
+    if not data:
+        return ()
+    uid, center, dirs, _, arcs, movable = data
+    delta = (xy - center) / c.scale
+    if movable:
+        for i, d in enumerate(dirs):
+            along = d.dot(delta)
+            if 10 <= along <= LENGTH + 9 and abs(d.x * delta.y - d.y * delta.x) < (
+                6 if along > LENGTH - 13 else 4.5
+            ):
+                return ("axis_move", i, uid)
+    if abs(delta.length - RADIUS) <= 5:
+        angle = atan2(delta.y, delta.x)
+        for i, (mid, sweep) in arcs.items():
+            if abs((angle - mid + pi) % tau - pi) <= sweep + 0.055:
+                return ("axis_rotate", i, uid)
+    return ()
+
+
+def draw(c, ctx, row, center, active):
+    if not row.is_2d:
+        return
+    dirs, world, arcs = layout(ctx, row, center)
+    move = ctx.scene.bae.pointer in {"SELECT", "MOVE"}
+    if not row.is_2d and row.obj.rotation_mode in {"QUATERNION", "AXIS_ANGLE"}:
+        arcs = {}
+    c.transform_gizmo = (row.name, center, dirs, world, arcs, move)
+    hot = active or c.hover
+
+    def pt(v):
+        return c.coords(*(center + v * c.scale))
+
+    for i, (mid, sweep) in arcs.items():
+        bright = hot[:2] == ("axis_rotate", i)
+        color = "ffffff" if bright else COLORS[i]
+        path = [pt(direction(mid + sweep * (j / 10 - 1)) * RADIUS) for j in range(21)]
+        c.polyline(path, EDGE, 3.3)
+        c.polyline(path, color, 2.35 if bright else 1.6)
+    if move:
+        for i, v in enumerate(dirs):
+            bright = hot[:2] == ("axis_move", i)
+            color = "ffffff" if bright else COLORS[i]
+            side = Vector((-v.y, v.x))
+            tip = v * LENGTH
+            for tint, margin in ((EDGE, 0.95), (color, 0)):
+                c.line(*pt(v * 7), *pt(tip - v * 7), tint, 1.85 + margin * 2)
+                base = tip - v * (10 + margin)
+                normal = side * (3.65 + margin)
+                c.polygon([pt(tip + v * margin), pt(base - normal), pt(base + normal)], tint)
+            x, y = pt(tip + v * 8)
+            c.label(x + 0.75, y + 0.75, "XYZ"[i], EDGE, 10.5, align="CENTER")
+            c.label(x, y, "XYZ"[i], color, 10.5, align="CENTER")

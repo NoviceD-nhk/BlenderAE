@@ -216,6 +216,12 @@ def _hex_rgba(h):
 def rgba(h):
     if isinstance(h, str) and h.startswith("@"):
         name = h[1:]
+        # Upstream controls use an appended 8-bit opacity (e.g. BLUE + "60").
+        # Resolve it after the theme token so the live theme still determines RGB.
+        if name not in _FALLBACK and name[:-2] in _FALLBACK:
+            base = name[:-2]
+            rgb = _palette.get(base) or _hex_rgba(_FALLBACK[base])
+            return (*rgb[:3], int(name[-2:], 16) / 255.0)
         return _palette.get(name) or _hex_rgba(_FALLBACK[name])
     return _hex_rgba(h)
 
@@ -472,13 +478,17 @@ class Canvas:
             self.hit(x - 8, y - 9, 16, 18, *cmd)
 
     def search(self, x, y, w, text, scope="search"):
-        self.rounded(x, y, w, 18, ACCENT if self.hover == (scope,) else WIDGET_EDGE, 3)
+        line = typing.get("line") if typing.get("area") == self.id and typing.get("cmd") == (scope,) else None
+        self.rounded(x, y, w, 18, ACCENT if line or self.hover == (scope,) else WIDGET_EDGE, 3)
         self.rounded(x + 0.8, y + 0.8, w - 1.6, 16.4, FIELD, 2.5)
         self.icon(x + 10, y + 9, "VIEWZOOM", DIM, 12)
         self.polygon(((x + 15, y + 10), (x + 21, y + 10), (x + 18, y + 13)), DIM)
         self.hit(x, y, w, 18, scope)
-        if text:
+        if line:
+            line.draw(self, x + 25, y + 8.5, max(0, w - 46))
+        elif text:
             self.label(x + 25, y + 8.5, text, TEXT, 10.5, w - 45)
+        if text:
             self.iconbtn(x + w - 19, y, 18, 18, "X", "clear", scope, col=DIM, size=11)
 
     def tab(self, x, y, w, name, active, *cmd):

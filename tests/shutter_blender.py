@@ -143,7 +143,7 @@ s.camera.location.x = 0
 test.motion_blur = False
 layer_stack.sync(s)
 assert not layer_stack.current(s)
-cube = engine.create(s, "CUBE", "运动矢量")
+cube = engine.create(s, "CUBE", "三维图层")
 keys(cube.obj)
 cube.motion_blur = True
 layer_stack.sync(s)
@@ -171,4 +171,16 @@ s.bae.motion_blur_master = True
 layer_stack.sync(s)
 assert s.render.use_motion_blur and s.eevee.motion_blur_steps == 3
 assert motion_blur.TAG not in s
+
+# Once saved, the render must rely on native view-layer switches alone.
+ba.unregister()
+bpy.ops.wm.open_mainfile(filepath=project, use_scripts=False)
+s = bpy.context.scene
+assert not hasattr(bpy.types.Scene, "bae")
+assert [v.use_motion_blur for v in s.view_layers if v.use] == [True, False]
+measure(render(7), "native static", False)
+measure(render(10), "native motion")
+measure(render(13), "native stop", False)
+s.render.motion_blur_shutter = 0.25
+assert 7 < soft(render(10), 72) < 19
 print("SHUTTER PASS", flush=True)

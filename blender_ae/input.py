@@ -77,6 +77,9 @@ def keyboard(ctx, event):
         return ("viewer", "TEXT")
     if k == "F" and inline.primary(event) and not event.shift and not event.alt:
         return ("layer_search" if workspace.role(ctx.area) == "TIME" else "search",)
+    if event.oskey and not event.ctrl:
+        # Let Blender handle native Command shortcuts such as undo and save.
+        return None
     if k in {"A", "P", "S", "R", "T", "M", "L", "F"} and event.alt and event.shift and not event.ctrl:
         return ("prop_key", {"M": "H", "L": "D"}.get(k, k))
     if k in {"SLASH", "NUMPAD_SLASH"} and event.ctrl:

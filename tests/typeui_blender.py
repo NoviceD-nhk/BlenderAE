@@ -83,6 +83,19 @@ def run():
     yield from press("RET", loc, ctrl=True)
     assert C.mode == "OBJECT" and model.active(s).title == "替换"
     print("OK type caret and double-click in composition", flush=True)
+    yield from press("T", loc, oskey=True, shift=True, alt=True)
+    assert C.mode == "EDIT_TEXT"
+    yield from type_text(loc, "Mac")
+    yield from press("RET", loc, oskey=True)
+    assert C.mode == "OBJECT" and model.active(C.scene).title == "Mac"
+    added = model.active(C.scene).name
+    yield from press("Z", loc, ctrl=True)
+    yield 0.3
+    assert added not in C.scene.bae.layers
+    yield from press("Z", loc, ctrl=True, shift=True)
+    yield 0.3
+    assert C.scene.bae.layers[added].obj.data.body == "Mac"
+    print("OK Command shortcuts and undo", flush=True)
     assert not paint.errors, paint.errors
     print("TYPEUI PASS", flush=True)
 

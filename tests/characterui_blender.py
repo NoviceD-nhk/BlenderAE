@@ -44,7 +44,9 @@ def run():
             break
         yield 0.06
     assert fonts._reading is None
-    query = next((q for q in ("黑体", "苹方", "Arial", "DejaVu") if fonts.matches(q)), "")
+    faces = [(Path(k).name.casefold(), v) for k, v in fonts._items.items() if not k.startswith("id:")]
+    assert len(faces) == len(set(faces))
+    query = next((q for q in ("微软雅黑", "苹方", "Arial", "DejaVu", "黑体") if fonts.matches(q)), "")
     assert query, "需要安装一种测试字体"
     yield from type_text(xy, query)
     assert p.font_filter == query
@@ -64,6 +66,10 @@ def run():
     assert not p.font_picker and not canvas.typing and source.inputs["Font"].default_value == data.font
     if not key.startswith("id:"):
         assert Path(bpy.path.abspath(data.font.filepath)).samefile(key)
+    if not choice.startswith("id:"):
+        assert bpy.ops.bae.load_font(uid=uid, filepath=choice) == {"FINISHED"}
+        assert Path(bpy.path.abspath(data.font.filepath)).samefile(choice)
+        assert source.inputs["Font"].default_value == data.font
     yield from gesture(hit(("type_align", uid, "LEFT"), "RIGHT"))
     assert data.align_x == "LEFT" and source.inputs["Align X"].default_value == "Left"
     yield from gesture(hit(("clock", uid, "text:size"), "RIGHT"))
@@ -86,7 +92,13 @@ def run():
     assert data.body == "XYZ" == source.inputs["String"].default_value
     s.frame_set(48)
     C.view_layer.update()
-    assert len(row.obj.evaluated_get(C.evaluated_depsgraph_get()).bound_box) == 8
+    evaluated = row.obj.evaluated_get(C.evaluated_depsgraph_get())
+    mesh = evaluated.to_mesh()
+    try:
+        assert mesh and len(mesh.vertices) > 0
+        assert all(fc.driver.is_valid for fc in source.id_data.animation_data.drivers)
+    finally:
+        evaluated.to_mesh_clear()
     assert not paint.errors, paint.errors
     print("CHARACTERUI PASS", flush=True)
 

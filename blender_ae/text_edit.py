@@ -88,9 +88,10 @@ def over_view(area, event):
     return 0 <= x < region.width and 0 <= y < region.height
 
 
-def outside_key(event):
-    # A double click leaves the mouse over the timeline. Keep keyboard input
-    # routed to this edit session without warping the user's pointer.
+def edit_key(event):
+    # Route keyboard edits through the same modal operator in both panels.
+    # Passing individual keystrokes to the viewport would put native edit-mode
+    # steps on the main undo stack and reopen edit mode after confirmation.
     k, ctrl = event.type, inline.primary(event)
     if k == "RET":
         bpy.ops.font.line_break()
@@ -278,9 +279,15 @@ class BAE_OT_type(bpy.types.Operator):
                 cmd = c.find(*c.coords(event.mouse_x - reg.x, event.mouse_y - reg.y))
                 if cmd in {("type_done",), ("type_cancel",)}:
                     return self.end(ctx, area, cancel=cmd == ("type_cancel",))
-        if inside or k.startswith("TIMER") or k in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
+        if k.startswith("TIMER") or k in {"MOUSEMOVE", "INBETWEEN_MOUSEMOVE"}:
             return {"PASS_THROUGH"}
         if event.value == "PRESS" or k == "TEXTINPUT":
+            if inside and not (
+                event.unicode or k in {"SPACE", "RET", "BACK_SPACE", "DEL", "HOME", "END"}
+                or k.endswith("_ARROW") or inline.primary(event) and k in {"A", "X", "C", "V", "Z", "Y"}
+            ):
+                return {"PASS_THROUGH"}
             with ctx.temp_override(area=area, region=workspace.region(area)):
-                outside_key(event)
-        return {"RUNNING_MODAL"}
+                edit_key(event)
+            return {"RUNNING_MODAL"}
+        return {"PASS_THROUGH"} if inside else {"RUNNING_MODAL"}

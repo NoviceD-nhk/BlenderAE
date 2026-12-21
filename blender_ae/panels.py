@@ -142,7 +142,8 @@ def draw_right(c, ctx):
                     )
                 y += 19
         show = "dock:preview" not in folded and h - y > 202
-        y = section(c, y, "预览", "dock:preview", show)
+        if not text or h - y >= 168:
+            y = section(c, y, "预览", "dock:preview", show)
         if show:
             x = max(12, min(39, w * 0.16))
             for n, (icon, cmd) in enumerate(
@@ -165,7 +166,7 @@ def draw_right(c, ctx):
 
             align_panel(c, section(c, y, "对齐", "dock:align", True))
             return
-        if not compact or h > 304:
+        if (not compact or h > 304) and end - y >= 108:
             section(c, end, "对齐", "dock:align", aligned)
             if aligned:
                 from .motion import align_panel
@@ -254,10 +255,15 @@ def draw_right(c, ctx):
     ]
     if c.sample_open:
         y = previews.detail(c, y, groups, p, state)
-    c.top, c.bottom = y, (h if area else end) - 19
+    bottom = h if area else end
+    show_footer = bottom - y >= 54
+    c.top, c.bottom = y, max(y, bottom - (19 if show_footer else 0))
     selected = set(p.library_chosen.split("|")) & set(c.library_order)
     line = 17.8
-    total = sum(18 + (0 if closed(cat) else line * len(items)) for cat, items in groups.items())
+    # A short panel with the character controls open still needs clickable
+    # results. Matching categories are already expanded while searching.
+    heading = 0 if query and c.bottom - c.top < 76 else 18
+    total = sum(heading + (0 if closed(cat) else line * len(items)) for cat, items in groups.items())
     maximum = max(0, total - (c.bottom - c.top))
     scroll = min(p.library_scroll, maximum)
     y -= scroll
@@ -266,7 +272,7 @@ def draw_right(c, ctx):
     for cat, items in groups.items():
         opened = not closed(cat)
         tint = CATEGORY_COLORS.get(cat, ui.MODIFIER if area else DIM)
-        if y >= c.top - 6 and y + 14 < c.bottom + 2:
+        if heading and y >= c.top - 6 and y + 14 < c.bottom + 2:
             cmd = ("fold", fold_key(cat))
             if c.hover == cmd:
                 c.rect(0, y, edge, 18, ui.HOVER)
@@ -276,7 +282,7 @@ def draw_right(c, ctx):
             c.label(edge - 6, y + 8.9, str(len(items)), QUIET, 9.5, align="RIGHT")
             if not query:
                 c.hit(0, y, edge, 18, *cmd)
-        y += 18
+        y += heading
         if not opened:
             continue
         for key, name, symbol in items:
@@ -347,6 +353,8 @@ def draw_right(c, ctx):
     upper, base = c.top, c.bottom
     c.top, c.bottom = 0, h
     c.scrollbar(w - 6, upper, base - upper, scroll, maximum)
+    if not show_footer:
+        return
     c.rect(0, base, w, 0.7, "181818")
     if area:
         c.label(10, base + 9.5, "单击或拖入节点编辑器", DIM, 9.9, w - 16)

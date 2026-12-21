@@ -18,6 +18,7 @@ SUFFIXES = {".ttf", ".ttc", ".otf", ".otc"}
 _names = {}
 _items = {}
 _reading = None
+_ready = False
 HEIGHT = 20
 
 
@@ -84,7 +85,14 @@ def paths():
 
 def catalog():
     _items.clear()
+    seen = set()
     for key, aliases in sorted(_names.items(), key=lambda pair: pair[1][0].casefold()):
+        # The same face can be installed for all users and for this user.
+        # Keep distinct weights, alternate filenames and collections.
+        face = (Path(key).name.casefold(), aliases)
+        if face in seen:
+            continue
+        seen.add(face)
         _items[key] = aliases
     for f in bpy.data.fonts:
         path = bpy.path.abspath(f.filepath, library=f.library)
@@ -94,7 +102,7 @@ def catalog():
 
 
 def read_batch():
-    global _reading
+    global _reading, _ready
     deadline = time.perf_counter() + 0.007
     for path in _reading:
         try:
@@ -105,13 +113,15 @@ def read_batch():
         if time.perf_counter() >= deadline:
             return 0.02
     _reading = None
+    _ready = True
     catalog()
     workspace.redraw()
 
 
 def warm(refresh=False):
-    global _reading
-    if refresh or not _names and _reading is None:
+    global _reading, _ready
+    if refresh or (not _ready and _reading is None):
+        _ready = False
         _reading = paths()
         if refresh:
             _names.clear()
@@ -120,10 +130,11 @@ def warm(refresh=False):
 
 
 def reset():
-    global _reading
+    global _reading, _ready
     if bpy.app.timers.is_registered(read_batch):
         bpy.app.timers.unregister(read_batch)
     _reading = None
+    _ready = False
     _names.clear()
     _items.clear()
     matches.cache_clear()

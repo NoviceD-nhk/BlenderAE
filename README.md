@@ -6,6 +6,8 @@
 
 [下载安装包](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.2.2/blender_ae-0.1.2.2.zip) · [更新说明](https://github.com/NoviceD-nhk/BlenderAE/releases/tag/v0.1.2.2) · [空白合成](docs/空白合成.png) · [可编辑示例](docs/工作区.png) · [边角定位](docs/边角定位.png) · [投影控件](docs/投影.png) · [AE 与 Blender 的实渲对照](docs/图层效果实测.html)
 
+源码版已加入[面板内搜索](#直接对图层加效果)、[快速改字和换字体](#编辑文字与选择字体)、[逐层运动模糊](#时间轴上的运动模糊)。上面的 v0.1.2.2 发布包尚未包含这些改动。
+
 ## 安装与启动
 
 **安装扩展**　下载 [blender_ae-0.1.2.2.zip](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.2.2/blender_ae-0.1.2.2.zip)，保留 ZIP 格式。GitHub 自动生成的 `Source code` 压缩包用于查看和修改源码，不能直接作为 Blender 扩展安装。
@@ -175,7 +177,11 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 ![拖动投影距离，观察透明轮廓下方的阴影](docs/demos/shadow.gif)
 
-打开右侧「效果和预设」，搜索中文名或英文名。双击会应用到所有选中的兼容图层。拖放只应用到落点层。按 Ctrl 依次选择效果，Shift 可以连选，双击所选项一起添加。左侧「效果控件」中点秒表可打帧。调节数量时可以左右拖动数值，点选框切换开关，带三角的参数点开选择。
+单击右侧「效果和预设」里的搜索框，直接输入或粘贴中文名或英文名，结果随输入更新。回车保留筛选，Esc 还原，点 × 清空。鼠标在效果库、项目面板或时间轴内时，Ctrl + F（Mac 用 ⌘ + F）会聚焦对应的搜索框。
+
+![在同一个搜索框里先查高斯模糊，再切换到动画预设查打字机](docs/demos/inline-search.gif)
+
+双击结果会应用到所有选中的兼容图层。拖放只应用到落点层。按 Ctrl 依次选择效果，Shift 可以连选，双击所选项一起添加。左侧「效果控件」中点秒表可打帧。调节数量时可以左右拖动数值，点选框切换开关，带三角的参数点开选择。
 
 - 不选图层时，双击动画预设会按类别在播放头处新建文字、形状、声音或纯色层。双击普通效果时先选择目标。选中多层后遇到不适用的图层，会在时间轴底部提示跳过数量及原因。应用单个 LUT 或任意映射时选一次文件即可，应用后各层可以独立更换。
 - F3 在项目和效果控件间切换。Ctrl + Alt + Shift + E 再次应用最近的效果，Ctrl + Alt + Shift + F 再次应用最近的动画预设。Ctrl + Shift + E 移除所选图层上的图像、声音、表达式控件等效果，保留变换动画、图钉、形状内容、文字动画和 Blender 的普通修改器。Ctrl + Z 一次撤销。参考 [Adobe 效果和预设快捷键](https://helpx.adobe.com/after-effects/desktop/get-started/keyboard-shortcuts/keyboard-shortcuts-reference.html)。
@@ -309,6 +315,17 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 [形状路径、填充和描边](https://helpx.adobe.com/uk/after-effects/desktop/drawing-painting-and-paths/vector-graphics-and-raster-images/overview-shape-layers-paths-vector.html)用 Blender 几何节点重新绘制。动画图案用「进度」控制，时钟用「时间（秒）」控制。图表可逐项改数值，齿轮可改齿数和内孔。文字框可改尺寸，目前需手动与文字对齐。
 
+## 编辑文字与选择字体
+
+![在预览中改字，切换到微软雅黑粗体并拖动字号](docs/demos/type-edit.gif)
+
+- 双击时间轴里的文字层名称、图层条，或用选择工具双击画面里的文字，即可全选改写。只改几个字时，按 Ctrl + T（Mac 用 ⌘ + T）切到文字工具，单击要插入文字的位置。
+- 用文字工具点画面空白处新建文字。Ctrl + Alt + Shift + T（Mac 用 ⌘ + Option + Shift + T）在合成中心新建。回车换行，Ctrl + Enter、⌘ + Return、小键盘回车或「完成」确认，Esc 取消。新建文字层默认用首行命名，手动改名后保留自定义名称。
+- 选中文字层，在右侧「字符」里点击字体名，按中文名、英文名或文件名筛选。按 ↑ ↓ 选择，回车应用。点文件夹可直接选择 TTF、OTF、TTC 或 OTC 文件。字体集合使用 Blender 读取的第一个字形系列。字体文件由本机提供，跨电脑打开时需保留字体或重新选择。
+- 字号和栏宽按合成像素显示，栏宽为 0 时手动换行，调大后按栏宽自动换行。字号、行距、字距、词距和栏宽都可以拖动、输入数值或点秒表打帧。「填充」更改文字颜色。编辑时按 Ctrl + Shift + L、C 或 R 切换左对齐、居中或右对齐，Mac 把 Ctrl 换成 ⌘。
+
+按整层设置字体和排版。快捷操作参考 Adobe 的[创建和编辑文本图层](https://helpx.adobe.com/cn/after-effects/desktop/add-text/create-and-edit-text-layers/creating-editing-text-layers.html)和[字符面板](https://helpx.adobe.com/cn/after-effects/desktop/add-text/formatting-characters-and-paragraphs/formatting-characters-character-panel.html)。
+
 ## 文字动画
 
 | 文字从小到大逐字出现 | 字形沿路径排列和运动 |
@@ -382,6 +399,16 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 例如，给视频设置 200% 伸缩，延长到两倍时长。默认重复原帧。单击这行的胶片列，虚线表示相邻帧混合，再次单击显示实线，表示用像素运动估计中间帧，第三次单击关闭。多选时所有可编辑的视频和 EXR 序列切到同一档。合成总开关关闭后，各层选择保留。
 
 预合成里的视频在内部打开胶片列。两个预合成实例即使播放速度不同，也会分别取帧。这个开关独立于时间扭曲效果。没有独立图层时间的单张图片、文字和三维模型没有帧混合开关。参考 [Adobe 时间伸缩与帧混合说明](https://helpx.adobe.com/after-effects/desktop/animate-in-after-effects/time-stretching-and-time-remapping/time-stretching-time-remapping.html)。
+
+### 时间轴上的运动模糊
+
+![橙色和蓝色方块一起移动，只有打开三圆开关的橙色方块呈现拖影，停止后两者都清晰](docs/demos/layer-motion-blur.gif)
+
+在胶片列右侧，单击图层对应的三个重叠圆点。蓝色表示开启，多选可批量切换，锁定层会跳过。搜索框右边的同形按钮是合成总开关，关闭后保留各层选择。摄像机、灯光、空对象、力场、声音和调整层没有独立画面，不显示可点击的开关。
+
+开启后，只有快门期间发生运动的画面才会产生拖影。可以给位置打两个关键帧，把播放头停在中间，对比开关前后。摄像机或父级移动也能带来相对运动。要处理视频素材内部已经拍下的运动，可使用下面的「像素运动模糊」。参见 [Adobe 运动模糊说明](https://helpx.adobe.com/cn/after-effects/desktop/animate-in-after-effects/assorted-animation-tools/assorted-animation-tools.html)。
+
+最终输出使用 Blender 原生运动模糊和视图层开关。透明混合材质在 EEVEE 的 1 步采样下没有时间采样，插件会为这类图层自动改为 8 步，已有多步设置保持原值。关闭后恢复原设置。摄像机渲染预览根据变换关键帧估算运动，骨骼变形、复杂约束和遮挡以最终渲染为准。
 
 ### 时间扭曲与像素运动
 

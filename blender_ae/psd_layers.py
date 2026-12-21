@@ -142,11 +142,11 @@ class Import:
         r.path = self.path
         r.original_layer_id = item.uid
         top, left, bottom, right = item.rect
-        r.obj.location = (
+        r.obj.location = engine.layer_offset(r.obj, (
             (left + right - self.width) * unit * 0.5,
             (self.height - top - bottom) * unit * 0.5,
             0,
-        )
+        ))
         r.obj["bae_psd_rect"] = item.rect
         r.obj["bae_psd_unit"] = unit
         self.media.append((scene, r.name, item.name))

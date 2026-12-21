@@ -101,6 +101,10 @@ def _run(ctx, cmd):
     p = s.bae
     r = model.active(s)
     t = s.frame_current
+    if op == "track_menu":
+        from . import track_points
+        track_points.show_menu(ctx)
+        return UI
     if op == "pin_remove":
         from . import point_tools
 
@@ -667,7 +671,12 @@ def _run(ctx, cmd):
         finish(ctx)
         return OK
     elif op in {"solid", "adjust"}:
-        bpy.ops.bae.create("INVOKE_DEFAULT", form="ADJUST" if op == "adjust" else "SOLID")
+        bpy.ops.bae.post_add("INVOKE_DEFAULT", kind="ADJUST" if op == "adjust" else "SOLID")
+        return UI
+    elif op == "post_open":
+        from . import postprocess
+        postprocess.open_editor(ctx)
+        return UI
     elif op == "layer_2d" and args:
         from . import layer_space
 
@@ -860,7 +869,22 @@ def _run(ctx, cmd):
         if op == "stack_fold" or (args and str(args[0]).startswith("params:")):
             fx_stack.reveal(ctx, remeasure=True)
     elif op == "camera_view":
+        workspace.toggle_camera(ctx)
+        return UI
+    elif op == "camera_fit":
         workspace.refresh_camera(ctx)
+        return UI
+    elif op == "camera_zoom_menu":
+        def draw(menu, context):
+            layout = menu.layout
+            for pct in (0, 12.5, 25, 50, 100, 200, 400):
+                b = layout.operator("bae.action", text=f"{pct:g}%" if pct else "适应窗口")
+                b.action, b.uid = "camera_zoom_set", str(pct)
+        ctx.window_manager.popup_menu(draw, title="预览缩放")
+        return UI
+    elif op == "camera_zoom_set":
+        workspace.camera_zoom(ctx, float(args[0]))
+        return UI
     elif op in {"tool", "pin", "pen"}:
         from . import point_tools
 

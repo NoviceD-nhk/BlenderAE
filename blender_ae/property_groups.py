@@ -336,9 +336,9 @@ def draw(c, row, g, y, left, tr, graphing):
     hovered = c.hover[:3] == ("time_fx", row.name, g.uid)
     focus = previous.get("time_fx") == (row.id_data.session_uid, row.name)
     active = not top and focus and g.uid in fx_stack.selected(row.id_data.bae, row)
-    text = "101010" if active else ui.TEXT if g.enabled else ui.QUIET
+    text = ui.SELECT_TEXT if active else ui.TEXT if g.enabled else ui.QUIET
     if active or hovered:
-        c.rect(x + 25, y, left - x - 27, ROW - 0.8, ui.PICK if active else ui.HOVER)
+        c.rounded(x + 25, y+1, left - x - 27, ROW - 2, ui.FOCUS if active else ui.HOVER, 2)
     c.arrow(x, cy, g.opened, ui.DIM)
     c.hit(x - 8, y, 17 if not top else left - x, ROW, "branch", row.name, g.uid, g.opened)
     if not top:

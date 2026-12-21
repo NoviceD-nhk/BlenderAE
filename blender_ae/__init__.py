@@ -22,6 +22,7 @@ from . import (
     paint,
     picking,
     point_tools,
+    postprocess,
     text_edit,
     tracking,
     viewer,
@@ -33,6 +34,7 @@ _CLASSES = (
     + agent_bridge.CLASSES
     + dialogs.CLASSES
     + commands.CLASSES
+    + postprocess.CLASSES
     + input.CLASSES
     + [
         text_edit.BAE_OT_type,
@@ -156,6 +158,8 @@ def invalidate(*_):
     canvas.typing.clear()
     canvas.drag.clear()
     canvas.views.clear()
+    canvas.panel_batches.clear()
+    canvas.icons.clear_batches()
     canvas.active_panel = None
     workspace.redraw()
 
@@ -163,7 +167,10 @@ def invalidate(*_):
 def follow_selection():
     global _previous
     ctx = bpy.context
+    from . import gizmo
+
     if not workspace.here(ctx) or ctx.mode != "OBJECT" or not ctx.view_layer:
+        gizmo.release(ctx.scene)
         _previous = None
         return 0.28
     s = ctx.scene
@@ -175,7 +182,8 @@ def follow_selection():
         return 1.0 / max(24, min(60, s.render.fps))
     if canvas.drag or canvas.typing:
         return 0.12
-    if _previous is None or _previous[0] != s.as_pointer() or _previous[2] != len(s.objects):
+    object_count = len(s.objects)
+    if _previous is None or _previous[0] != s.as_pointer() or _previous[2] != object_count:
         try:
             if engine.sync_layout(ctx):
                 workspace.redraw(ctx)
@@ -189,13 +197,17 @@ def follow_selection():
             from . import text_motion
 
             text_motion.sync(ob)
-    sig = (s.as_pointer(), ob.as_pointer() if ob else 0, len(s.objects))
+    sig = (s.as_pointer(), ob.as_pointer() if ob else 0, object_count)
     if ob and (_previous is None or sig[:2] != _previous[:2]) and ob.select_get():
         r = s.bae.layers.get(ob.get("bae_proxy", "")) or native_groups.find(s.bae.layers, ob)
-        if r and not r.locked and r.name != s.bae.focus:
-            model.select(s, r, sync=False)
-            canvas.key_selection.clear()
-            workspace.redraw(ctx)
+        if r and not r.locked:
+            if r.name != s.bae.focus:
+                model.select(s, r, sync=gizmo.native_pointer(ctx) and ob != r.obj)
+                canvas.key_selection.clear()
+                workspace.redraw(ctx)
+            elif gizmo.native_pointer(ctx) and ob != r.obj:
+                model.sync_view(s)
+                workspace.redraw(ctx)
     _previous = sig
     return 0.12
 

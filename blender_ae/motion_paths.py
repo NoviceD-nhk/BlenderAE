@@ -51,7 +51,8 @@ def burst(s, count=12, radius=1.0, lifetime=0.65, stroke=0.04, color=PALE, name=
         else Vector((0, 0, 0))
     )
     r = engine.create(s, "RECT", name, color=color, first=start, duration=max(1, s.frame_end + 1 - start))
-    r.obj.location = center
+    if source and source.obj and source.kind not in {"CAMERA", "LIGHT", "SOUND"}:
+        r.obj.location = center
     g = Pen("放射线", "MOTION_BURST")
     p = g.parameter
     dt = g.time()
@@ -151,7 +152,7 @@ def trace(s, interval=1, tail=0.75, stroke=0.028, color=PALE, name="运动轨迹
         raise ValueError("请先选择位置发生变化的图层")
     ids = []
     for title, first, end, step, points in paths:
-        r = engine.create(s, "RECT", name + " · " + title, color=color, first=first, duration=end - first)
+        r = engine.create(s, "RECT", name + " · " + title, color=color, first=first, duration=end - first, align_camera=False)
         ids.append(r.name)
         mesh = r.obj.data
         mesh.clear_geometry()

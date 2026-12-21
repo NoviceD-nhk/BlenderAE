@@ -161,7 +161,7 @@ class BAEProject(bpy.types.PropertyGroup):
     zoom: FloatProperty(default=1.0, min=1, max=4096)
     view_start: FloatProperty()
     scroll: IntProperty(min=0)
-    split: FloatProperty(default=0.44, min=0.23, max=0.68)
+    split: FloatProperty(default=0.31, min=0.15, max=0.68)
     tab: StringProperty(default="PROJECT")
     fx_owner: StringProperty(options={"SKIP_SAVE"})
     fx_focus: StringProperty(options={"SKIP_SAVE"})

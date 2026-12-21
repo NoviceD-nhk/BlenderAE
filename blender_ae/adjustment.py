@@ -104,7 +104,11 @@ def region(row):
         return True
     if len(obj.modifiers) > 1:
         return True
-    if any(abs(v) > 1.0e-6 for v in (*obj.location, *obj.rotation_euler)):
+    location = obj.get("bae_plane_location", (0.0, 0.0, 0.0))
+    rotation = obj.get("bae_plane_rotation", (0.0, 0.0, 0.0))
+    if any(abs(v - base) > 1.0e-6 for v, base in zip(obj.location, location)):
+        return True
+    if any(abs(v - base) > 1.0e-6 for v, base in zip(obj.rotation_euler, rotation)):
         return True
     if any(abs(v - 1) > 1.0e-6 for v in obj.scale):
         return True

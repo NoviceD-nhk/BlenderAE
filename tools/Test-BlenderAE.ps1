@@ -71,7 +71,7 @@ try {
     & "$PSScriptRoot\Build-BlenderAE.ps1" -Executable $blender
     python -B -m unittest discover -s tests -p 'test_*.py' -v
     if ($LASTEXITCODE -ne 0) { throw '时间换算未通过' }
-    foreach ($name in @('core','nesting','media','depth','cmyk','psdpath','arms','pen','precision','folders','psdupdate','deform','puppet','dock','motionvalues','motionpresets','motionlinks','motionpaths','motionart','dockfocus','dockcolor','blending','modes','clipping','matte','native','lights','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','stackperf','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','optical','artmotion','framemix','colorfx','pixels','photometry','artstats','immersive','generators','flowfx','wipes','paths','maskfx','smear','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','drivers','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','borders','rolling','objective','camera','cineware','projected','collapsed','multistage','audiotime','retime','mapclock','project','levels','keys','layers','effectmask','adfx','graph','basic_color','tonal','curves','lumetri','grade','secondary','multi','geomclip','cliptest','profiles','keylight','keymasks','spill','refine','denoise','adjustgrain')) {
+    foreach ($name in @('core','nesting','media','depth','cmyk','psdpath','arms','pen','precision','folders','psdupdate','deform','puppet','dock','motionvalues','motionpresets','motionlinks','motionpaths','motionart','dockfocus','dockcolor','blending','modes','clipping','matte','native','lights','cameraplane','adjustment','adjuststack','physics','catalog','looks','layerfx','filters','stack','stackperf','text','fractal','audio','signal','vector','expressions','warp','references','photo','lettering','perspective','creative','temporal','optical','artmotion','framemix','colorfx','pixels','photometry','artstats','immersive','generators','flowfx','wipes','paths','maskfx','smear','flatmedia','flatstack','ink','fill','enhance','grain','exr','markers','trim','behavior','drivers','text_art','text_blur','text_ranges','text_tracks','weather','water','fragments','shatter','hair','particles','foam','playground','tracking','borders','rolling','objective','camera','cineware','projected','collapsed','multistage','audiotime','retime','mapclock','project','levels','keys','layers','effectmask','adfx','graph','basic_color','tonal','curves','lumetri','grade','secondary','multi','geomclip','cliptest','profiles','keylight','keymasks','spill','refine','denoise','adjustgrain')) {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
@@ -81,7 +81,10 @@ try {
     Invoke-BlenderAECheck -Name 'righelpers' -Expected 'RIGHELPERS PASS'
     Invoke-BlenderAECheck -Name 'receivelight' -Expected 'RECEIVELIGHT PASS'
     Invoke-BlenderAECheck -Name 'agent' -Expected 'AGENT PASS'
+    Invoke-BlenderAECheck -Name 'nativepost_render' -Expected 'NATIVE_POST_RENDER PASS'
     if (-not $SkipUI) {
+        Invoke-BlenderAECheck -Name 'nativepost_ui' -Expected 'NATIVE_POST_UI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'nativepost_split' -Expected 'NATIVE_POST_SPLIT PASS' -Interactive
         Invoke-BlenderAECheck -Name 'entry' -Expected 'ENTRY PASS' -Interactive
         Invoke-BlenderAECheck -Name 'workspace' -Expected 'WORKSPACE PASS' -Interactive
         Invoke-BlenderAECheck -Name 'startup' -Expected 'STARTUP PASS' -Interactive
@@ -96,6 +99,7 @@ try {
         Invoke-BlenderAECheck -Name 'nativegroupsui' -Expected 'NATIVEGROUPSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'parentwire' -Expected 'PARENTWIRE PASS' -Interactive
         Invoke-BlenderAECheck -Name 'axisview' -Expected 'AXISVIEW PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'cameratoggle' -Expected 'CAMERA_TOGGLE PASS' -Interactive
         Invoke-BlenderAECheck -Name 'nullview' -Expected 'NULLVIEW PASS' -Interactive
         Invoke-BlenderAECheck -Name 'viewshading' -Expected 'VIEWSHADING PASS' -Interactive
         Invoke-BlenderAECheck -Name 'lightui' -Expected 'LIGHTUI PASS' -Interactive
@@ -107,6 +111,8 @@ try {
         Invoke-BlenderAECheck -Name 'keyview' -Expected 'KEYVIEW PASS' -Interactive
         Invoke-BlenderAECheck -Name 'trackui' -Expected 'TRACKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'motionui' -Expected 'MOTIONUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'motionlayout' -Expected 'MOTIONLAYOUT PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'nativeui_perf' -Expected 'NATIVE_UI_PERFORMANCE_PASS' -Interactive
         Invoke-BlenderAECheck -Name 'grainui' -Expected 'GRAINUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'tonalui' -Expected 'TONALUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'curvesui' -Expected 'CURVESUI PASS' -Interactive

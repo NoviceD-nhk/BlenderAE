@@ -26,7 +26,6 @@ def chinese():
     view.use_translate_new_dataname = True
     view.show_area_handle = False
     view.show_splash = False
-    settings.themes[0].user_interface.editor_border = (0.078, 0.078, 0.078)
     translations = {
         "Layout": "布局",
         "Modeling": "建模",

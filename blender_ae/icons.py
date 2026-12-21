@@ -2,7 +2,7 @@
 """Batched Blender UI symbols. Source artwork © Blender Authors, see tools/bake_icons.py."""
 
 import zlib
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from pathlib import Path
 
 import gpu
@@ -12,6 +12,11 @@ texture = None
 shader = None
 cells = {}
 scale_key = None
+_icon_batches = OrderedDict()
+
+
+def clear_batches():
+    _icon_batches.clear()
 
 LAYER = {
     "CAMERA": "UI_CAMERA",
@@ -214,6 +219,7 @@ def init():
     from . import symbols
 
     cells.clear()
+    clear_batches()
     masks_ui, symbols_uv, sizes = symbols.raster(np, scale)
     height = 540 + len(masks_ui)
     text, bits = (Path(__file__).with_name("icons.dat")).read_bytes().split(b"\n", 1)
@@ -288,24 +294,41 @@ def init():
     scale_key = scale
 
 
-def draw(commands):
+def draw(commands, cache_key=None):
     if not commands:
         return
     init()
+    entry = _icon_batches.get(cache_key) if cache_key is not None else None
+    if entry is not None and entry[0] == commands:
+        _icon_batches.move_to_end(cache_key)
+        batches = entry[1]
+    else:
+        batches = _build_batches(commands)
+        if cache_key is not None:
+            _icon_batches[cache_key] = (commands, batches)
+            _icon_batches.move_to_end(cache_key)
+            while len(_icon_batches) > 16:
+                _icon_batches.popitem(last=False)
+    shader.bind()
+    shader.uniform_sampler("image", texture)
+    for tint, batch in batches:
+        shader.uniform_float("color", tint)
+        batch.draw(shader)
+
+
+def _build_batches(commands):
     by_color = defaultdict(lambda: ([], []))
     for name, x, y, r, b, color in commands:
         pos, uv = by_color[color]
         u, v, s, t = cells.get((name, r - x)) or cells.get(name, cells["NODE"])
         pos.extend(((x, y), (x, b), (r, b), (x, y), (r, b), (r, y)))
         uv.extend(((u, v), (u, t), (s, t), (u, v), (s, t), (s, v)))
-    shader.bind()
-    shader.uniform_sampler("image", texture)
-    for tint, (pos, uv) in by_color.items():
-        shader.uniform_float("color", tint)
-        batch_for_shader(shader, "TRIS", {"pos": pos, "texCoord": uv}).draw(shader)
+    return [(tint, batch_for_shader(shader, "TRIS", {"pos": pos, "texCoord": uv}))
+            for tint, (pos, uv) in by_color.items()]
 
 
 def shutdown():
     global shader, texture
     texture = shader = None
+    clear_batches()
     cells.clear()

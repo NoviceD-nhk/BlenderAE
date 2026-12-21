@@ -192,6 +192,9 @@ def sync(scene, parts):
     if bpy.app.background:
         return
     wanted = {key(p): p for p in parts if p.mode == "ADJUST"}
+    if parts:
+        from . import postprocess
+        wanted.update({key(p): p for p in postprocess.preview_parts(scene, include_disabled=True)})
     if not wanted and not scene.get(GROUP):
         return
     if GROUP not in scene:

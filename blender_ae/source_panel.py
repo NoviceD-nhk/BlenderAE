@@ -98,10 +98,10 @@ def draw(c, ctx):
         namecol = min(size - tag - 42, w * 0.565)
         marker = namecol + tag
         kind = marker + 4
-    c.rect(0, y, w, 17, "282828")
+    c.rect(0, y, w, 17, ui.RULER)
     for x in (8, namecol, marker, size):
         if x < w:
-            c.rect(x, y + 3, 0.7, 11, "131313")
+            c.rect(x, y + 3, 0.7, 11, BORDER)
     if not compact:
         c.icon((namecol + marker) / 2, y + 8.5, "UI_LABEL", DIM, 12.3)
     for key, label, l, r in (
@@ -112,7 +112,7 @@ def draw(c, ctx):
         if r - l < 27:
             continue
         if c.hover == ("source_sort", key):
-            c.rect(l, y + 1, r - l, 15, "353535")
+            c.rect(l, y + 1, r - l, 15, ui.HOVER)
         c.label(l + 4, y + 8.5, label, DIM, 10.7, r - l - 5)
         if p.project_sort.lstrip("-") == key:
             xx = r - 7
@@ -130,10 +130,9 @@ def draw(c, ctx):
             cmd = ("source", item.uid)
             active = item.uid in selected
             if active or c.hover == cmd:
-                c.rect(0, y, w - 4, HEIGHT - 0.5, "353535")
-                c.rect(3, y, namecol - 4, HEIGHT - 0.5, ui.PICK if active else ui.HOVER)
+                c.rect(0, y, w - 4, HEIGHT - 0.5, ui.FOCUS if active else ui.HOVER)
             cy = y + HEIGHT * 0.5
-            col = "1b1b1b" if active else TEXT
+            col = ui.SELECT_TEXT if active else TEXT
             folder = item.kind == "FOLDER"
             tint = "a99b82" if item.scene else (model.LABELS.get(item.kind, ("", "908979"))[1])
             x = 13 + min(level * 11, max(0, namecol - 69))
@@ -141,7 +140,7 @@ def draw(c, ctx):
                 c.arrow(x - 4, cy, "bin:" + item.uid not in folded, col)
                 x += 10
             glyph = "FILE_FOLDER" if folder else icons.LAYER.get(item.kind, "FILE_IMAGE")
-            c.icon(x, cy, glyph, "282828" if active else DIM, 12.8)
+            c.icon(x, cy, glyph, ui.SELECT_TEXT if active else DIM, 12.8)
             if item.scene:
                 for k, clr in enumerate(("c46262", "6b965d", "6487ab")):
                     c.rect(x - 4 + k * 2.5, cy - 2.2, 2.4, 4.7, clr)
@@ -149,8 +148,8 @@ def draw(c, ctx):
             if not compact:
                 c.rect((namecol + marker) / 2 - 4.5, y + 4, 9, 9, tint)
                 if item.width and item.height:
-                    c.label(size + 4, cy, f"{item.width}×{item.height}", QUIET, 9.1, w - size - 8)
-            c.label(kind, cy, item.category, DIM, 10.2, size - kind - 2)
+                    c.label(size + 4, cy, f"{item.width}×{item.height}", ui.SELECT_TEXT if active else QUIET, 9.1, w - size - 8)
+            c.label(kind, cy, item.category, ui.SELECT_TEXT if active else DIM, 10.2, size - kind - 2)
             c.hit(0, y, w - 7, HEIGHT, *cmd)
             if folder:
                 c.hit(x - 21, y, 13, HEIGHT, "fold", "bin:" + item.uid)

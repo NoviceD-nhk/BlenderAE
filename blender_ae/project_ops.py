@@ -19,7 +19,7 @@ def press(op, ctx, event, c, cmd):
     return input.start_drag(op, ctx, event, c, cmd, *input.point(ctx, event, c))
 
 
-def target(ctx, event):
+def target(ctx, event, *, final=False):
     scene = ctx.scene
     for a in ctx.screen.areas:
         reg = workspace.region(a)
@@ -31,10 +31,14 @@ def target(ctx, event):
         if a.type == "VIEW_3D":
             from mathutils import Matrix
 
-            from . import viewer
+            from . import engine, viewer
 
+            # No depsgraph evaluation on every source-drag mouse movement.
+            plane = engine.camera_plane(scene, evaluate=final)
             with ctx.temp_override(area=a, region=reg):
-                position = viewer.under(ctx, (px, py), Matrix.Identity(4))
+                position = viewer.under(ctx, (px, py), plane[0].inverted_safe() if plane else Matrix.Identity(4))
+                if position is not None and plane:
+                    position /= plane[1]
             return (
                 "source_place",
                 {"position": tuple(position.xy) if position is not None else (0, 0), "snap": event.shift},
@@ -91,7 +95,7 @@ def move(op, ctx, event):
 def release(op, ctx, event):
     from . import commands
 
-    dest = target(ctx, event) if op.moved else None
+    dest = target(ctx, event, final=True) if op.moved else None
     canvas.drag.clear()
     if not op.moved and op.project_multi:
         project.select(ctx.scene, op.cmd[1])

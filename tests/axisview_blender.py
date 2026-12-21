@@ -1,26 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Exercise all six viewport transform handles, free drag, animation and pin mode on an image."""
-
+"""Native transform gizmo integration and real event-based transform regression."""
 import runpy
 import sys
 import traceback
 from pathlib import Path
 
 import bpy
+from mathutils import Vector
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "tests"))
 runpy.run_path(str(root / "tools/launch.py"))
-from ui_events import WORK, gesture, hit, press
-
-from blender_ae import (
-    animation,
-    canvas,
-    engine,
-    model,
-    paint,
-    workspace,
-)
+from ui_events import WORK, event, gesture, hit
+from blender_ae import animation, engine, gizmo, model, paint, toolbar, viewer, workspace, layer_stack
 
 C = bpy.context
 
@@ -29,140 +21,170 @@ def run():
     for _ in range(150):
         if workspace._ready:
             break
-        yield 0.12
+        yield .12
     assert workspace._ready and not paint.errors, paint.errors
-    yield 0.8
-    s = C.scene
-    p = s.bae
-    assert s.bae.version and len(p.layers) == 1
-    assert not model.active(s)
-    roles = [workspace.role(a) for a in C.screen.areas]
-    print("布局", roles, flush=True)
-    wide = C.window.width / C.preferences.system.ui_scale >= 1320
-    if wide:
-        assert "MOTION" in roles
-    yield 0.24
-    from math import radians
-
-    from mathutils import Vector
-    from ui_events import event
-
-    from blender_ae import gizmo, viewer
-
-    pic = bpy.data.images.new("纸片", width=632, height=332, alpha=True)
-    pic.generated_color = (0.26, 0.48, 0.67, 1)
-    pic.filepath_raw = str(WORK / "卡片.png")
-    pic.file_format = "PNG"
-    pic.save()
-    row = engine.load(s, pic.filepath_raw)
-    name = row.name
-    row.obj.scale = (1.8955, 1.975, 1)
-    model.select(s, row)
-    row.expanded = "PRS"
+    yield .65
+    scene = C.scene
+    p = scene.bae
+    row = engine.create(scene, "SOLID", "Native axis test")
+    model.select(scene, row)
+    C.view_layer.update()
+    workspace.redraw(C)
+    yield .35
     area = next(a for a in C.screen.areas if a.type == "VIEW_3D")
-    reg = workspace.region(area)
+    region = workspace.region(area)
+    space = area.spaces.active
+    axes = ("translate", "rotate", "scale")
 
-    def window(q):
-        return (reg.x + round(q.x), reg.y + round(q.y))
+    def flags():
+        return tuple(getattr(space, "show_gizmo_object_" + axis) for axis in axes)
 
-    def view():
-        c = canvas.views[area.as_pointer()]
-        assert c.transform_gizmo[0] == name
-        return c, c.transform_gizmo
+    def window(pt):
+        return (region.x + round(pt.x), region.y + round(pt.y))
 
-    def handle(index, turn):
-        c, (_, origin, dirs, _, arcs, _) = view()
-        if turn:
-            mid = arcs[index][0]
-            start = origin + gizmo.direction(mid) * (c.scale * gizmo.RADIUS)
-            dest = origin + gizmo.direction(mid + radians(16)) * (c.scale * gizmo.RADIUS)
-        else:
-            start = origin + dirs[index] * (c.scale * 50)
-            dest = start + dirs[index] * (c.scale * 19)
-        key = "axis_rotate" if turn else "axis_move"
-        assert gizmo.pick(c, start) == (key, index, name)
-        return window(start), window(dest)
+    def point(axis=None):
+        mw = row.obj.matrix_world
+        with C.temp_override(area=area, region=region):
+            a = viewer.screen(C, mw.translation)
+            if axis is None:
+                return a
+            b = viewer.screen(C, mw.translation + mw.to_3x3().normalized().col[axis] * .2)
+            return a, (b - a).normalized()
 
-    s.frame_set(0)
+    for mode, expect in [("SELECT",(0,0,0)),("MOVE",(1,0,0)),("SPIN",(0,1,0)),("SCALE",(0,0,1)),("HAND",(0,0,0))]:
+        toolbar.choose(C, mode)
+        workspace.redraw(C)
+        yield .14
+        assert flags() == expect, (mode,flags())
+        assert space.show_gizmo == bool(sum(expect))
+    assert space.shading.type == "RENDERED"
+    toolbar.choose(C, "MOVE")
+    yield .65
+    assert gizmo.native_pointer(C) and space.shading.type == "SOLID"
+    # A local camera-facing layer's true local orientation is Blender's slot.
+    if row.obj.get("bae_plane_normal"):
+        assert scene.transform_orientation_slots[0].type == "LOCAL"
+    center,direction=point(0)
+    print("NATIVE",tuple(center),tuple(direction),C.preferences.view.gizmo_size,C.preferences.system.ui_scale, "active", C.view_layer.objects.active, "selected", C.selected_objects, "tool", C.workspace.tools.from_space_view3d_mode("OBJECT",create=False).idname, "flags",flags(),space.show_gizmo,space.show_gizmo_tool,space.overlay.show_overlays,"live_stack",bool(layer_stack.current(scene)),flush=True)
+    bpy.ops.screen.screenshot(filepath=str(WORK/"native-move.png"))
+    def native_drag(start, end):
+        # Blender's generic gizmo maps CLICK_DRAG, unlike the AE modal tools
+        # which begin at PRESS. The first motion initiates the native drag;
+        # subsequent move events deliver the transform delta.
+        event("MOUSEMOVE", start, "NOTHING")
+        yield .15
+        event("LEFTMOUSE", start)
+        yield .1
+        for t in (.25,.55,.8,1):
+            pos=tuple(round(start[i]+t*(end[i]-start[i])) for i in (0,1))
+            event("MOUSEMOVE",pos,"NOTHING")
+            yield .12
+        event("LEFTMOUSE",end,"RELEASE")
+        yield .25
+
+    # Native gizmos are actual Blender operators, not a forged screen-space
+    # drag. Probe their real X arrow, keep only a successful constrained drag.
+    old = row.obj.matrix_world.translation.copy()
+    result = None
+    for fraction in (1.05,.75,.60,.90,.45,1.20,1.35):
+        distance = C.preferences.view.gizmo_size * C.preferences.system.ui_scale * fraction
+        pt = center + direction * distance
+        yield from native_drag(window(pt),window(pt+direction*42))
+        C.view_layer.update()
+        delta = row.obj.matrix_world.translation-old
+        print("PROBE",fraction,tuple(delta),flush=True)
+        if delta.length > .001:
+            result=delta
+            break
+    assert result is not None,"Native arrow never received the drag"
+    axis=row.obj.matrix_world.to_3x3().normalized().col[0]
+    assert abs(result.normalized().dot(axis))>.99, result
+    bpy.ops.screen.screenshot(filepath=str(WORK/"native-move-after.png"))
+    # Native Auto Keying remains Blender's own setting. Enable it on this
+    # isolated scene and verify a real gizmo drag yields frame 16 on the track.
+    ch=animation.channels(row)["P"]
+    ch.insert(scene.frame_current)
+    scene.frame_set(16)
+    scene.tool_settings.use_keyframe_insert_auto=True
     C.view_layer.update()
-    workspace.redraw(C)
-    yield 0.6
-    with C.temp_override(area=area, region=reg):
-        assert len(viewer.bounds(C, row)) == 8
-    ch = animation.channels(row)
-    for k in ("P", "R"):
-        ch[k].insert(0)
-    bpy.ops.ed.undo_push(message="图层和秒表")
-    for index in range(3):
-        for turn in (False, True):
-            frame = 4 + index * 6 + int(turn) * 3
-            s.frame_set(frame)
-            yield 0.22
-            key = "R" if turn else "P"
-            old = Vector(ch[key].values())
-            xy, tip = handle(index, turn)
-            if index == 0 and not turn:
-                yield from gesture(xy, tip, True)
-                assert (Vector(ch[key].values()) - old).length < 0.00001 and ch[key].times() == [0]
-            yield from gesture(xy, tip)
-            delta = Vector(ch[key].values()) - old
-            print("轴向", index, key, tuple(round(v, 4) for v in delta), flush=True)
-            assert all(
-                abs(v) < 0.001 if j != index else (13 < v < 19 if turn else v > 0.03)
-                for j, v in enumerate(delta)
-            ), delta
-            assert frame in ch[key].times()
-    center = window(view()[1][1])
-    old = Vector(ch["P"].values())
-    yield from gesture(center, (center[0] + 20, center[1] + 12))
-    delta = Vector(ch["P"].values()) - old
-    assert delta.x > 0.02 and delta.y > 0.02 and abs(delta.z) < 0.001, delta
-    bpy.ops.screen.screenshot(filepath=str(WORK / "three-axes.png"))
-    yield from gesture(hit(("viewer", "PIN"), "TOOLS"))
-    assert p.tool == "PIN" and not getattr(canvas.views[area.as_pointer()], "transform_gizmo", None)
-    yield from press("V", center)
-    assert p.pointer == "SELECT" and not p.tool
-    view()
-    # Orbit is Blender's own middle button operation.
-    event("MIDDLEMOUSE", center)
-    yield 0.12
-    dest = (center[0] + 107, center[1] - 85)
-    event("MOUSEMOVE", dest, "NOTHING")
-    yield 0.2
-    event("MIDDLEMOUSE", dest, "RELEASE")
-    yield 0.34
-    assert area.spaces.active.region_3d.view_perspective != "CAMERA"
-    for index in range(3):
-        for turn in (True, False):
-            handle(index, turn)
-    yield from press("NUMPAD_0", center)
-    yield 0.4
-    assert area.spaces.active.region_3d.view_perspective == "CAMERA"
-    cube = engine.create(s, "CUBE", "三维模型")
-    cube.obj.rotation_euler = (0.31, -0.38, 0.21)
-    uid = cube.name
-    model.select(s, cube)
+    center,direction=point(0)
+    pt=center+direction*distance
+    yield from native_drag(window(pt),window(pt+direction*42))
     C.view_layer.update()
+    assert 16 in ch.times(), ch.times()
+    scene.tool_settings.use_keyframe_insert_auto=False
+    # Native transform operator paths for rotation/scale are used, and the
+    # explicit mode disables the old custom drag handler.
+    for mode, op, args in (
+        ("SPIN", bpy.ops.transform.rotate, {"value":.25,"orient_axis":"Z","orient_type":"LOCAL"}),
+        ("SCALE", bpy.ops.transform.resize, {"value":(1.2,1,1),"orient_type":"LOCAL","constraint_axis":(True,False,False)}),
+    ):
+        toolbar.choose(C,mode)
+        assert gizmo.native_pointer(C)
+        with C.temp_override(area=area, region=region):
+            assert "FINISHED" in op(**args)
+    assert abs(row.obj.rotation_euler.z)>0.1 or row.obj.rotation_mode=="QUATERNION"
+    assert row.obj.scale.x>1.0
+    p.show_handles=False
     workspace.redraw(C)
-    yield 0.45
-    with C.temp_override(area=area, region=reg):
-        assert len(viewer.bounds(C, cube, back=True)) == 8
-        assert viewer.bounds(C, cube) != viewer.bounds(C, cube, back=True)
-    name = uid
-    start, dest = handle(2, False)
-    bpy.ops.ed.undo_push(message="移动前三维模型")
-    yield from gesture(start, dest)
-    assert cube.obj.location.z > 0.05
-    yield from press("Z", center, ctrl=True)
-    yield 0.35
-    assert abs(C.scene.bae.layers[uid].obj.location.z) < 0.00001
-    assert not paint.errors, paint.errors
-    print("AXISVIEW PASS", flush=True)
+    assert not space.show_gizmo and not any(flags()) and space.shading.type=="RENDERED"
+    p.show_handles=True
+    toolbar.choose(C,"MOVE")
+    yield .3
+    assert flags()==(1,0,0)
+    toolbar.choose(C,"SELECT")
+    assert not space.show_gizmo and space.shading.type=="RENDERED"
+    toolbar.choose(C,"MOVE")
+    model.select(scene,None)
+    workspace.redraw(C)
+    assert not space.show_gizmo and not any(flags())
+    # Rotate the composition camera in all three dimensions. A newly
+    # camera-facing card has a non-global X axis, but the native red gizmo
+    # must constrain motion to that exact local axis, not world or screen X.
+    scene.bae.auto_camera = False
+    scene.camera.rotation_euler = (.37, -.52, .63)
+    scene.camera.location = (2, -3, 9)
+    C.view_layer.update()
+    row = engine.create(scene, "SOLID", "Rotated camera native axis")
+    model.select(scene,row)
+    workspace.redraw(C)
+    yield .65
+    assert scene.transform_orientation_slots[0].type == "LOCAL"
+    center,direction = point(0)
+    axis = row.obj.matrix_world.to_3x3().normalized().col[0].copy()
+    assert abs(axis.x) < .98, axis
+    old = row.obj.matrix_world.translation.copy()
+    bpy.ops.screen.screenshot(filepath=str(WORK/"rotated-move.png"))
+    for fraction in (1.05,.9,.75,.6,1.2,1.35):
+        pt = center + direction * C.preferences.view.gizmo_size * C.preferences.system.ui_scale * fraction
+        yield from native_drag(window(pt),window(pt+direction*42))
+        C.view_layer.update()
+        delta = row.obj.matrix_world.translation-old
+        if delta.length > .001:
+            break
+    assert delta.length > .001 and abs(delta.normalized().dot(axis)) > .99,(delta,axis)
+    print("ROTATED NATIVE MOVE",tuple(delta),tuple(axis),flush=True)
+    toolbar.choose(C,"SCALE")
+    yield .65
+    center,direction=point(0)
+    old_scale=row.obj.scale.copy()
+    bpy.ops.screen.screenshot(filepath=str(WORK/"rotated-scale.png"))
+    for fraction in (1.05,.9,.75,.6,1.2,1.35):
+        pt = center + direction * C.preferences.view.gizmo_size * C.preferences.system.ui_scale * fraction
+        yield from native_drag(window(pt),window(pt+direction*42))
+        C.view_layer.update()
+        change=row.obj.scale-old_scale
+        if change.length > .001:
+            break
+    assert abs(change.x)>.001 and abs(change.y)<1e-4 and abs(change.z)<1e-4,change
+    print("ROTATED NATIVE SCALE",tuple(change),flush=True)
+    toolbar.choose(C,"SELECT")
+    assert space.shading.type=="RENDERED"
+    assert not paint.errors,paint.errors
+    print("AXISVIEW PASS",flush=True)
 
 
-g = run()
-
-
+g=run()
 def step():
     try:
         return next(g)
@@ -171,6 +193,4 @@ def step():
     except Exception:
         traceback.print_exc()
     bpy.ops.wm.quit_blender()
-
-
-bpy.app.timers.register(step, first_interval=0.26)
+bpy.app.timers.register(step,first_interval=.25)

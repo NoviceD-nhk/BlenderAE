@@ -9,7 +9,18 @@ from .motion_tools import ORDER, TOOLS
 def header(c, ctx):
     p = ctx.scene.bae
     w = c.width
-    large = w >= 226
+    from . import motion
+
+    expanded = motion.is_expanded(ctx)
+    # Keep the restore control available on every page. The dedicated pane
+    # has a maximize button; the combined right dock needs one only when
+    # maximized manually, so narrow layouts keep their existing tab space.
+    restore_w = 104 if expanded and w >= 320 else 24 if expanded or c.role == "MOTION" else 0
+    usable = w - restore_w
+    # On expanded panes the Back control goes first (like Blender's topbar),
+    # away from the upper-right native Focus Mode exit/action zone.
+    offset = restore_w if expanded else 0
+    large = usable >= 226
     tabs = [
         ("HOME", "动画控制" if large else "动画"),
         ("BIND", "绑定"),
@@ -17,9 +28,9 @@ def header(c, ctx):
         ("FOCUS", "分组"),
         ("COLOR", "配色"),
     ]
-    x = 8
+    x = offset + 8
     extra = 23 if large else 0
-    dx = (w - 32 - extra) / len(tabs)
+    dx = (usable - 32 - extra) / len(tabs)
     c.rect(0, 0, w, 27, ui.PANEL)
     for key, title in tabs:
         dw = dx + (extra if key == "HOME" else 0)
@@ -27,7 +38,12 @@ def header(c, ctx):
             x, 0, min(51 if len(title) > 2 else 28, dw - 2), title, p.motion_page == key, "motion_page", key
         )
         x += dw
-    c.menu(w - 14, 12, "motion_page", "MORE")
+    c.menu(offset + usable - 14, 12, "motion_page", "MORE")
+    if expanded and restore_w > 24:
+        c.btn(4, 3, restore_w - 6, 21, "恢复布局 / Esc", "motion_panel", bg=ui.LINE)
+    elif restore_w:
+        c.iconbtn(2 if expanded else usable + 1, 3, restore_w - 4, 21,
+                  "BACK" if expanded else "UI_FULL", "motion_panel", col=ui.TEXT, size=13)
     if p.motion_page == "BIND":
         from . import puppet_ui
 
@@ -118,9 +134,12 @@ def more(c, ctx):
     c.rect(0, 27, w, c.height - 27, "292929")
     step = max(18, min(25, (c.height - 97) / 10))
     y = 31
+    from . import motion
+
+    toggle_title = "恢复布局" if motion.is_expanded(ctx) else "收起动画控制" if c.role == "RIGHT" else "最大化动画控制"
     for name, cmd in (
         ("返回动画控制", ("motion_page", "HOME")),
-        ("收起动画控制" if c.role == "RIGHT" else "切换面板全屏", ("motion_panel",)),
+        (toggle_title, ("motion_panel",)),
         ("合成设置", ("settings",)),
         ("缓动预设", ("motion_page", "EASE")),
         ("错开图层选项", ("motion_tool", "stagger")),

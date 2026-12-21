@@ -90,6 +90,7 @@ def font(obj):
     for path in (
         os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts/msyh.ttc"),
         "/System/Library/Fonts/PingFang.ttc",
+        "/System/Library/Fonts/STHeiti Light.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     ):
         if os.path.isfile(path):

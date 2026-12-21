@@ -16,9 +16,11 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 **从源码运行**　Windows 用户安装 Blender 5.3 和 PowerShell 7 后，克隆仓库或解压完整源码，再双击根目录的 [启动 Blender AE.cmd](启动%20Blender%20AE.cmd)。启动器直接加载项目源码，在单独的 Blender 进程中启用简体中文，使用项目下的独立配置目录，不改平时的启动文件。
 
+**macOS**　安装 Blender 5.3.x 后，在 Finder 双击根目录的 `启动 Blender AE.command`，或在终端运行 `./tools/Start-BlenderAE.sh`。可加 `--demo` 打开示例，或传入一个带引号的 `.blend` 文件路径。支持用 `BLENDER_AE_EXE` 指定其他位置的 `Blender.app` 或其可执行文件。ZIP 扩展在 Windows 与 macOS 使用同一安装流程，不需要另装 After Effects。
+
 - 默认打开空白合成。点「打开示例」可以载入 6 秒的《引力之间》。按空格播放。选中「环形体」，按 P 展开位置，左右拖动蓝色数值，也可以点一下直接输入数字，按回车确认。
 - 从「项目」中新建合成，或按 Ctrl + K 设置当前合成。建议在导入音视频之前设好帧率。直接从资源管理器把素材拖到时间轴或项目面板，或按 Ctrl + I 选择文件。每个素材从播放头所在帧开始，独占一行。
-- 用 Ctrl + Shift + S 另存为 `.blend`，之后可把它拖到启动器上打开。普通图片、音频、视频仍引用原文件，请保留素材路径。示例使用 Windows 系统字体，换电脑时需有对应字体。
+- 用 Ctrl + Shift + S 另存为 `.blend`，之后可把它拖到启动器上打开。普通图片、音频、视频仍引用原文件，请保留素材路径。示例优先使用本机可用的中文字体；已保存的工程若引用外部字体，换电脑时请一并搬移或重新指定字体。
 - 已有 Blender 工程也可以拖到启动器。普通工程只会打开，点顶栏「Blender AE → 使用当前场景」才会把已有物体纳入时间轴。移出这类原始图层时保留物体，建议先另存副本。
 - 在已经启用 Blender AE 的同一场景中，切到「布局」添加模型、灯光或摄像机，再切回来会自动出现在时间轴，保留原材质、集合和父级。选中这类新同步的图层按 Delete，会同时删除场景里的物体，可用 Ctrl + Z 撤销。跨场景共用的物体和旧版已同步的原生图层仍只移出时间轴，保留原物体。
 
@@ -473,7 +475,7 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 
 两项默认只在预览框内生效。确认后将「查看模式」切到「最终输出」。动画速度为 0 时颗粒静止，低于 1 时可打开「动画流畅」在帧间插值。混合模式可选胶片、相乘、相加、滤色和叠加。色调、单色、每个通道的强度和大小、阴影与高光均可调节。操作参考 [Adobe 杂色和颗粒效果](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/noise-grain-effects.html)和[扭曲效果](https://helpx.adobe.com/after-effects/desktop/apply-effects-and-animation-presets/list-of-effects/distort-effects.html)。
 
-视频像素分析通过 [FFmpeg libavfilter](https://ffmpeg.org/doxygen/8.0/group__lavfi.html) 读取 Blender 5.3 安装目录自带的动态库，使用本地文件解码，保留两个解码器，回拖时从片头重新定位。实测平台为 Windows 上的 Blender 5.3.1。没有单独提供这些动态库的发行版无法使用视频像素分析，图片处理不依赖它。
+视频像素分析通过 [FFmpeg libavfilter](https://ffmpeg.org/doxygen/8.0/group__lavfi.html) 读取 Blender 5.3 安装目录自带的动态库，使用本地文件解码，保留两个解码器，回拖时从片头重新定位。实测平台为 Windows 上的 Blender 5.3.1。没有单独提供这些动态库的发行版（包括实测的官方 macOS 5.3.0）无法使用视频像素分析；普通视频导入和图片处理不依赖它。
 
 ## EXR 素材与 3D 通道
 
@@ -694,6 +696,12 @@ pwsh.exe -NoLogo -NoProfile -File .\tools\Start-BlenderAE.ps1 -Blank
 pwsh.exe -NoLogo -NoProfile -File .\tools\Build-BlenderAE.ps1
 # 运行时间计算、真实渲染、工作区交互和独立安装测试
 pwsh.exe -NoLogo -NoProfile -File .\tools\Test-BlenderAE.ps1
+```
+
+在 macOS 上打包并校验同一个 ZIP：
+
+```bash
+./tools/Build-BlenderAE.sh
 ```
 
 测试需要本机 Python 3、Blender 5.3 和可用的图形环境。可加 `-SkipUI` 跳过窗口测试，或加 `-Capture` 更新本文截图。测试会在项目的 `.work/` 下新建独立目录，结束后自动清理。

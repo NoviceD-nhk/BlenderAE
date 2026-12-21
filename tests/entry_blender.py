@@ -30,7 +30,10 @@ def main():
     roles = {workspace.role(a) for a in C.screen.areas}
     assert {"TOOLS", "TIME", "LEFT", "RIGHT"} <= roles, roles
     timeline = next(a for a in C.screen.areas if workspace.role(a) == "TIME")
-    assert 0.29 < timeline.height / C.window.height < 0.44, (timeline.height, C.window.height)
+    # On Retina, areas are measured in backing pixels but Window.height
+    # is measured in logical points. Compare dimensions in one space.
+    layout_height = max(a.y + a.height for a in C.screen.areas) - min(a.y for a in C.screen.areas)
+    assert 0.29 < timeline.height / layout_height < 0.44, (timeline.height, layout_height)
     print("Desktop launch", roles, flush=True)
     yield 0.65
     bpy.ops.screen.screenshot(filepath=str(WORK / "desktop-launch.png"))

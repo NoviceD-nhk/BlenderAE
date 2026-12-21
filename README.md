@@ -1,18 +1,18 @@
 # Blender AE 中文测试版
 
-**0.1.2.2 · 仅适配 Blender 5.3.x**　用同一条图层时间轴编辑分层插画、图片、视频、音频和三维物体。预览使用 Blender 的真实三维视图，新合成默认采用 EEVEE、标准视图变换、透明背景和 0.75 像素滤镜宽度。位置沿用 Blender 的米制单位和 XYZ 坐标。
+**0.1.3 · 仅适配 Blender 5.3.x**　用同一条图层时间轴编辑分层插画、图片、视频、音频和三维物体。预览使用 Blender 的真实三维视图，新合成默认采用 EEVEE、标准视图变换、透明背景和 0.75 像素滤镜宽度。位置沿用 Blender 的米制单位和 XYZ 坐标。
 
 ![在 Blender AE 中播放《引力之间》，时间轴上的关键帧驱动三维环形体旋转](docs/demos/workspace.gif)
 
-[下载安装包](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.2.2/blender_ae-0.1.2.2.zip) · [更新说明](https://github.com/NoviceD-nhk/BlenderAE/releases/tag/v0.1.2.2) · [空白合成](docs/空白合成.png) · [可编辑示例](docs/工作区.png) · [边角定位](docs/边角定位.png) · [投影控件](docs/投影.png) · [AE 与 Blender 的实渲对照](docs/图层效果实测.html)
+[下载安装包](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.3/blender_ae-0.1.3.zip) · [更新说明](https://github.com/NoviceD-nhk/BlenderAE/releases/tag/v0.1.3) · [空白合成](docs/空白合成.png) · [可编辑示例](docs/工作区.png) · [边角定位](docs/边角定位.png) · [投影控件](docs/投影.png) · [AE 与 Blender 的实渲对照](docs/图层效果实测.html)
 
-源码版已加入[快速添加效果和面板内搜索](#直接对图层加效果)、[快速改字和换字体](#编辑文字与选择字体)、[逐层运动模糊](#时间轴上的运动模糊)和[二维图层](#二维图层)。上面的 v0.1.2.2 发布包尚未包含这些改动。
+**本次更新**　用[二维图层](#二维图层)把相框固定在画面上，让模型原地旋转。按 [Ctrl + 空格快速添加效果](#直接对图层加效果)，[双击改字，在「字符」面板换字体](#编辑文字与选择字体)，在时间轴上[逐层开启运动模糊](#时间轴上的运动模糊)。同时优化了[多效果叠加与节点编辑](#效果与节点)。
 
 ## 安装与启动
 
-**安装扩展**　下载 [blender_ae-0.1.2.2.zip](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.2.2/blender_ae-0.1.2.2.zip)，保留 ZIP 格式。GitHub 自动生成的 `Source code` 压缩包用于查看和修改源码，不能直接作为 Blender 扩展安装。
+**安装扩展**　下载 [blender_ae-0.1.3.zip](https://github.com/NoviceD-nhk/BlenderAE/releases/download/v0.1.3/blender_ae-0.1.3.zip)，保留 ZIP 格式。GitHub 自动生成的 `Source code` 压缩包用于查看和修改源码，不能直接作为 Blender 扩展安装。
 
-Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Blender 中的 `0.1.2+2` 对应测试版 `0.1.2.2`。从旧版更新时，请保存工程，从磁盘安装新 ZIP，允许覆盖后重启 Blender。
+从旧版更新时，请先保存工程，从磁盘安装新 ZIP，允许覆盖后重启 Blender。可在偏好设置中确认 Blender AE 的版本为 `0.1.3`。
 
 在 Blender 5.3 的「编辑 → 偏好设置」中选择「从磁盘安装」，选中 ZIP 并启用。回到布局工作区，点顶栏「Blender AE」，或按 F3 搜索「打开 Blender AE」。扩展自绘面板使用中文，Blender 自带的窗口、对话框按钮和节点编辑器沿用你的原生界面语言。要让这些区域也显示中文，可用上面的启动器，或在界面偏好中选择「简体中文」。
 
@@ -689,7 +689,7 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 在时间轴点「模式」，也可在图层设置里选择。菜单按 [Adobe 的模式分组](https://helpx.adobe.com/after-effects/desktop/work-with-layers/work-with-layer-blending-modes/blending-modes-layer-styles.html) 排列 38 项。「相乘」对应 Photoshop 正片叠底，「屏幕」对应滤色。开启「保留下方透明度」后，颜色只影响已经有图像的部分。两个各有一半不透明度的区域正常叠加时得到 75% 的不透明度，用「Alpha 添加」时得到 100%。
 
 - 正常模式保持原生 EEVEE 路径。需要读取下层像素时，合成预览用 GPU 缓冲区直接叠加，渲染时使用同一组公式生成的合成节点。移动物体仍然能改变前后遮挡。多个相互穿插的透明物体、交叠阴影、体积、景深和跨图层反射可能与一次渲染不同。额外的视图层会增加显存用量和每帧的绘制次数。
-- v0.1.2.2 在摄像机预览中自动复用已绘制的平面混合结果。拖动上层光效时会保留没有变化的底图，拖回最近看过的画面时可直接复用整帧。图钉和绑定以实际变形为准。预览缓存不写入工程，最终渲染仍使用原有合成节点。复杂材质、三维交叠、遮罩和调整层等情况沿用原有绘制方式。首次查看高分辨率视频帧仍需要解码。
+- 摄像机预览会自动复用已绘制的平面混合结果。拖动上层光效时会保留没有变化的底图，拖回最近看过的画面时可直接复用整帧。图钉和绑定以实际变形为准。预览缓存不写入工程，最终渲染仍使用原有合成节点。复杂材质、三维交叠、遮罩和调整层等情况沿用原有绘制方式。首次查看高分辨率视频帧仍需要解码。
 - 按 [PSD 格式说明](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/) 识别普通像素层的 27 种混合键。连续的[剪贴图层](https://helpx.adobe.com/photoshop/desktop/create-masks/layer-masks/create-and-manage-clipping-masks.html)先在底层的透明区域内混合，再以底层的模式叠到背景上。导入后可通过图层设置中的「剪贴到下方图层」解除剪贴。独立画面预合成先计算内部混合，再由外层变形和打图钉。
 - 混合在 Blender 的场景线性空间中计算。叠加和色相类运算参照 [W3C 颜色混合公式](https://www.w3.org/TR/compositing-1/#blending)。溶解的随机序列、经典模式、色相与极亮像素的处理为近似，默认伽马不同的 PSD 或 AE 工程可能有色差。预览的显示转换使用 Blender 的色彩配置和三维查找表，最终文件按 Blender 输出设置转换。
 
@@ -731,7 +731,7 @@ Blender 扩展清单使用[语义化版本](https://semver.org/lang/zh-CN/)，Bl
 - 普通图层和三维模型的实时混合模式依赖 EEVEE。
 - 钢笔支持同层多条开放或闭合路径，支持联动和独立手柄，预览描线每段取 48 份，实际裁切在最近的弦上用贝塞尔法线和曲率修正距离。尖角、急弯与自交处仍为近似。图钉基于网格变形。PSD 和 PSB 读取分层 RGB、灰度或 8/16 位 CMYK 栅格内容，单层上限为 6400 万像素，单个通道压缩数据不超过 256 MiB。文字、智能对象、样式、穿透组的复杂混合与高级混合选项还原程度有限。解析依据见 [Adobe PSD 文件格式说明](https://www.adobe.com/devnet-apps/photoshop/fileformatashtml/)。
 - 音频支持时间伸缩与时间重映射。嵌套的伸缩率会相乘，音高跟随播放速度。内外两层各设为 200% 时，外部第 80 帧对应内部第 20 帧。预览直接走 Blender 视口，帧率取决于硬件和场景，最终输出使用 Blender 原生渲染。
-- 本版已在本机 Blender 5.3.1 验证。复杂生产工程建议先在副本中测试。
+- 本版已在 Windows 上使用 Blender 5.3.1 验证。macOS 的启动、打包和快捷键适配尚未在 Mac 实机验证。复杂生产工程建议先在副本中测试。
 
 ## 本地开发
 

@@ -10,6 +10,10 @@ blender_ae_executable() {
         "$HOME/Applications/Blender.app" \
         "$(command -v blender || true)"
     do
+        # Shell completion can leave trailing slashes on a .app directory.
+        while [[ "$candidate" == */ ]]; do
+            candidate="${candidate%/}"
+        done
         [ -n "$candidate" ] || continue
         if [[ "$candidate" == *.app ]]; then
             candidate="$candidate/Contents/MacOS/Blender"

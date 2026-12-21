@@ -6,6 +6,8 @@ import math
 from . import channels
 from . import projector as pr
 from .effect_time import seconds
+from .filter_loop import Loop
+from .kernel import Kernel
 from .timefx import integer
 
 HALF = (0.5, 0.5, 0)
@@ -21,17 +23,31 @@ class SphereMap:
         v = g.parameter("垂直视场", 180, 1, 180)
         pr.describe(g, "帧布局", section="画面")
         pr.describe(g, ("水平视场", "垂直视场"), "°", "画面")
+        is_filter = g.kind in {"VR_BLUR", "VR_SHARPEN", "VR_DENOISE", "VR_GLOW"}
+        if is_filter:
+            g = Kernel(g, "全景画面", {"坐标": g.uv, "帧布局": mode, "水平视场": h, "垂直视场": v})
+            self.g = g
+            g._uv = g["坐标"]
+            mode, h, v = g["帧布局"], g["水平视场"], g["垂直视场"]
         self.spans = g.combine(g.div(h, 360), g.div(v, 180), 1)
         sx, sy = g.test(mode, 3), g.test(mode, 2)
         self.size = g.combine(g.add(1, sx), g.add(1, sy), 1)
         double = g.vec("MULTIPLY", g.uv, self.size)
         self.eye = g.vec("FLOOR", double)
         self.local = g.vec("FRACTION", double)
+        self.radius = g.mul(g.div(h, g.size[0]), g.mul(pr.RAD, g.add(1, sx)))
+        if is_filter:
+            k = Kernel(g, "全景方向", {"坐标": self.local, "视场": self.spans})
+            uv = k.vec("MULTIPLY_ADD", k.vec("SUBTRACT", k["坐标"], HALF), k["视场"], HALF)
+            k.returns(方向=pr.sphere(k, uv))
+            g.returns(方向=k.call("经纬度转方向")[0], 弧度=self.radius, 视场=self.spans, 布局=self.size, 眼位=self.eye)
+            self.normal, self.radius, self.spans, self.size, self.eye = g.call("全景画面与视场")
+            self.g = g.parent
+            return
+        self.normal = self.direction(self.local)
         ex, ey, _ = g.parts(self.eye)
         self.index = g.add(g.mul(sx, g.minus(ex, 0.5)), g.mul(sy, g.minus(0.5, ey)))
-        self.normal = self.direction(self.local)
         self.aspect = g.mul(g.size[0] / g.size[1], g.div(g.add(1, sy), g.add(1, sx)))
-        self.radius = g.mul(g.div(h, g.size[0]), g.mul(pr.RAD, g.add(1, sx)))
 
     def direction(self, local):
         g = self.g
@@ -49,17 +65,68 @@ class SphereMap:
         uv = pr.lonlat(g, direction)
         return g.vec("ADD", g.vec("DIVIDE", g.vec("SUBTRACT", uv, HALF), self.spans), HALF)
 
-    def sample_uv(self, uv):
-        g = self.g
-        px = g.vec("MULTIPLY", self.size, (g.texel[0] * 0.5, g.texel[1] * 0.5, 0))
+    @staticmethod
+    def eye_uv(g, uv, size, eye):
+        px = g.vec("MULTIPLY", size, (g.texel[0] * 0.5, g.texel[1] * 0.5, 0))
         # Avoid pulling a colour from the other eye across their shared edge.
         c = g.vec("MINIMUM", g.vec("SUBTRACT", (1, 1, 0), px), g.vec("MAXIMUM", uv, px))
-        c = g.vec("DIVIDE", g.vec("ADD", c, self.eye), self.size)
-        color, a = g.sample(c)
+        return g.vec("DIVIDE", g.vec("ADD", c, eye), size)
+
+    def sample_uv(self, uv):
+        g = self.g
+        color, a = g.sample(self.eye_uv(g, uv, self.size, self.eye))
         return color, g.mul(a, pr.inside(g, uv))
 
     def sample(self, normal):
         return self.sample_uv(self.coord(normal))
+
+    def directions(self, count, radius):
+        # Keep all products before the selector. Recomputing the angles
+        # inside the repeat zone changes rounding at the stereo seam.
+        table = Kernel(self.g, "球面采样表", {"方向": self.normal, "弧度": self.radius, "半径": radius})
+        r = table.minimum(table.mul(table["弧度"], table["半径"]), 1.5)
+        east = table.vec("NORMALIZE", table.vec("CROSS_PRODUCT", (0, 1, 0), table["方向"]))
+        north = table.vec("CROSS_PRODUCT", table["方向"], east)
+        axes = {"中心": table["方向"], "水平": east, "竖直": north, "角度": r}
+        pack = table.t.nodes.new("NodeCombineBundle")
+        pack.label = "球面坐标系"
+        k = Kernel(table, "球面偏移", {"坐标系": pack.outputs[0], "偏移": (0, 0, 0)})
+        basis = k.t.nodes.new("NodeSeparateBundle")
+        basis.label = "球面坐标系"
+        for label, value in axes.items():
+            kind = "FLOAT" if value.type == "VALUE" else value.type
+            pack.bundle_items.new(kind, label)
+            basis.bundle_items.new(kind, label)
+            table.wire(value, pack.inputs[label])
+        k.wire(k["坐标系"], basis.inputs[0])
+        x, y, distance = k.parts(k["偏移"])
+        center, horizontal, vertical, angle = basis.outputs[:4]
+        delta = k.vec("ADD", k.scale(horizontal, x), k.scale(vertical, y))
+        v = k.mul(angle, distance)
+        k.returns(方向=k.vec("ADD", k.scale(center, k.op("COSINE", v)), k.scale(delta, k.sine(v))))
+        directions = {}
+        for i in range(1, count + 1):
+            angle = i * 2.39996323
+            point = (math.cos(angle), math.sin(angle), math.sqrt((i - 0.5) / count))
+            name = f"方向 {i:02d}"
+            result = k.call(name, 偏移=point)[0]
+            result.node.hide = True
+            directions[name] = result
+        table.returns(**directions)
+        return table.call("球面采样方向")
+
+    def project(self, direction):
+        k = Kernel(self.g, "球面投影", {
+            "方向": direction, "视场": self.spans, "布局": self.size, "眼位": self.eye,
+        })
+        direction = Kernel(k, "经纬度", {"方向": k["方向"]})
+        direction.returns(经纬度=pr.lonlat(direction, direction["方向"]))
+        lonlat = direction.call("方向转经纬度")[0]
+        uv = k.vec("ADD", k.vec("DIVIDE", k.vec("SUBTRACT", lonlat, HALF), k["视场"]), HALF)
+        k.returns(坐标=self.eye_uv(k, uv, k["布局"], k["眼位"]), 范围=pr.inside(k, uv))
+        coord, inside = k.call("投影与接缝")
+        color, alpha = self.g.sample(coord)
+        return color, self.g.mul(alpha, inside)
 
     def filter(self):
         g = self.g
@@ -78,30 +145,22 @@ class SphereMap:
             intensity = g.parameter("发光强度", 1, 0, 25)
         else:
             r = g.parameter("模糊度", 5, 0, 2000)
-        radius = g.minimum(g.mul(self.radius, r), 1.5)
-        direction = self.normal
-        east = g.vec("NORMALIZE", g.vec("CROSS_PRODUCT", (0, 1, 0), direction))
-        north = g.vec("CROSS_PRODUCT", direction, east)
-        samples = []
         count = 12 if kind != "VR_SHARPEN" else 6
-        for i in range(count + 1):
-            if i:
-                angle = i * 2.39996323
-                delta = g.vec("ADD", g.scale(east, math.cos(angle)), g.scale(north, math.sin(angle)))
-                # Move along the unit sphere, including across the seam/poles.
-                v = g.mul(radius, math.sqrt((i - 0.5) / count))
-                target = g.vec("ADD", g.scale(direction, g.op("COSINE", v)), g.scale(delta, g.sine(v)))
-                c, a = self.sample(target)
-            else:
-                c, a = g.color, g.opacity
-            weight = 1.0
+        directions = self.directions(count, r)
+
+        def contribution(c, a):
+            weight = None
             if kind == "VR_DENOISE":
                 d = g.vec("DISTANCE", c, g.color)
                 weight = g.div(1, g.add(1, g.pow(g.div(d, threshold), 2)))
             elif kind == "VR_GLOW":
                 c = g.scale(c, g.feather(channels.gray(g, c), threshold, 0.15))
-            samples.append((c, a, weight))
-        color, alpha = g.average(samples)
+            return c, a, weight
+
+        loop = Loop(g, count)
+        first = contribution(g.color, g.opacity)
+        c, a, weight = contribution(*self.project(loop.vector(directions)))
+        color, alpha = loop.average(c, a, weight=weight, first=first)
         if kind == "VR_DENOISE":
             l1 = channels.gray(g, color)
             diff = channels.rgb(g, g.minus(l1, g.gray))

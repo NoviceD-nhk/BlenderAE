@@ -479,6 +479,9 @@ def clear(scene, record):
             del obj.active_material[TRANS]
             blending.sync_transparency(obj)
     if not tree.users:
+        from . import uv_shader
+
+        uv_shader.clear_passes(tree)
         bpy.data.node_groups.remove(tree)
     if not bpy.app.background:
         from . import live_mix
@@ -543,6 +546,9 @@ def coverage_gate(t, part, scene, result, back):
 
 
 def compile_nodes(scene, t, parts, views):
+    from . import uv_shader
+
+    uv_shader.clear_passes(t)
     t.animation_data_clear()
     t.nodes.clear()
     g = deform.Graph(t)

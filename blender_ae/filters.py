@@ -8,6 +8,8 @@ import bpy
 
 from . import catalog, channels, layerfx, sampling
 from .deform import new_socket
+from .filter_loop import Loop
+from .kernel import Kernel
 from .shaderfx import Shader
 
 KINDS = {
@@ -43,20 +45,23 @@ class Filter(Shader):
         self.shared = None
         self.procedural = False
 
+    @staticmethod
+    def edges(g, uv, repeat):
+        if repeat is None:
+            return uv
+        edge = g.vec(
+            "MINIMUM",
+            g.vec("MAXIMUM", uv, (g.texel[0] * 0.5, g.texel[1] * 0.5, 0)),
+            (1 - g.texel[0] * 0.5, 1 - g.texel[1] * 0.5, 0),
+        )
+        if repeat is True:
+            return edge
+        return g.vec("ADD", uv, g.scale(g.vec("SUBTRACT", edge, uv), repeat))
+
     def sample(self, uv, repeat=None):
         if not self.shared:
             self.shared = sampling.new_input()
-        if repeat is not None:
-            edge = self.vec(
-                "MINIMUM",
-                self.vec("MAXIMUM", uv, (self.texel[0] * 0.5, self.texel[1] * 0.5, 0)),
-                (1 - self.texel[0] * 0.5, 1 - self.texel[1] * 0.5, 0),
-            )
-            uv = (
-                edge
-                if repeat is True
-                else self.vec("ADD", uv, self.scale(self.vec("SUBTRACT", edge, uv), repeat))
-            )
+        uv = self.edges(self, uv, repeat)
         n = self.make("Group")
         n.node_tree = self.shared
         n["bae_tap"] = True
@@ -81,35 +86,47 @@ class Filter(Shader):
 
     def anisotropy(self, radius):
         mode = self.option("模糊方向", 1, ("水平和垂直", "水平", "垂直"))
-        return self.mul(radius, self.inv(self.test(mode, 3))), self.mul(
-            radius, self.inv(self.test(mode, 2))
+        k = Kernel(self, "模糊方向", {"半径": radius, "方向": mode})
+        k.returns(
+            水平=k.mul(k["半径"], k.inv(k.test(k["方向"], 3))),
+            竖直=k.mul(k["半径"], k.inv(k.test(k["方向"], 2))),
         )
+        return k.call("模糊方向")
 
     def gaussian(self, x, y, repeat=None, edge=None, box=False):
         # Stratified samples in both dimensions avoid the visible crosses a
         # small regular grid leaves along straight alpha edges.
         normal = NormalDist(0, 0.22)
         axis = [normal.inv_cdf((i + 0.5) / 17) for i in range(17)]
-        points = [(u, axis[(5 * (i - 8) + 8) % 17], 1) for i, u in enumerate(axis)]
-        if self.procedural:
-            # A sampling group contains the entire upstream graph. Keep
-            # chained noise, blur and zoom under a practical shader budget.
-            points = [(0, 0, 2), (-0.285, -0.22, 1), (0.285, 0.22, 1)]
-            if self.kind == "GLOW":
-                points.extend(((-0.16, 0.29, 1), (0.16, -0.29, 1)))
+        points = [(u, axis[(5 * (i - 8) + 8) % 17], 0) for i, u in enumerate(axis)]
         if box:
-            points = [(dx, dy, 1) for dx in (-0.75, -0.25, 0.25, 0.75) for dy in (-0.75, -0.25, 0.25, 0.75)]
-        values = []
-        for u, v, w in points:
-            if u == v == 0:
-                c, a = self.color, self.opacity
-            else:
-                c, a = self.sample(self.offset(self.mul(x, u), self.mul(y, v)), repeat)
-            if edge is not None:
-                delta = self.vec("DISTANCE", self.color, c)
-                w = self.mul(w, self.inv(self.feather(delta, edge, self.maximum(0.0001, edge))))
-            values.append((c, a, w))
-        return self.average(values)
+            axis = (-0.75, -0.25, 0.25, 0.75)
+            points = [(dx, dy, 0) for dx in axis for dy in axis]
+        elif self.procedural:
+            # Preserve the original shorter noise kernel and its doubled centre.
+            points = [(-0.285, -0.22, 0), (0.285, 0.22, 0)]
+            if self.kind == "GLOW":
+                points.extend(((-0.16, 0.29, 0), (0.16, -0.29, 0)))
+        loop = Loop(self, len(points))
+        inputs = {"坐标": self.uv, "偏移": loop.vector(points), "水平": x, "竖直": y}
+        if repeat is not None and repeat is not True:
+            inputs["重复边缘"] = repeat
+        k = Kernel(self, "模糊采样坐标", inputs)
+        u, v, _ = k.parts(k["偏移"])
+        p = k.combine(k.mul(k["水平"], u), k.mul(k["竖直"], v))
+        uv = k.vec("MULTIPLY_ADD", p, self.texel, k["坐标"])
+        k.returns(坐标=self.edges(k, uv, k["重复边缘"] if "重复边缘" in inputs else repeat))
+        c, a = self.sample(k.call("采样偏移与边缘")[0])
+        if self.procedural and not box:
+            return loop.average(c, a, first=(self.color, self.opacity, 2))
+        center = None if box else 8
+        if edge is not None:
+            c = loop.at(center, self.color, c, "RGBA")
+            a = loop.at(center, self.opacity, a, "FLOAT")
+            delta = self.vec("DISTANCE", self.color, c)
+            w = self.inv(self.feather(delta, edge, self.maximum(0.0001, edge)))
+            return loop.average(c, a, weight=w)
+        return loop.average(c, a, center=center, radius=(x, y))
 
 
 def blur(g):
@@ -119,24 +136,25 @@ def blur(g):
         angle = g.mul(p("方向", 0, -36000, 36000), math.pi / 180) if k == "DIRECTIONAL" else 0
         length = p("模糊长度", 0, 0, 10000) if k == "DIRECTIONAL" else g.mul(p("柔和度", 0, 0, 3), 3)
         x, y = g.mul(length, g.sine(angle)), g.mul(length, g.op("COSINE", angle))
-        values = []
         taps = 1 if g.procedural else 6
-        for i in range(-taps, taps + 1):
-            t = i / (2 * taps)
-            c, a = (g.color, g.opacity) if i == 0 else g.sample(g.offset(g.mul(x, t), g.mul(y, t)))
-            values.append((c, a, 1))
-        rgb, g.opacity = g.average(values)
+        loop = Loop(g, 2 * taps + 1)
+        t = g.parts(loop.vector([(i / (2 * taps), 0, 0) for i in range(-taps, taps + 1)]))[0]
+        c, a = g.sample(g.offset(g.mul(x, t), g.mul(y, t)))
+        rgb, g.opacity = loop.average(c, a, center=taps, radius=length)
         return rgb
     if k == "CROSS":
         x = p("半径 X", 0, 0, 1000)
         y = p("半径 Y", 0, 0, 1000)
         repeat = g.checkbox("重复边缘像素")
-        values = [
-            (*g.sample(g.offset(g.mul(x, dx), g.mul(y, dy)), repeat), 1)
+        points = [
+            (dx, dy, 0)
             for i in (0.25, 0.5, 0.75, 1)
             for dx, dy in ((i, 0), (-i, 0), (0, i), (0, -i))
         ]
-        rgb, g.opacity = g.average(values)
+        loop = Loop(g, len(points))
+        dx, dy, _ = g.parts(loop.vector(points))
+        c, a = g.sample(g.offset(g.mul(x, dx), g.mul(y, dy)), repeat)
+        rgb, g.opacity = loop.average(c, a, radius=(x, y))
         return rgb
     if k in {"BLUR", "LEGACY_BLUR", "BOX_BLUR"}:
         radius = p("模糊半径" if k == "BOX_BLUR" else "模糊度", 0, 0, 30000)
@@ -168,7 +186,8 @@ def blur(g):
     else:
         raise ValueError("尚未实现此模糊方式")
     rgb, a = g.gaussian(x, y, repeat, edge, k == "BOX_BLUR")
-    diff = g.vec("SUBTRACT", g.color, rgb)
+    if k in {"UNSHARP", "SHARPEN", "DESPECKLE"}:
+        diff = g.vec("SUBTRACT", g.color, rgb)
     if k in {"UNSHARP", "SHARPEN"}:
         mask = g.op("GREATER_THAN", g.vec("LENGTH", diff), threshold)
         return g.vec("ADD", g.color, g.scale(diff, g.mul(strength, mask)))
@@ -178,10 +197,18 @@ def blur(g):
     if k in {"BILATERAL", "SMART_BLUR"}:
         return rgb
     if k == "GLOW":
-        luma = g.make("RGBToBW", rgb).outputs[0]
-        bright = g.mul(g.feather(luma, threshold, 0.25), intensity)
-        g.opacity = g.clip(g.add(g.opacity, g.mul(bright, a)))
-        return g.vec("ADD", g.color, g.scale(rgb, bright))
+        light = Kernel(g, "发光合成", {
+            "底色": g.color, "原透明度": g.opacity, "辉光": rgb, "范围": a,
+            "阈值": threshold, "强度": intensity,
+        })
+        luma = light.make("RGBToBW", light["辉光"]).outputs[0]
+        bright = light.mul(light.feather(luma, light["阈值"], 0.25), light["强度"])
+        light.returns(
+            颜色=light.vec("ADD", light["底色"], light.scale(light["辉光"], bright)),
+            透明度=light.clip(light.add(light["原透明度"], light.mul(bright, light["范围"]))),
+        )
+        result, g.opacity = light.call("亮度阈值与发光")
+        return result
     g.opacity = a
     return rgb
 
@@ -191,11 +218,14 @@ def shadow(g, obj):
     color = p("阴影颜色", (0, 0, 0))
     a = g.mul(p("不透明度", 50, 0, 100), 0.01)
     if g.kind == "SHADOW":
-        angle = g.mul(p("方向", 135, -36000, 36000), math.pi / 180)
-        dist = p("距离", 5, 0, 4000)
-        center = g.offset(
-            g.mul(-1, g.mul(dist, g.sine(angle))), g.mul(-1, g.mul(dist, g.op("COSINE", angle)))
-        )
+        offset = Kernel(g, "阴影偏移", {
+            "坐标": g.uv, "方向": p("方向", 135, -36000, 36000), "距离": p("距离", 5, 0, 4000),
+        })
+        angle = offset.mul(offset["方向"], math.pi / 180)
+        dx = offset.mul(-1, offset.mul(offset["距离"], offset.sine(angle)))
+        dy = offset.mul(-1, offset.mul(offset["距离"], offset.op("COSINE", angle)))
+        offset.returns(中心=offset.vec("MULTIPLY_ADD", offset.combine(dx, dy), g.texel, offset["坐标"]))
+        center = offset.call("方向与距离")[0]
     else:
         w, h = obj["bae_size"]
         point = new_socket(g.t, "光源", "NodeSocketVector")
@@ -207,25 +237,35 @@ def shadow(g, obj):
     only = g.checkbox("仅阴影")
     normal = NormalDist(0, 0.225)
     axis = [normal.inv_cdf((i + 0.5) / 25) for i in range(25)]
-    total = None
-    for i, x in enumerate(axis):
-        y = axis[(7 * (i - 12) + 12) % 25]
-        uv = (
-            g.vec("ADD", center, g.scale((x * g.texel[0], y * g.texel[1], 0), radius))
-            if (x or y)
-            else center
-        )
-        val = g.sample(uv)[1]
-        total = val if total is None else g.add(total, val)
-    coverage = g.mul(total, 1 / 25)
-    # Fit the edge profile in display space while preserving the actual
-    # opacity percentage on fully covered (and fully transparent) pixels.
-    dark = g.inv(g.clip(g.mul(4, g.make("RGBToBW", color).outputs[0])))
-    coverage = g.choose(dark, coverage, g.inv(g.pow(g.clip(g.inv(coverage)), 2.1)))
-    shadow_alpha = g.mul(a, coverage)
-    src = g.mul(g.opacity, g.inv(only))
-    g.opacity = g.add(src, g.mul(g.inv(src), shadow_alpha))
-    return g.mix(g.div(src, g.maximum(0.000001, g.opacity)), color, g.color)
+    points = [
+        (x * g.texel[0], axis[(7 * (i - 12) + 12) % 25] * g.texel[1], 0)
+        for i, x in enumerate(axis)
+    ]
+    loop = Loop(g, len(points))
+    uv = g.vec("ADD", center, g.scale(loop.vector(points), radius))
+    total = loop.total(g.sample(uv)[1], "覆盖度")
+    edge = Kernel(g, "阴影覆盖度", {
+        "采样之和": total, "复用次数": loop.repeats(radius), "阴影颜色": color,
+    })
+    tail = Loop(edge, 0, "复用同一采样")
+    edge.wire(edge["复用次数"], tail.start.inputs[0])
+    total = tail.total(edge["采样之和"], "覆盖度", edge["采样之和"])
+    coverage = edge.mul(total, 1 / 25)
+    # Fit the edge profile in display space without losing full coverage.
+    dark = edge.inv(edge.clip(edge.mul(4, edge.make("RGBToBW", edge["阴影颜色"]).outputs[0])))
+    lit = edge.inv(edge.pow(edge.clip(edge.inv(coverage)), 2.1))
+    edge.returns(覆盖度=edge.choose(dark, coverage, lit))
+    blend = Kernel(g, "投影合成", {
+        "原色": g.color, "原透明度": g.opacity, "阴影颜色": color, "阴影透明度": a,
+        "覆盖度": edge.call("阴影边缘与覆盖度")[0], "仅阴影": only,
+    })
+    shadow_alpha = blend.mul(blend["阴影透明度"], blend["覆盖度"])
+    src = blend.mul(blend["原透明度"], blend.inv(blend["仅阴影"]))
+    alpha = blend.add(src, blend.mul(blend.inv(src), shadow_alpha))
+    mix = blend.div(src, blend.maximum(0.000001, alpha))
+    blend.returns(颜色=blend.mix(mix, blend["阴影颜色"], blend["原色"]), 透明度=alpha)
+    rgb, g.opacity = blend.call("图层与投影")
+    return rgb
 
 
 RADIALS = {"RADIAL_BLUR", "FAST_RADIAL", "CC_RADIAL_BLUR"}
@@ -255,7 +295,7 @@ def radial_blur(g, obj):
     cx, cy = g.parts(g.start.outputs["中心"])[:2]
     ox, oy = g.add(0.5, g.div(cx, w)), g.add(0.5, g.div(cy, h))
     x, y = g.mul(g.minus(g.xy[0], ox), w), g.mul(g.minus(g.xy[1], oy), h)
-    values = []
+    points = []
     taps = 4 if g.procedural else 12
     for i in range(taps + 1):
         t = i / taps - 0.5
@@ -266,8 +306,9 @@ def radial_blur(g, obj):
         zoom = g.inv(g.mul(g.mul(g.mul(qty, 0.01), g.inv(spin)), f))
         px = g.add(ox, g.mul(g.div(g.minus(g.mul(x, c), g.mul(y, s)), w), zoom))
         py = g.add(oy, g.mul(g.div(g.add(g.mul(x, s), g.mul(y, c)), h), zoom))
-        values.append((*g.sample(g.combine(px, py)), 1))
-    rgb, g.opacity = g.average(values)
+        points.append(g.combine(px, py))
+    loop = Loop(g, len(points))
+    rgb, g.opacity = loop.average(*g.sample(loop.vector(points)))
     return rgb
 
 

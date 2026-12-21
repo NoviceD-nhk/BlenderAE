@@ -15,6 +15,7 @@ from .shaderfx import Shader
 
 PASS = "参数输出 · "
 INPUT = "图层参数 · "
+SETTINGS = "效果参数"
 
 
 def new_input():
@@ -56,7 +57,11 @@ def copy_driver(curve, dest):
     dest.expression = curve.driver.expression
 
 
-def samplers(tree):
+def samplers(tree, *, nested=True):
+    from .filter_loop import kernel
+
+    if nested and (core := kernel(tree)):
+        yield from samplers(core.node_tree)
     for n in tree.nodes:
         if (
             (n.get("bae_tap") or n.get("bae_remote") is not None)
@@ -83,6 +88,10 @@ def refresh_image(node):
 def cleanup(trees):
     for t in set(trees):
         if t and not t.users and t.get("bae_sampler"):
+            if t.bl_idname == "CompositorNodeTree":
+                from . import uv_shader
+
+                uv_shader.clear_passes(t)
             extra = [
                 n.node_tree
                 for n in t.nodes
@@ -119,6 +128,35 @@ def connect_parameter(node, sock):
     return existing
 
 
+def pack_settings(node, controls):
+    """Carry the live settings of a kernel (including its previous bundle)
+    on one link to the next filter. No drivers or copies of animated values.
+    """
+    tree = node.node_tree
+    pack = tree.nodes.get("BA.Settings")
+    items = [(s.name, s.type) for s in controls]
+    if pack and [(s.name, s.type) for s in pack.inputs[:-1]] == items:
+        return node.outputs.get(SETTINGS)
+    if materials.edited(node):
+        return None
+    entry = next(n for n in tree.nodes if n.bl_idname == "NodeGroupInput")
+    end = next(n for n in tree.nodes if n.bl_idname == "NodeGroupOutput" and n.is_active_output)
+    if not pack:
+        pack = materials.node(tree, "NodeCombineBundle", -100, -215, "Settings")
+        pack.label, pack.width, pack.hide = "传给后续效果", 210, True
+        pack.select = False
+        new_socket(tree, SETTINGS, "NodeSocketBundle", True)
+        tree.links.new(pack.outputs[0], end.inputs[SETTINGS])
+    else:
+        pack.bundle_items.clear()
+    for name, kind in items:
+        pack.bundle_items.new("FLOAT" if kind == "VALUE" else kind, name)
+    for s, dst in zip(controls, pack.inputs):
+        tree.links.new(entry.outputs[s.name], dst)
+    materials.seal(tree)
+    return node.outputs[SETTINGS]
+
+
 class Source(Shader):
     def __init__(self, tree, mat):
         Graph.__init__(self, tree)
@@ -129,6 +167,8 @@ class Source(Shader):
         self.nodes = {}
         self.params = {}
         self.pending = []
+        self.bundles = {}
+        self.carried = {}
 
     def instance(self, node, uv):
         already = self.nodes.get(node)
@@ -141,10 +181,14 @@ class Source(Shader):
             self.wire(uv, local.inputs[0])
         elif node.node_tree.get("bae_uv") and local.inputs.get("效果坐标"):
             self.wire(uv, local.inputs["效果坐标"])
+        controls = {}
+        previous = []
         for i, sock in enumerate(node.inputs):
             if sock.name.startswith(INPUT):
                 if sock.links:
                     self.pending.append((sock.links[0].from_socket, local.inputs[i]))
+                    if sock.type == "BUNDLE":
+                        previous.append(sock)
                 continue
             if (
                 sock.is_linked
@@ -167,6 +211,24 @@ class Source(Shader):
                 )
             ):
                 continue
+            controls[i] = sock
+        from .filter_loop import kernel
+
+        if controls and kernel(node.node_tree):
+            items = list(controls.values()) + previous
+            out = pack_settings(node, items)
+            if out:
+                unpack = self.t.nodes.new("NodeSeparateBundle")
+                unpack.label = node.label + " · 参数"
+                for s in items:
+                    unpack.bundle_items.new("FLOAT" if s.type == "VALUE" else s.type, s.name)
+                self.bundles[out] = unpack.inputs[0]
+                for i, s in controls.items():
+                    self.wire(unpack.outputs[s.name], local.inputs[i])
+                for s in previous:
+                    self.carried[s.links[0].from_socket] = unpack.outputs[s.name]
+                return local
+        for i, sock in controls.items():
             out = connect_parameter(node, sock)
             if out:
                 name = INPUT + str(len(self.params) + 1) + " · " + sock.type
@@ -277,16 +339,26 @@ class Source(Shader):
             if node.node_tree.get("bae_alpha"):
                 self.wire(alpha, local.inputs[1])
                 alpha = local.outputs[1]
+        for out, dest in self.bundles.items():
+            if out not in self.carried:
+                name = INPUT + "上游 " + str(len(self.params) + 1)
+                new_socket(self.t, name, "NodeSocketBundle").hide_value = True
+                self.params[out] = self.start.outputs[name]
+            self.pending.append((out, dest))
         for out, dest in self.pending:
-            if out in self.params:
-                self.wire(self.params[out], dest)
+            if value := self.carried.get(out) or self.params.get(out):
+                self.wire(value, dest)
         self.wire(color, self.end.inputs[0])
         self.wire(alpha, self.end.inputs[1])
         self.align_nodes()
 
 
 def bind(mat, target, prefix):
-    tree = target.node_tree
+    from .filter_loop import kernel
+
+    outer = target.node_tree
+    core = kernel(outer)
+    tree = core.node_tree if core else outer
     taps = [n for n in tree.nodes if n.get("bae_tap")]
     if not taps:
         return
@@ -315,20 +387,26 @@ def bind(mat, target, prefix):
         for out, param in src.params.items():
             name = param.name
             if not target.inputs.get(name):
-                new_socket(tree, name, param.bl_idname).hide_value = True
+                new_socket(outer, name, param.bl_idname).hide_value = True
             mat.links.new(out, target.inputs[name])
+            if core:
+                if not core.inputs.get(name):
+                    new_socket(tree, name, param.bl_idname).hide_value = True
+                entry = next(n for n in outer.nodes if n.bl_idname == "NodeGroupInput")
+                outer.links.new(entry.outputs[name], core.inputs[name])
             for tap in taps:
                 tree.links.new(start.outputs[name], tap.inputs[name])
-        for s in list(tree.interface.items_tree):
-            if (
-                s.item_type == "SOCKET"
-                and s.in_out == "INPUT"
-                and s.name.startswith(INPUT)
-                and not src.start.outputs.get(s.name)
-            ):
-                tree.interface.remove(s)
+        for nt in (tree, outer) if core else (tree,):
+            for s in list(nt.interface.items_tree):
+                if (
+                    s.item_type == "SOCKET"
+                    and s.in_out == "INPUT"
+                    and s.name.startswith(INPUT)
+                    and not src.start.outputs.get(s.name)
+                ):
+                    nt.interface.remove(s)
         if not edited:
-            materials.seal(tree)
+            materials.seal(outer)
     except Exception:
         cleanup([src.t])
         raise
@@ -338,6 +416,9 @@ def bind(mat, target, prefix):
 def route(mat, stack):
     if not any(n.node_tree.get("bae_filter") for n in stack):
         return
+    from . import filter_loop
+
+    filter_loop.compact(stack)
     for i, n in enumerate(stack):
         if n.node_tree.get("bae_filter"):
             bind(mat, n, stack[:i])

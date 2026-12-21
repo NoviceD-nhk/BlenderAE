@@ -258,6 +258,9 @@ def dispose(scene, surface, stage, row=None):
         raise ValueError("正在另一个窗口中查看独立画面，请先返回主合成")
     group = layer_stack.current(scene)
     if group:
+        from . import uv_shader
+
+        uv_shader.clear_passes(group.node_group)
         group.node_group.nodes.clear()
         group.node_group["bae_plan"] = ""
     if row:

@@ -76,6 +76,7 @@ try {
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
     Invoke-BlenderAECheck -Name 'nativegroups' -Expected 'NATIVEGROUPS PASS'
+    Invoke-BlenderAECheck -Name 'shutter' -Expected 'SHUTTER PASS'
     Invoke-BlenderAECheck -Name 'righelpers' -Expected 'RIGHELPERS PASS'
     Invoke-BlenderAECheck -Name 'receivelight' -Expected 'RECEIVELIGHT PASS'
     Invoke-BlenderAECheck -Name 'agent' -Expected 'AGENT PASS'
@@ -123,6 +124,7 @@ try {
         Invoke-BlenderAECheck -Name 'inlineui' -Expected 'INLINEUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'typeui' -Expected 'TYPEUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'characterui' -Expected 'CHARACTERUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'shutterui' -Expected 'SHUTTERUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'layersui' -Expected 'LAYERSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'demo' -Expected 'DEMO PASS' -Interactive
         if ($Capture) {

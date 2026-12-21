@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 import bpy
 
-from . import adjustment, compositions, deform, engine, materials, mixmath
+from . import adjustment, compositions, deform, engine, materials, mixmath, motion_blur
 
 TAG = "bae_pass_id"
 OWNER = "bae_layer_stack"
@@ -31,6 +31,7 @@ class Part:
     path: tuple = ()
     matte: object = field(default=None, repr=False, compare=False)
     only: bool = False
+    blur: bool = False
 
     @property
     def stage(self):
@@ -39,7 +40,8 @@ class Part:
     @property
     def split(self):
         return (
-            self.row.is_matte or bool(self.row.matte_id) or bool(self.row.stage) or self.row.kind == "FLAT"
+            self.row.is_matte or bool(self.row.matte_id) or bool(self.row.stage)
+            or self.row.kind == "FLAT" or self.blur
         )
 
     @property
@@ -101,7 +103,8 @@ def layout(scene):
                         and o.type not in {"EMPTY", "CAMERA", "LIGHT", "SPEAKER"}
                     )
             mode = "ADJUST" if row.kind == "ADJUST" else row.blend
-            return Part(mode, [row], objects, atop=row.preserve_alpha, path=path), instances
+            blur = motion_blur.enabled(scene, row, path)
+            return Part(mode, [row], objects, atop=row.preserve_alpha, path=path, blur=blur), instances
 
         for row, *clips in mixmath.clusters(reversed(list(rows))):
             p, instances = make(row)
@@ -175,6 +178,7 @@ def needed(parts):
         p = parts[0]
         if (
             p.row.kind == "FLAT"
+            and not p.blur
             and not p.stage
             and not p.row.is_matte
             and not p.matte
@@ -384,6 +388,7 @@ def prepare(scene, parts, belong):
                 seen.add(part.index)
     last = max(ids)
     views_required = ids | {-p.index for p in parts if p.depth and p.index != last}
+    blurred = {p.index for p in walk(parts) if p.blur}
     if not scene.render.film_transparent:
         views_required.add(0)
     use_final = any(p.depth and p.index == last for p in parts)
@@ -423,6 +428,7 @@ def prepare(scene, parts, belong):
             v[TAG] = index
             views[index] = v
         v = views[index]
+        v.use_motion_blur = not blurred or index in blurred
         for branch in v.layer_collection.children:
             c = branch.collection
             if c.get("bae_objects") or c.get(WORLD):
@@ -448,6 +454,7 @@ def prepare(scene, parts, belong):
 
 def clear(scene, record):
     tree = record.node_group
+    motion_blur.configure(scene)
     scene.compositor_effects.remove(record)
     background(scene, False)
     for v in list(scene.view_layers):
@@ -635,9 +642,11 @@ def sync(scene):
             or r.clipping
             or r.preserve_alpha
             or r.matte_id
+            or r.motion_blur and scene.bae.motion_blur_master
             for r in scene_items
         )
     ):
+        motion_blur.configure(scene)
         return
     parts = layout(scene)
     adjustment.visibility(scene, parts)
@@ -649,6 +658,8 @@ def sync(scene):
     if not use_stack:
         if record:
             clear(scene, record)
+        else:
+            motion_blur.configure(scene)
         adjustment.direct(scene, parts)
         return
     belong = object_parts(scene, parts)
@@ -660,6 +671,7 @@ def sync(scene):
                 p.mode,
                 p.index,
                 p.atop,
+                p.blur,
                 (p.only, p.row.is_matte, p.row.matte_id, p.row.matte_mode),
                 uv_shader.signature(p),
                 bool(p.mode == "ADJUST" and p.effect and p.effect.get("bae_adjust_paths")),
@@ -686,6 +698,7 @@ def sync(scene):
     if record and record.node_group.get("bae_plan") == signature:
         # New proxy objects after editing a precomposition use fresh datablocks.
         if all(any(c.get(TAG) == index for c in obj.users_collection) for obj, index in belong.items()):
+            motion_blur.configure(scene, walk(parts))
             return
     if not record:
         tree = bpy.data.node_groups.new("图层合成 · " + scene.name, "CompositorNodeTree")
@@ -709,6 +722,7 @@ def sync(scene):
 
             mat[TRANS] = True
             blending.sync_transparency(obj)
+    motion_blur.configure(scene, walk(parts))
     compile_nodes(scene, tree, parts, views)
     tree["bae_plan"] = signature
     tree.update_tag()

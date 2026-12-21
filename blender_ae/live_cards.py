@@ -11,7 +11,7 @@ from weakref import WeakSet
 
 from bpy.app.handlers import persistent
 
-from . import mixmath
+from . import mixmath, motion_blur
 
 BUDGET = 128 * 1024 * 1024
 POSE_BUDGET = 64 * 1024 * 1024
@@ -132,6 +132,7 @@ class Cache:
         self.dirty = False
         self.geometry = {}
         self.movies = set()
+        self.shutters = {}
         self.recipe = ()
         self.prefix = {}
         self.opaque = None
@@ -142,6 +143,7 @@ class Cache:
         self.prefix.clear()
         self.geometry.clear()
         self.movies.clear()
+        self.shutters.clear()
         self.recipe = ()
         self.opaque = None
         self.dirty = False
@@ -150,7 +152,8 @@ class Cache:
     def prepare(self, scene, parts):
         # Retain indices and IDs, never references to Blender objects across undo.
         if not parts or any(
-            p.path or p.split or p.clips or p.atop or p.mode in UNSUPPORTED for p in parts
+            p.path or (p.split and not p.blur) or p.clips or p.atop or p.mode in UNSUPPORTED
+            or p.stage or p.matte or p.row.is_matte for p in parts
         ):
             return
         items = scene.bae.layers
@@ -173,7 +176,7 @@ class Cache:
                 ))
                 group.append((
                     indices[r.name], obj.session_uid, r.kind, dynamic, len(obj.modifiers),
-                    obj.active_material.session_uid, len(obj.active_material.node_tree.nodes),
+                    obj.active_material.session_uid, len(obj.active_material.node_tree.nodes), part.blur,
                 ))
             recipe.append((part.mode, group))
         if sum(len(g) for _, g in recipe) != sum(
@@ -205,11 +208,12 @@ class Cache:
         previous = -float("inf")
         for mode, entries in self.recipe:
             group = []
-            for i, uid, kind, dynamic, modifiers, material, nodes in entries:
+            for i, uid, kind, dynamic, modifiers, material, nodes, blur in entries:
                 row = rows[i]
                 src = row.obj
                 if (
                     not src or src.session_uid != uid or row.blend != mode or row.kind != kind
+                    or blur != (row.motion_blur and scene.bae.motion_blur_master)
                     or row.stage or row.clipping or row.preserve_alpha or row.is_matte or row.matte_id
                     or src.type != "MESH" or len(src.modifiers) != modifiers
                     or not (mat := src.active_material) or mat.session_uid != material
@@ -251,8 +255,14 @@ class Cache:
                         tex.image.original.session_uid, scene.frame_current_final, user.frame_offset,
                         user.frame_start, user.frame_duration, user.use_cyclic,
                     )
+                # Identical poses can have different speeds. Include the exact
+                # GPU inputs so edits to neighbouring keyframes invalidate just
+                # this layer and the layers above it.
+                shutter = None
+                if blur:
+                    shutter = self.shutters[row.name] = motion_blur.samples(scene, row)
                 group.append((
-                    uid, tuple(map(tuple, matrix)), tuple(obj.color), frame,
+                    uid, tuple(map(tuple, matrix)), tuple(obj.color), frame, shutter,
                     obj.hide_viewport, src.hide_get(view_layer=ctx.view_layer), geo,
                 ))
             layers.append((mode, tuple(group)))

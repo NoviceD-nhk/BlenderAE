@@ -101,6 +101,28 @@ def run():
     yield from check("identical", 0)
     scene.frame_set(22)
     yield from check("static scrub", 0)
+    rows[top].motion_blur = True
+    obj = rows[top].obj
+    for f, value in ((20, -1), (22, 0), (24, 1)):
+        obj.location.x = value
+        obj.keyframe_insert(data_path="location", index=0, frame=f)
+    engine.refresh(scene)
+    scene.frame_set(22)
+    yield from check("moving overlay")
+    yield from check("same shutter", 0)
+    scene.frame_set(23)
+    yield from check("moving foreground on cached background", 1)
+    scene.frame_set(22)
+    yield from check("replay shutter", 0)
+    scene.render.motion_blur_shutter = 0
+    yield from check("same pose without blur", 1)
+    assert checks[-1][1] == 1
+    scene.render.motion_blur_shutter = 0.5
+    obj.animation_data.action = None
+    rows[top].motion_blur = False
+    engine.refresh(scene)
+    scene.frame_set(22)
+    yield from check("restored layers")
     for i in range(10):
         rows[top].obj.location.x += 0.25
         layer_stack.interactive(C, rows[top])

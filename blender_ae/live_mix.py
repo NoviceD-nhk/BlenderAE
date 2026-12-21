@@ -74,7 +74,8 @@ def release(uid=None):
         _tables.clear()
 
 
-def shader(key, fragment, uniforms=(), textures=(("FLOAT_2D", "baseImage"), ("FLOAT_2D", "topImage"))):
+def shader(key, fragment, uniforms=(), textures=(("FLOAT_2D", "baseImage"), ("FLOAT_2D", "topImage")),
+           *, uniform_block=None):
     if key not in _shaders:
         iface = gpu.types.GPUStageInterfaceInfo("bae_layer_coords")
         iface.smooth("VEC2", "uvBAE")
@@ -86,6 +87,10 @@ def shader(key, fragment, uniforms=(), textures=(("FLOAT_2D", "baseImage"), ("FL
             info.sampler(i, kind, name)
         for kind, name in uniforms:
             info.push_constant(kind, name)
+        if uniform_block:
+            typename, name, fields = uniform_block
+            info.typedef_source("struct " + typename + " { " + fields + " };")
+            info.uniform_buf(0, typename, name)
         info.vertex_source("void main(){uvBAE=pointBAE*0.5+0.5;gl_Position=vec4(pointBAE,0.,1.);}")
         info.fragment_source(fragment)
         handle = gpu.shader.create_from_info(info)
@@ -446,6 +451,10 @@ class Screen:
                 draw_background=False,
             )
             slot = None
+            if part.blur:
+                from . import motion_blur
+
+                slot = motion_blur.preview(self, scene, part, mask, *held)
             if mask is not None:
                 mode = part.row.matte_mode
                 handle, batch = shader(
@@ -460,11 +469,11 @@ class Screen:
                     (("FLOAT", "channelBAE"), ("FLOAT", "invertBAE")),
                 )
                 handle.bind()
-                handle.uniform_sampler("topImage", self.target.texture_color)
+                handle.uniform_sampler("topImage", self.target.texture_color if slot is None else self.colors[slot])
                 handle.uniform_sampler("baseImage", self.colors[mask])
                 handle.uniform_float("channelBAE", float(mode.startswith("LUMA")))
                 handle.uniform_float("invertBAE", float(mode.endswith("INV")))
-                slot = self.execute(handle, batch, self.index, mask, *held)
+                slot = self.execute(handle, batch, self.index, mask, slot, *held)
             if part.row.is_matte:
                 if slot is None:
                     slot = self.save(*held)

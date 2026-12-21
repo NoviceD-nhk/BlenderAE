@@ -668,6 +668,28 @@ def _run(ctx, cmd):
         return OK
     elif op in {"solid", "adjust"}:
         bpy.ops.bae.create("INVOKE_DEFAULT", form="ADJUST" if op == "adjust" else "SOLID")
+    elif op in {"motion_blur", "motion_blur_master"}:
+        from . import motion_blur
+
+        if op == "motion_blur_master":
+            p.motion_blur_master = not p.motion_blur_master
+            canvas.status["text"] = (
+                "合成运动模糊已开启" if p.motion_blur_master else "合成运动模糊已关闭，保留各图层设置"
+            )
+        else:
+            row = p.layers.get(args[0])
+            if not motion_blur.supported(row) or row.locked:
+                return UI
+            enabled = not row.motion_blur
+            rows = model.selection(s, unlocked=True) if row.selected else [row]
+            for item in rows:
+                if motion_blur.supported(item):
+                    item.motion_blur = enabled
+            canvas.status["text"] = ("已开启图层运动模糊" if enabled else "已关闭图层运动模糊") + (
+                "（合成运动模糊已关闭）" if enabled and not p.motion_blur_master else ""
+            )
+        finish(ctx)
+        return OK
     elif op in {"frame_mix", "frame_blending"}:
         from . import frame_mix
 

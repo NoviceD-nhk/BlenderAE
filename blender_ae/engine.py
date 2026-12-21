@@ -800,6 +800,7 @@ def layer_state(row):
         "enabled",
         "audio_switch",
         "frame_mix",
+        "motion_blur",
         "solo",
         "scale_linked",
         "expanded",

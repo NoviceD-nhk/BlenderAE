@@ -12,7 +12,7 @@ from bpy_extras.view3d_utils import (
     region_2d_to_origin_3d,
     region_2d_to_vector_3d,
 )
-from mathutils import Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 from mathutils.geometry import intersect_point_line, intersect_point_quad_2d
 
 from . import (
@@ -21,6 +21,7 @@ from . import (
     compositions,
     engine,
     gizmo,
+    layer_space,
     model,
     native_groups,
     picking,
@@ -97,7 +98,13 @@ def prepare_null(ctx, row, *, place):
         row.obj.location = at(ctx, center, reference)
 
 
+def planar_bounds(ctx, row):
+    return row.is_2d and row.kind not in model.CARDS and ctx.region_data.view_perspective == "CAMERA"
+
+
 def depth(ctx, row):
+    if planar_bounds(ctx, row):
+        return None
     if row.kind not in {"MESH", "GEOMETRY", "OBJECT"} or row.obj.type not in {
         "MESH",
         "FONT",
@@ -125,7 +132,7 @@ def null_axes(ctx, world):
 def bounds(ctx, row, *, back=False):
     obj = row.obj
     ev = obj.evaluated_get(ctx.evaluated_depsgraph_get())
-    world = ev.matrix_world
+    world = layer_space.view_matrix(ctx, row, ev.matrix_world)
     if row.kind == "NULL":
         size = ev.empty_display_size
         (a, b), _ = null_axes(ctx, world)
@@ -156,6 +163,16 @@ def bounds(ctx, row, *, back=False):
         corners = ev.bound_box
     else:
         return []
+    if planar_bounds(ctx, row):
+        # A rotated model has one flat canvas box, no perspective depth grips.
+        # Project its local bounds using the same orthographic axes as EEVEE.
+        from itertools import product
+
+        if row.native_parts:
+            corners = product(*zip(*corners))
+        points = [ev.matrix_world @ Vector(pt) for pt in corners]
+        corners = [(pt.x, pt.y, 0.0) for pt in points]
+        world = layer_space.to_view(ctx)
     x, y, z = zip(*corners)
     x0, x1 = min(x), max(x)
     y0, y1 = min(y), max(y)
@@ -237,7 +254,7 @@ def draw(c, ctx):
         for row in p.layers:
             if not (row.selected or row.kind == "NULL") or not visible(ctx, row):
                 continue
-            center = screen(ctx, row.obj.matrix_world.translation)
+            center = screen(ctx, layer_space.view_matrix(ctx, row).translation)
             if center is None:
                 continue
             col = COLOR if row.name == active and not row.locked else "93acc9"
@@ -327,7 +344,7 @@ def null_hit(ctx, row, xy):
     box = bounds(ctx, row)
     unit = ctx.preferences.system.ui_scale
     if not box or collapsed(box):
-        center = screen(ctx, row.obj.matrix_world.translation)
+        center = screen(ctx, layer_space.view_matrix(ctx, row).translation)
         return center is not None and max(map(abs, xy - center)) <= 11 * unit
     if intersect_point_quad_2d(xy, *box[::2]):
         return True
@@ -360,23 +377,45 @@ def hit(ctx, xy):
             if null_hit(ctx, r, xy):
                 return r
         elif r.kind in {"LIGHT", "FIELD"} and not r.locked and visible(ctx, r):
-            location = screen(ctx, r.obj.matrix_world.translation)
+            location = screen(ctx, layer_space.view_matrix(ctx, r).translation)
             if location is not None and (xy - location).length < 9.0 * ctx.preferences.system.ui_scale:
                 return r
     graph = ctx.evaluated_depsgraph_get()
     origin = region_2d_to_origin_3d(ctx.region, ctx.region_data, xy)
     direction = region_2d_to_vector_3d(ctx.region, ctx.region_data, xy)
+    aux = s.get(layer_space.STAGE)
+    if aux and ctx.region_data.view_perspective == "CAMERA":
+        from . import layer_stack
+
+        point = under(ctx, xy, layer_space.to_view(ctx).inverted_safe())
+        if point is not None:
+            parts = layer_stack.layout(s)
+            views = layer_stack.combined_layers(s, parts, layer_stack.layers(s))
+            for part in reversed(tuple(layer_stack.walk(parts))):
+                view = views.get(part.index)
+                if part.only or not part.index or not view or not view.depsgraph or part.mode == "ADJUST":
+                    continue
+                ray = (Vector((*point.xy, aux.camera.location.z)), Vector((0, 0, -1))) if part.canvas else (
+                    origin, direction
+                )
+                if row := cast(ctx, view.id_data, view.depsgraph, *ray, rows, set(part.objects)):
+                    return row
+            return None
+    return cast(ctx, s, graph, origin, direction, rows)
+
+
+def cast(ctx, scene, graph, origin, direction, rows, objects=None):
     # Camera-facing cards can be stacked less than a millimetre apart.
     skipped = set()
     for _ in range(max(32, 2 * len(rows))):
-        ok, position, normal, face, obj, matrix = s.ray_cast(graph, origin, direction)
+        ok, position, normal, face, obj, matrix = scene.ray_cast(graph, origin, direction)
         if not ok or not obj:
             return None
         uid = obj.get(compositions.TAG) or obj.get("bae_id", "")
         row = rows.get(uid) if uid else None
         if not row or row.obj != obj and not obj.get(compositions.TAG):
             row = native_groups.find(rows, obj)
-        if row and not row.locked and visible(ctx, row) and row.kind != "ADJUST":
+        if (objects is None or obj in objects) and row and not row.locked and visible(ctx, row) and row.kind != "ADJUST":
             if picking.covers(ctx, row, graph, obj, matrix, face, position):
                 return row
         key = obj.as_pointer(), face
@@ -432,19 +471,21 @@ def snap(op, delta, threshold):
 class Start:
     """One transform snapshot. F-curves are not touched until mouse release."""
 
-    def __init__(self, row):
+    def __init__(self, row, ctx):
         self.uid = row.name
-        obj = row.obj
-        self.mw = obj.matrix_world.copy()
+        obj = layer_space.transform(row)
+        self.mw = layer_space.view_matrix(ctx, row).copy()
         self.inv = self.mw.inverted_safe()
         self.basis = obj.matrix_basis.to_3x3()
         self.offset = self.basis @ self.inv.to_3x3()
         self.center = self.mw.translation.copy()
-        self.values = {
-            key: Vector(ch.values())
-            for key, ch in animation.channels(row).items()
-            if key in {"A", "P", "S", "R"}
-        }
+        self.values = {}
+        for key, ch in animation.channels(row).items():
+            if key in {"A", "P", "S", "R"}:
+                values = Vector()
+                for i, value in zip(ch.indices, ch.values()):
+                    values[i] = value
+                self.values[key] = values
         self.changed = set()
 
     def set(self, row, key, value):
@@ -469,7 +510,7 @@ class Start:
                     index = f.array_index
                     if (
                         len(ch.fcurves()) == len(ch.indices)
-                        or abs(ch.values()[index] - self.values[key][index]) > 1.0e-7
+                        or abs(ch.values()[ch.indices.index(index)] - self.values[key][index]) > 1.0e-7
                     ):
                         ch.insert(t, index)
 
@@ -517,15 +558,13 @@ def begin(op, ctx, event):
             mode = "AXIS"
             _, center, dirs, axes, _, _ = c.transform_gizmo
             op.direction = dirs[op.index]
-            size = (
-                at(ctx, op.xy + Vector((1, 0)), r.obj.matrix_world.translation)
-                - at(ctx, op.xy, r.obj.matrix_world.translation)
-            ).length
+            pivot = layer_space.view_matrix(ctx, r).translation
+            size = (at(ctx, op.xy + Vector((1, 0)), pivot) - at(ctx, op.xy, pivot)).length
             op.step = axes[op.index] * size
     elif mode == "SELECT":
         target = None
         if r and visible(ctx, r) and not r.locked and p.show_handles:
-            center = screen(ctx, r.obj.matrix_world.translation)
+            center = screen(ctx, layer_space.view_matrix(ctx, r).translation)
             if center is not None and (op.xy - center).length < 8 * c.scale:
                 target = r
             elif r.kind == "NULL" and not op.add and null_hit(ctx, r, op.xy):
@@ -588,19 +627,23 @@ def begin(op, ctx, event):
                 row.obj
                 and row.kind not in EXCLUDED
                 and "P" in animation.channels(row)
-                and row.obj.parent not in moving
+                and (row.is_2d or row.obj.parent not in moving)
             ):
-                op.transforms.append(Start(row))
+                op.transforms.append(Start(row, ctx))
         if not op.transforms:
             return CANCEL
         if mode == "SCALE":
+            if planar_bounds(ctx, r):
+                pivot = r.obj.matrix_world.translation.copy()
+                pivot.z = 0
+                op.transforms[0].inv = Matrix.Translation(-pivot) @ layer_space.to_view(ctx).inverted_safe()
             op.plane = (depth(ctx, r) or (0,))[0]
             op.axes, op.normal = null_axes(ctx, op.transforms[0].mw) if r.kind == "NULL" else ((0, 1), 2)
             op.local = under(ctx, op.xy, op.transforms[0].inv, op.plane, op.normal)
             if op.local is None:
                 return CANCEL
         elif mode == "SPIN":
-            op.pivot = screen(ctx, r.obj.matrix_world.translation)
+            op.pivot = screen(ctx, layer_space.view_matrix(ctx, r).translation)
             if op.pivot is None:
                 return CANCEL
             op.axis = op.xy - op.pivot
@@ -792,7 +835,7 @@ def marquee(op, ctx):
         for r in ctx.scene.bae.layers:
             if not visible(ctx, r) or r.locked:
                 continue
-            center = screen(ctx, r.obj.matrix_world.translation)
+            center = screen(ctx, layer_space.view_matrix(ctx, r).translation)
             if center is None:
                 continue
             pts = bounds(ctx, r) or [center]

@@ -23,6 +23,7 @@ def eligible(rows):
         o = r.obj
         if (
             not o
+            or r.is_2d
             or r.kind not in {"PSD", "IMAGE", "SOLID", "SHAPE", "MOVIE"}
             or o.type != "MESH"
             or len(o.data.vertices) != 4
@@ -637,6 +638,8 @@ def toggle(scene, row):
 
     if not row.source or not row.obj:
         return
+    if row.is_2d:
+        raise ValueError("请先关闭 2D，再开启折叠变换")
     if row.stage:
         from . import projected
 

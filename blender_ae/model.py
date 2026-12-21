@@ -62,6 +62,7 @@ class BAELayer(bpy.types.PropertyGroup):
     enabled: BoolProperty(default=True)
     frame_mix: IntProperty(name="帧混合", default=0, min=0, max=2)
     motion_blur: BoolProperty(name="运动模糊", default=False, options=set())
+    is_2d: BoolProperty(name="二维图层", default=False, options=set())
     audio_switch: IntProperty(default=-1, min=-1, max=1)
     solo: BoolProperty(default=False)
     locked: BoolProperty(default=False)

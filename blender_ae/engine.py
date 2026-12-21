@@ -7,7 +7,7 @@ import os
 import bmesh
 import bpy
 
-from . import animation, materials, model, physics
+from . import animation, layer_space, materials, model, physics
 from .timing import Span, nearest, rate
 
 SHAPES = {
@@ -707,6 +707,8 @@ def change_span(scene, row, new):
 def copy_object(src):
     clone = src.copy()
     animation.isolate(clone)
+    if src.get("bae_2d_transform"):
+        layer_space.clone_transform(clone)
     if src.data:
         clone.data = src.data.copy()
         animation.isolate(clone.data)
@@ -801,6 +803,7 @@ def layer_state(row):
         "audio_switch",
         "frame_mix",
         "motion_blur",
+        "is_2d",
         "solo",
         "scale_linked",
         "expanded",
@@ -887,7 +890,7 @@ def can_delete_layout_object(row):
         from . import native_groups
 
         return native_groups.can_remove(row)
-    return row.layout_added and obj is not None and not obj.library and obj.users_scene == (row.id_data,)
+    return row.layout_added and obj is not None and not obj.library and layer_space.users(obj) == (row.id_data,)
 
 
 def delete(scene, row):
@@ -910,6 +913,10 @@ def delete(scene, row):
         scene.sequence_editor.strips.remove(strip)
         audiofx.drop(old)
     obj = row.obj
+    if obj and row.is_2d:
+        layer_space.switch(scene, row, False)
+    if obj and obj.get(layer_space.CONTROL):
+        layer_space.release_transform(obj)
     remove_layout = can_delete_layout_object(row)
     owned = row.managed or remove_layout
     if row.kind == "CAMERA" and obj and obj.get("bae_tracked_source"):
@@ -946,7 +953,7 @@ def delete(scene, row):
     if owned and obj:
         collections = list(obj.users_collection)
         if remove_layout or (
-            len(collections) == 1 and collections[0].get("bae_objects") and len(obj.users_scene) == 1
+            len(collections) == 1 and collections[0].get("bae_objects") and len(layer_space.users(obj)) == 1
         ):
             from . import warp
 

@@ -189,7 +189,65 @@ def run():
     layer_stack.interactive(C, clip)
     yield from check("restore movie shader")
     yield from check("restored replay", 0)
-    assert not paint.errors
+    from blender_ae import layer_space, model
+
+    # A 2D foreground must not disable the original blend stack cache.
+    model.select(scene, clip)
+    assert layer_space.toggle(scene, clip)
+    engine.refresh(scene)
+    scene.frame_set(1)
+    yield from check("2D movie above a blend stack")
+    yield from check("full stack replay", 0)
+    layer_space.transform(clip).location.x += 0.5
+    layer_stack.interactive(C, clip)
+    yield from check("drag foreground on cached blend stack", 1)
+    assert not layer_space.toggle(scene, clip)
+    engine.refresh(scene)
+
+    # A moving camera under static overlays should redraw only the 3D view.
+    # The uncached control alternates two views. Pin EEVEE to one sample so
+    # consecutive draws of the same 3D view cannot accumulate extra samples.
+    scene.eevee.taa_samples = 1
+    clip_id = clip.name
+    for row in rows:
+        row.blend = "NORMAL"
+    engine.create(scene, "CUBE", size=(1, 1))
+    ids = [engine.create(scene, "RECT", size=(3, 1), color=(0.5, 0.1, 0.8, 0.16),
+                         defer_refresh=True).name for _ in range(16)]
+    for i, uid in enumerate(ids):
+        rows[uid].obj.location.x = (i % 5 - 2) * 1.1
+        rows[uid].obj.location.y = (i // 5 - 1) * 1.2
+    model.select_ids(scene, ids)
+    layer_space.toggle(scene, rows[ids[0]])
+    engine.refresh(scene)
+    scene.frame_set(0)
+    assert len(scene[layer_space.STAGE].view_layers) == 1
+    yield from check("16 overlays on a 3D scene", 2)
+    yield from check("unchanged overlays", 1)
+    scene.camera.location.x += 0.6
+    scene.frame_set(5)
+    yield from check("move camera under overlays", 1)
+    scene.camera.data.lens *= 1.6
+    scene.frame_set(8)
+    yield from check("change lens under overlays", 1)
+    target = rows[ids[2]]
+    layer_space.transform(target).location.x += 2.72
+    layer_stack.interactive(C, target)
+    yield from check("overlay move", 2)
+    target.obj.color[3] = 0.91
+    layer_stack.interactive(C, target)
+    yield from check("overlay opacity", 2)
+    rows[ids[9]].blend = "SCREEN"
+    engine.refresh(scene)
+    scene.frame_set(4)
+    yield from check("new overlay groups", 4)
+    scene.camera.location.y += 0.45
+    scene.frame_set(1)
+    yield from check("move under three groups", 1)
+    layer_space.transform(rows[ids[-1]]).location.y -= 1.5
+    layer_stack.interactive(C, rows[ids[-1]])
+    yield from check("one changed overlay group", 2)
+    assert rows[clip_id].kind == "MOVIE" and not paint.errors
     print("CARDCACHE PASS", len(checks), flush=True)
 
 

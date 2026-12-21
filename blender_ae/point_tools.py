@@ -186,6 +186,10 @@ def current(ctx):
 
 def surface_matrix(ctx, obj):
     row = ctx.scene.bae.layers.get(obj.get("bae_id", ""))
+    if row and row.is_2d:
+        from . import layer_space
+
+        return layer_space.view_matrix(ctx, row)
     if not (row and row.kind == "COMP" and row.source and obj.type == "MESH" and ctx.scene.camera):
         return obj.matrix_world
     # Collapsed effects operate in the projected camera frame, including
@@ -267,7 +271,8 @@ def mask_surface(ctx, obj):
         if not mesh or not mesh.uv_layers.active or not mesh.polygons:
             return None
         world = surface_matrix(ctx, obj)
-        xform = world.inverted_safe() @ obj.matrix_world if world != obj.matrix_world else None
+        row = ctx.scene.bae.layers.get(obj.get("bae_id", ""))
+        xform = world.inverted_safe() @ obj.matrix_world if row and row.kind == "COMP" else None
         state["surface"] = MaskSurface(mesh, deform.bounds(obj), offset, xform)
         state["surface_key"] = key
     return state["surface"]

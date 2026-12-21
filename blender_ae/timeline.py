@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from math import cos, floor, sin
 
 from . import canvas as ui
-from . import icons, levels, markers, materials, model, motion_blur, waveforms, workspace
+from . import icons, layer_space, levels, markers, materials, model, motion_blur, waveforms, workspace
 from . import property_groups as groups
 from .canvas import (
     BG,
@@ -242,7 +242,7 @@ def columns(p, left):
     matte = left - (width if links and p.column_parent else grip)
     mode = matte - width if links and left >= (548 if p.column_parent else 468) else matte
     stretch = mode - (69 if mode < matte else 0)
-    flags = stretch - 49
+    flags = stretch - 67
     return flags, stretch, mode, matte
 
 
@@ -300,14 +300,15 @@ def ruler(c, ctx, left, tr):
     flags, stretch, mode, matte = columns(p, left)
     c.label(90, 65, "#", DIM, 10.5, align="CENTER")
     c.label(108, 65, "源名称", DIM, 11, max(12, flags - 162))
-    for x in (56, 80, 103, flags - 54, flags - 28, flags - 14, flags, stretch, mode, matte):
+    for x in (56, 80, 103, flags - 54, flags - 28, flags - 14, flags, flags + 18, stretch, mode, matte):
         if x < left:
             c.rect(x, 59, 0.72, 12, BORDER)
     c.icon(flags - 46, 65, "UI_SUN", DIM, 11.6)
     c.icon(flags - 21, 65, "UI_FILM", DIM, 11.6)
     c.label(flags - 34, 64.8, "fx", DIM, 10.8, align="CENTER")
     blur_icon(c, flags - 7, 65, DIM)
-    c.label(flags + 6, 65, "伸缩", DIM, 10.8, 42)
+    c.label(flags + 9, 65, "2D", DIM, 10.2, align="CENTER")
+    c.label(flags + 24, 65, "伸缩", DIM, 10.8, 42)
     if mode > stretch:
         c.label(stretch + 6, 65, "模式", DIM, 10.8, 62)
     if matte > mode:
@@ -431,7 +432,7 @@ def layer_row(c, p, r, i, y, left, tr, bg):
     fg = "151515" if r.selected else (QUIET if r.locked or not r.enabled else TEXT)
     c.icon(113, cy, icons.layer(r), fg, 12)
     c.label(124, cy, r.title, fg, 10.6, max(2, flags - 180))
-    for x in (56, 80, 103, flags - 54, flags - 28, flags - 14, flags, stretch, mode, matte):
+    for x in (56, 80, 103, flags - 54, flags - 28, flags - 14, flags, flags + 18, stretch, mode, matte):
         if x < left:
             c.rect(x, y, 0.6, ROW, "1f1f1f")
     if r.source and not r.native_parts:
@@ -458,6 +459,12 @@ def layer_row(c, p, r, i, y, left, tr, bg):
     ):
         c.label(flags - 34, cy, "fx", TEXT, 10.5, align="CENTER")
         c.hit(flags - 41, y, 13, ROW, "fx_tab", r.name)
+    if layer_space.supported(r):
+        hot = not r.locked and c.hover == ("layer_2d", r.name)
+        c.rounded(flags + 1.5, cy - 6.5, 15, 13, "245a93" if r.is_2d else ui.HOVER if hot else "292929", 2)
+        if r.is_2d or hot:
+            c.label(flags + 9, cy, "2D", "e1f2ff" if r.is_2d else DIM, 9.3, align="CENTER")
+        c.hit(flags, y, 18, ROW, "layer_2d", r.name)
     if motion_blur.supported(r):
         hot = c.hover == ("motion_blur", r.name)
         c.rect(flags - 12.5, cy - 5.5, 11, 11, ui.HOVER if hot else "292929")
@@ -488,7 +495,7 @@ def layer_row(c, p, r, i, y, left, tr, bg):
         44,
         "RIGHT",
     )
-    c.hit(flags, y, 49, ROW, "stretch", r.name)
+    c.hit(flags + 18, y, 49, ROW, "stretch", r.name)
     from .blending import MODES
 
     def cell(x, end, label, command):
@@ -882,6 +889,10 @@ def draw_time(c, ctx):
     msg = ui.status.get("text")
     if c.hover == ("frame_blending",):
         msg = "启用合成帧混合" if not p.frame_blending else "关闭合成帧混合，保留各图层设置"
+    elif c.hover[:1] == ("layer_2d",) and (hovered := p.layers.get(c.hover[1])):
+        msg = "二维图层 · 单击恢复三维" if hovered.is_2d else "切换为二维图层 · 不受摄像机和灯光影响"
+        if hovered.locked:
+            msg = "图层已锁定"
     elif c.hover == ("motion_blur_master",):
         msg = "关闭合成运动模糊，保留各图层设置" if p.motion_blur_master else "启用合成运动模糊"
     elif c.hover[:1] == ("motion_blur",) and (hovered := p.layers.get(c.hover[1])):

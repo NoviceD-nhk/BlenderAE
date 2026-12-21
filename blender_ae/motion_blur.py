@@ -136,14 +136,18 @@ def trajectory(scene, row, path=()):
     if not camera or shutter <= 0 or camera.data.type not in {"PERSP", "ORTHO"}:
         return ()
     now = scene.frame_current_final
-    project = projector(scene)
-    source = transform(row.obj)
-    parents = [(p, transform(p.obj)) for p in path]
+    from . import layer_space
+
+    camera_scene = scene.get(layer_space.STAGE) if row.is_2d else scene
+    project = projector(camera_scene or scene)
+    source = transform(layer_space.transform(row))
+    parents = [(p, None if row.is_2d else transform(p.obj)) for p in path]
 
     def plane(t):
         m = project(t)
         for layer, sample in parents:
-            m = m @ sample(t)
+            if sample:
+                m = m @ sample(t)
             t = compositions.sample(layer.id_data, layer, t)
         m = m @ source(t)
         return Matrix(tuple((m[i][0], m[i][1], m[i][3]) for i in (0, 1, 3)))

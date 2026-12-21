@@ -211,7 +211,7 @@ def surface_tree(obj):
 
 def accepts_lights(row):
     """Only expose the switch on Blender AE's own lit 3D materials."""
-    if not row or row.kind not in {"MESH", "GEOMETRY"} or not row.managed or not row.obj:
+    if not row or row.is_2d or row.kind not in {"MESH", "GEOMETRY"} or not row.managed or not row.obj:
         return None
     obj = row.obj
     tree = surface_tree(obj)

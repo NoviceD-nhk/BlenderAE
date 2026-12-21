@@ -5,7 +5,7 @@ import bpy
 from bpy_extras.object_utils import world_to_camera_view
 from mathutils import Matrix, Vector
 
-from . import animation, model, workspace
+from . import animation, layer_space, model, workspace
 from . import canvas as ui
 from .timeline import num
 from .timing import rate
@@ -23,9 +23,9 @@ def toggle(ctx):
 
 def change_vector(ch, offset, frame):
     was = ch.values()
-    for index, delta in enumerate(offset):
-        if abs(delta) > 1e-7:
-            ch.set(index, was[index] + delta)
+    for index, value in zip(ch.indices, was):
+        if abs(offset[index]) > 1e-7:
+            ch.set(index, value + offset[index])
     armed = {fc.array_index for fc in ch.fcurves()}
     if armed and len(armed) == len(ch.indices):
         ch.insert(frame)
@@ -70,8 +70,12 @@ def snap(ctx, index):
         if props["A"].drivers() or props["P"].drivers():
             raise ValueError("选中图层的锚点或位置已由控制器驱动")
         evaluated = o.evaluated_get(dg)
+        world = evaluated.matrix_world.copy()
+        if row.is_2d:
+            world[2][3] = 0
+            world = layer_space.camera_plane(s) @ world
         entries.append(
-            (o, props, evaluated.matrix_world.copy(), tuple(tuple(p) for p in evaluated.bound_box))
+            (layer_space.transform(row), props, world, tuple(tuple(p) for p in evaluated.bound_box))
         )
     if not entries:
         raise ValueError("请先选中带有独立锚点的画面图层")
@@ -122,7 +126,8 @@ def align(ctx, index):
         if not o or o.type not in {"MESH", "CURVE", "FONT", "SURFACE"}:
             continue
         ev = o.evaluated_get(ctx.evaluated_depsgraph_get())
-        xy = [world_to_camera_view(s, camera, ev.matrix_world @ Vector(pt)) for pt in ev.bound_box]
+        view = s.get(layer_space.STAGE) if row.is_2d else s
+        xy = [world_to_camera_view(view, view.camera, ev.matrix_world @ Vector(pt)) for pt in ev.bound_box]
         if min(v.z for v in xy) <= 0:
             raise ValueError("选中图层位于摄像机后方")
         values = [v[axis] for v in xy]
@@ -156,6 +161,13 @@ def align(ctx, index):
             target = position(entries[0]) + (position(entries[-1]) - position(entries[0])) * i / (
                 len(entries) - 1
             )
+        if row.is_2d:
+            from . import engine
+
+            delta = Vector()
+            delta[axis] = (target - position(entry)) * s.bae.width * (engine.aspect(s) if axis else 1)
+            change_vector(animation.channels(row)["P"], delta, s.frame_current)
+            continue
         delta = (target - position(entry)) * span
         if camera.data.type == "PERSP":
             delta *= depth / abs(box[0].z)

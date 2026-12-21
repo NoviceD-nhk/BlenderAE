@@ -17,6 +17,16 @@ def direction(angle):
 
 
 def layout(ctx, row, center):
+    from . import layer_space, model
+
+    if row.is_2d:
+        view = layer_space.to_view(ctx)
+        axes = [view.col[i].xyz.normalized() for i in (0, 1)]
+        dirs = [direction(0), direction(pi / 2)]
+        arcs = {2: (pi / 4, 0.68)}
+        if row.kind not in model.CARDS:
+            arcs.update({0: (pi * 1.50, 0.55), 1: (pi, 0.55)})
+        return dirs, axes, arcs
     obj = row.obj
     pos = obj.matrix_world.translation
     # Location channels are in the parent's space, even after the layer rotates.
@@ -78,7 +88,7 @@ def pick(c, xy):
 def draw(c, ctx, row, center, active):
     dirs, world, arcs = layout(ctx, row, center)
     move = ctx.scene.bae.pointer == "SELECT"
-    if row.obj.rotation_mode in {"QUATERNION", "AXIS_ANGLE"}:
+    if not row.is_2d and row.obj.rotation_mode in {"QUATERNION", "AXIS_ANGLE"}:
         arcs = {}
     c.transform_gizmo = (row.name, center, dirs, world, arcs, move)
     hot = active or c.hover

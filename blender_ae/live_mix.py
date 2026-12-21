@@ -33,6 +33,8 @@ def prepare(ctx):
     # in Blender 5.3.1. Run updates outside all draw callbacks first.
     layer_stack.sync(s)
     layer_stack.interactive(ctx, None)
+    if aux := s.get("bae_2d_canvas"):
+        aux.frame_set(s.frame_current, subframe=s.frame_subframe)
     ctx.view_layer.update()
     _pending.discard(s.session_uid)
 
@@ -40,7 +42,10 @@ def prepare(ctx):
 def ready(ctx):
     uid = ctx.scene.session_uid
     if uid not in _pending:
-        return True
+        aux = ctx.scene.get("bae_2d_canvas")
+        if not aux or all(view.depsgraph for view in aux.view_layers):
+            return True
+        _pending.add(uid)
     if uid not in _queued:
         import bpy
 
@@ -57,6 +62,12 @@ def ready(ctx):
 
         workspace.later(load)
     return False
+
+
+def invalidate(uid):
+    for (scene, _), screen in _sessions.items():
+        if uid == scene:
+            screen.cards.clear()
 
 
 def release(uid=None):
@@ -379,23 +390,42 @@ class Screen:
     def render(self, ctx, scene=None):
         scene = scene or ctx.scene
         graph = ctx.evaluated_depsgraph_get() if scene == ctx.scene else scene.view_layers[0].depsgraph
+        if not graph:
+            return False
         camera = scene.camera.evaluated_get(graph)
         mat = camera.matrix_world.normalized().inverted_safe()
         w, h = self.size
         projection = camera.calc_matrix_camera(
             graph, x=w, y=h, scale_x=scene.render.pixel_aspect_x, scale_y=scene.render.pixel_aspect_y
         )
+        aux = scene.get("bae_2d_canvas")
+        if aux:
+            # Blender can accept a null depsgraph here and crash in C++.
+            if not aux.camera or not aux.view_layers[0].depsgraph:
+                return False
+            ortho = aux.camera
+            flat_view = ortho.matrix_world.inverted_safe()
+            flat_projection = ortho.calc_matrix_camera(
+                aux.view_layers[0].depsgraph, x=w, y=h,
+                scale_x=scene.render.pixel_aspect_x, scale_y=scene.render.pixel_aspect_y,
+            )
         current = layer_stack.current(scene)
         cards = self.cards
+        planes = {}
         parts = None
         plan = None
         if cards.dirty:
             cards.clear()
         if current and scene == ctx.scene and cards.limit >= 2:
             if not cards.recipe:
-                parts = layer_stack.layout(scene)
+                parts = layer_stack.layout(scene, preview=True)
                 cards.prepare(scene, parts)
-            plan = cards.key(ctx, graph, mat, projection)
+            if aux and cards.planes:
+                key = cards.key(ctx, graph, flat_view, flat_projection)
+                if key:
+                    planes = {i: (key[0], (group,)) for i, group in zip(cards.planes, key[1])}
+            else:
+                plan = cards.key(ctx, graph, mat, projection)
         start = 0
         self.mattes.clear()
         if plan is not None:
@@ -411,7 +441,7 @@ class Screen:
                     break
             if start == len(plan[1]):
                 return True
-        elif cards.recipe:
+        elif cards.recipe and not planes:
             cards.clear()
         if not start:
             self.index = self.free_slot()
@@ -431,7 +461,7 @@ class Screen:
             self.index = self.save()
             return True
         if parts is None:
-            parts = layer_stack.layout(scene)
+            parts = layer_stack.layout(scene, preview=True)
         views = layer_stack.combined_layers(scene, parts, layer_stack.layers(scene))
 
         def source(part, *held):
@@ -441,12 +471,12 @@ class Screen:
             if part.stage:
                 self.fill(ctx, part)
             self.target.draw_view3d(
-                scene,
+                aux if part.canvas else scene,
                 views[part.index],
                 ctx.space_data,
                 ctx.region,
-                mat,
-                projection,
+                flat_view if part.canvas else mat,
+                flat_projection if part.canvas else projection,
                 do_color_management=False,
                 draw_background=False,
             )
@@ -561,7 +591,14 @@ class Screen:
                     gpu.state.viewport_set(0, 0, w, h)
                     gpu.state.blend_set("NONE")
                     batch.draw(handle)
-            front = source(part)
+            key = planes.get(part.index)
+            front = cards.get(key) if key else None
+            if front is None:
+                front = source(part)
+                if key:
+                    if front is None:
+                        front = self.save()
+                    cards.put(key, front)
             if part.clips:
                 if front is None:
                     front = self.save()
@@ -606,8 +643,15 @@ def draw(ctx, c, box):
     w, h = round(right * c.scale) - x, round(c.px_height - top * c.scale) - y
     if w < 2 or h < 2:
         return False
-    scale = min(1.0, max(1, scene.render.resolution_x) / w, max(1, scene.render.resolution_y) / h)
-    size = max(2, round(w * scale)), max(2, round(h * scale))
+    rx, ry = scene.render.resolution_x, scene.render.resolution_y
+    if scene.get("bae_2d_canvas"):
+        # Projected corners can round in opposite directions during camera
+        # motion. Keep the canvas aspect and its GPU buffers stable.
+        scale = min(1.0, max((box[2] - box[0]) * c.scale / rx, (bottom - top) * c.scale / ry))
+        size = max(2, round(rx * scale)), max(2, round(ry * scale))
+    else:
+        scale = min(1.0, rx / w, ry / h)
+        size = max(2, round(w * scale)), max(2, round(h * scale))
     previous = gpu.state.viewport_get()
     previous_blend = gpu.state.blend_get()
     previous_depth = gpu.state.depth_test_get()

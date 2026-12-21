@@ -668,6 +668,16 @@ def _run(ctx, cmd):
         return OK
     elif op in {"solid", "adjust"}:
         bpy.ops.bae.create("INVOKE_DEFAULT", form="ADJUST" if op == "adjust" else "SOLID")
+    elif op == "layer_2d" and args:
+        from . import layer_space
+
+        enabled = layer_space.toggle(s, p.layers.get(args[0]))
+        if enabled is None:
+            return UI
+        canvas.key_selection.clear()
+        canvas.status["text"] = "已切换为二维图层" if enabled else "已恢复三维图层"
+        finish(ctx)
+        return OK
     elif op in {"motion_blur", "motion_blur_master"}:
         from . import motion_blur
 

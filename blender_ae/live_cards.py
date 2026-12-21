@@ -39,6 +39,7 @@ def invalidate(scene, graph=None, *, frame_change=False):
     ):
         return
     changes = set()
+    images = set()
     geometry = dirty = False
     for update in graph.updates:
         data = update.id
@@ -46,13 +47,21 @@ def invalidate(scene, graph=None, *, frame_change=False):
             changes.add(data.original.session_uid)
         elif data.id_type == "MESH" and update.is_updated_geometry:
             geometry = True
-        elif data.id_type in {"IMAGE", "WORLD", "COLLECTION"}:
+        elif data.id_type == "IMAGE":
+            images.add(data.original.session_uid)
+        elif data.id_type in {"WORLD", "COLLECTION"}:
             dirty = True
     for cache in tuple(_active):
         if cache.scene == scene.session_uid:
             # A direct shader edit and a frame driver can tag exactly the
             # same IDs. Ignore the movie IDs only during frame evaluation.
-            cache.dirty |= dirty or bool(changes - cache.movies if frame_change else changes)
+            edits = changes - cache.movies if frame_change else changes
+            if cache.planes:
+                # An animated movie or shader underneath the canvas is not
+                # an input to the isolated 2D texture.
+                cache.dirty |= dirty or not cache.inputs.isdisjoint(edits | images)
+            else:
+                cache.dirty |= dirty or bool(edits or images)
             if geometry:
                 cache.geometry.clear()
 
@@ -131,9 +140,11 @@ class Cache:
         self.scene = None
         self.dirty = False
         self.geometry = {}
+        self.inputs = set()
         self.movies = set()
         self.shutters = {}
         self.recipe = ()
+        self.planes = ()
         self.prefix = {}
         self.opaque = None
 
@@ -142,19 +153,36 @@ class Cache:
         self.saved.clear()
         self.prefix.clear()
         self.geometry.clear()
+        self.inputs.clear()
         self.movies.clear()
         self.shutters.clear()
         self.recipe = ()
+        self.planes = ()
         self.opaque = None
         self.dirty = False
         _active.discard(self)
 
     def prepare(self, scene, parts):
         # Retain indices and IDs, never references to Blender objects across undo.
-        if not parts or any(
-            p.path or (p.split and not p.blur) or p.clips or p.atop or p.mode in UNSUPPORTED
-            or p.stage or p.matte or p.row.is_matte for p in parts
-        ):
+        def eligible(p):
+            return not (
+                p.path or (p.split and not p.blur) or p.clips or p.atop or p.mode in UNSUPPORTED
+                or p.stage or p.matte or p.row.is_matte
+            )
+
+        aux = scene.get("bae_2d_canvas")
+        if aux:
+            # Preserve the accumulated prefixes of a multi-pass blend stack
+            # under a 2D foreground. For models or a single camera pass, cache
+            # isolated overlays instead so moving the camera won't evict them.
+            valid = [p for p in parts if eligible(p) and all(supported(r) for r in p.rows)]
+            if (len(valid) != len(parts) or sum(not p.canvas for p in parts) < 2
+                    or not scene.render.film_transparent or scene.camera.data.dof.use_dof):
+                parts = [p for p in valid if p.canvas][:self.limit]
+                self.planes = tuple(p.index for p in parts)
+        elif any(not eligible(p) for p in parts):
+            return
+        if not parts:
             return
         items = scene.bae.layers
         indices = {r.name: i for i, r in enumerate(items)}
@@ -163,9 +191,14 @@ class Cache:
         for part in parts:
             group = []
             for r in part.rows:
-                if not supported(r):
+                if not aux and not supported(r):
                     return
                 obj = r.obj
+                if self.planes:
+                    mat = obj.active_material
+                    self.inputs.update((mat.session_uid, mat.node_tree.session_uid))
+                    if node := mat.node_tree.nodes.get("BA.Image"):
+                        self.inputs.add(node.image.session_uid)
                 if r.kind == "MOVIE":
                     movies.update((obj.active_material.session_uid, obj.active_material.node_tree.session_uid))
                 anim = obj.animation_data
@@ -176,10 +209,10 @@ class Cache:
                 ))
                 group.append((
                     indices[r.name], obj.session_uid, r.kind, dynamic, len(obj.modifiers),
-                    obj.active_material.session_uid, len(obj.active_material.node_tree.nodes), part.blur,
+                    obj.active_material.session_uid, len(obj.active_material.node_tree.nodes), part.blur, r.is_2d,
                 ))
             recipe.append((part.mode, group))
-        if sum(len(g) for _, g in recipe) != sum(
+        if not self.planes and sum(len(g) for _, g in recipe) != sum(
             o.type not in {"EMPTY", "CAMERA", "LIGHT", "SPEAKER"} for o in scene.objects
         ):
             return
@@ -192,14 +225,15 @@ class Cache:
     def key(self, ctx, graph, view, projection):
         scene, space = ctx.scene, ctx.space_data
         rows = scene.bae.layers
+        stage = scene.get("bae_2d_canvas") if self.planes else scene
         if (
-            not self.recipe or self.count != (len(rows), len(scene.objects))
-            or not scene.render.film_transparent or scene.render.engine != "BLENDER_EEVEE"
-            or scene.camera.data.dof.use_dof or space.local_view or space.overlay.show_overlays
+            not self.recipe or not stage or self.count != (len(rows), len(scene.objects))
+            or not stage.render.film_transparent or stage.render.engine != "BLENDER_EEVEE"
+            or stage.camera.data.dof.use_dof or space.local_view or space.overlay.show_overlays
             or not space.show_object_viewport_mesh or space.region_3d.use_clip_planes
-            or (scene.world and scene.world.node_tree and any(
+            or (stage.world and stage.world.node_tree and any(
                 n.type == "OUTPUT_WORLD" and n.inputs["Volume"].is_linked
-                for n in scene.world.node_tree.nodes
+                for n in stage.world.node_tree.nodes
             ))
         ):
             return
@@ -208,11 +242,12 @@ class Cache:
         previous = -float("inf")
         for mode, entries in self.recipe:
             group = []
-            for i, uid, kind, dynamic, modifiers, material, nodes, blur in entries:
+            for i, uid, kind, dynamic, modifiers, material, nodes, blur, flat in entries:
                 row = rows[i]
                 src = row.obj
                 if (
                     not src or src.session_uid != uid or row.blend != mode or row.kind != kind
+                    or row.is_2d != flat
                     or blur != (row.motion_blur and scene.bae.motion_blur_master)
                     or row.stage or row.clipping or row.preserve_alpha or row.is_matte or row.matte_id
                     or src.type != "MESH" or len(src.modifiers) != modifiers
@@ -221,7 +256,7 @@ class Cache:
                 ):
                     return
                 obj = src.evaluated_get(graph)
-                matrix = view @ obj.matrix_world
+                matrix = obj.matrix_world if flat else view @ obj.matrix_world
                 if matrix[2][0] or matrix[2][1]:
                     return
                 geo = self.geometry.get(uid)
@@ -240,9 +275,9 @@ class Cache:
                     else:
                         self.geometry[uid] = geo
                 z = matrix[2][3] + matrix[2][2] * geo[0]
-                if z <= previous:
+                if not flat and z <= previous:
                     return
-                previous = z
+                previous = -float("inf") if flat else z
                 frame = None
                 if kind == "MOVIE":
                     if not supported(row):
@@ -271,8 +306,8 @@ class Cache:
         self.capacity = min(self.limit, POSE_BUDGET // max(1, pose_bytes))
         if self.capacity < 2 or len(self.saved) > self.capacity:
             return
-        base = (tuple(map(tuple, projection)), scene.camera.session_uid, ctx.view_layer.as_pointer(),
-                space.shading.use_scene_world_render, scene.render.filter_size)
+        base = (tuple(map(tuple, projection)), stage.camera.session_uid, ctx.view_layer.as_pointer(),
+                space.shading.use_scene_world_render, scene.render.filter_size, scene.bae.width)
         return base, tuple(layers)
 
     def get(self, key):
@@ -285,7 +320,7 @@ class Cache:
         # Keep just the most recent state for each intermediate pass. Leave
         # remaining slots for complete frames that can be replayed directly.
         depth = len(key[1])
-        if depth != len(self.recipe):
+        if not self.planes and depth != len(self.recipe):
             old = self.saved.pop(self.prefix.get(depth), None)
             if old is not None:
                 self.slots.remove(old)

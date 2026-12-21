@@ -10,7 +10,7 @@ import math
 
 import bpy
 
-from . import animation, canvas, engine, model, workspace
+from . import animation, canvas, engine, layer_space, model, workspace
 from .timing import Span, frame_epsilon, nearest, rate, snap_frame
 
 TAG = "bae_proxy"
@@ -174,7 +174,7 @@ def hidden_at(driver, segments, scene=None):
 
 def visible_driver(obj, path, sc, child):
     segments = path + [(sc, child)]
-    scene = obj.users_scene[0] if obj.users_scene else path[0][0]
+    scene = next(iter(layer_space.users(obj)), path[0][0])
     hide_surface = child.kind == "COMP" and not child.stage and obj.type == "MESH"
     if child.kind == "ADJUST":
         from . import adjustment
@@ -259,8 +259,10 @@ def remove_proxies(scene, uid):
     mats = set()
     groups = set()
     for obj in proxy_objects(scene, uid):
-        if len(obj.users_scene) != 1:
+        if len(layer_space.users(obj)) != 1:
             continue
+        if obj.get(layer_space.CONTROL):
+            layer_space.release_transform(obj)
         if obj.get(projected.LINK):
             projected.dispose(scene, obj, obj[projected.LINK])
         if obj.get("bae_adjust_tree"):
@@ -393,6 +395,8 @@ def spawn(scene, parent, path, collection):
         ):
             continue
         obj = child.obj.copy()
+        if obj.get(layer_space.CONTROL):
+            layer_space.clone_transform(obj, path)
         obj.name = "· " + child.title
         collection.objects.link(obj)
         obj[TAG] = path[0][1].name
@@ -516,6 +520,8 @@ def audio_layers(scene, path):
 
 def owners(obj):
     yield obj
+    if control := obj.get(layer_space.CONTROL):
+        yield control
     if obj.get("bae_audio_only"):
         return
     if obj.get("bae_adjust_tree"):
@@ -636,7 +642,7 @@ def nest(scene, title):
         raise ValueError("请把遮罩源和使用它的图层一起预合成")
 
     has_camera = any(r.kind == "CAMERA" for r in selected)
-    if any(not r.managed or len(r.obj.users_scene) > 1 for r in selected):
+    if any(not r.managed or len(layer_space.users(r.obj)) > 1 for r in selected):
         raise ValueError("原生场景物体请先复制为独立图层，再预合成")
     if any(r.obj.parent and r.obj.parent not in objects for r in selected) or any(
         r.obj and r.obj not in objects and r.obj.parent in objects for r in scene.bae.layers
@@ -714,7 +720,7 @@ def nest(scene, title):
     from . import flat
 
     use_plane = flat.eligible(src.bae.layers)
-    kind = "FLAT" if use_plane or has_camera else "COMP"
+    kind = "FLAT" if use_plane or has_camera or any(r.is_2d for r in src.bae.layers) else "COMP"
     return place(scene, src, first, duration=end - first, index=index, kind=kind, title=title)
 
 

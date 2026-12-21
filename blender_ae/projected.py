@@ -75,6 +75,10 @@ def camera(stage, row):
 
 
 def match_time(scene):
+    if scene.get("bae_2d_canvas"):
+        from . import layer_space
+
+        layer_space.match_time(scene)
     if bpy.app.background or bpy.app.is_job_running("RENDER"):
         return
     for r in scene.bae.layers:

@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One Blender undo boundary per click/drag, no persistent modal event capture."""
 
+import sys
 import time
 
 import bpy
+from bpy.props import BoolProperty, EnumProperty
 
 from . import animation, commands, engine, inline, markers, model, workspace
 from . import canvas as ui
@@ -837,6 +839,39 @@ SOURCE_TRANSPORT = {
 }
 
 
+def _effect_items(self, ctx):
+    from . import fx_apply
+
+    return fx_apply.quick_items(self.adjusting)
+
+
+class BAE_OT_quick_effect(bpy.types.Operator):
+    bl_idname = "bae.quick_effect"
+    bl_label = "快速添加效果"
+    bl_description = "输入中英文效果名，按回车应用到选中的图层"
+    bl_options = {"UNDO"}
+    bl_property = "effect"
+
+    adjusting: BoolProperty(options={"HIDDEN", "SKIP_SAVE"})
+    effect: EnumProperty(name="搜索效果", items=_effect_items, options={"SKIP_SAVE"})
+
+    @classmethod
+    def poll(cls, ctx):
+        if not workspace.here(ctx) or not ctx.area or ctx.mode != "OBJECT" or ui.typing or ui.drag:
+            return False
+        return ctx.area.type == "VIEW_3D" or workspace.role(ctx.area) in {"TIME", "LEFT", "RIGHT", "MOTION", "TOOLS"}
+
+    def invoke(self, ctx, event):
+        row = model.active(ctx.scene)
+        self.adjusting = bool(row and row.kind == "ADJUST")
+        ctx.window_manager.invoke_search_popup(self)
+        # The UI owns the popup and executes a separate operator on confirmation.
+        return {"INTERFACE"}
+
+    def execute(self, ctx):
+        return commands.run(ctx, ("add", self.effect), self.report)
+
+
 class BAE_OT_source_transport(bpy.types.Operator):
     bl_idname = "bae.source_transport"
     bl_label = "查看素材帧"
@@ -1309,6 +1344,14 @@ def register():
     kc = wm.keyconfigs.addon if wm else None
     if not kc or bpy.app.background:
         return
+    # Screen handles Ctrl+Space before the editor keymaps. A failed poll
+    # leaves Blender's maximize shortcut available in other workspaces.
+    screen = kc.keymaps.new(name="Screen", space_type="EMPTY", region_type="WINDOW")
+    # Use AE's Quick Apply key if the OS reserves Ctrl+Space for an input source.
+    alternate = "oskey" if sys.platform == "darwin" else "ctrl"
+    for key, modifier in (("SPACE", "ctrl"), ("RET", alternate)):
+        item = screen.keymap_items.new("bae.quick_effect", key, "PRESS", head=True, **{modifier: True})
+        maps.append((screen, item))
     # Blender evaluates Frames before Image Generic. While the pointer is over
     # a source, transport keys belong to it, including the very first Space.
     frame_map = kc.keymaps.new(name="Frames", space_type="EMPTY", region_type="WINDOW")
@@ -1416,4 +1459,4 @@ def unregister():
     previous.clear()
 
 
-CLASSES = [inline.BAE_OT_search, BAE_OT_source_transport, BAE_OT_input, BAE_OT_view_key]
+CLASSES = [inline.BAE_OT_search, BAE_OT_quick_effect, BAE_OT_source_transport, BAE_OT_input, BAE_OT_view_key]

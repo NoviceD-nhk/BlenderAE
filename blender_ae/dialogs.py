@@ -593,6 +593,7 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
             agent_bridge.draw(u)
             for k, val in [
                 ("空格", "播放或暂停"),
+                ("Ctrl + 空格", "搜索效果，按回车添加到所选图层"),
                 ("V / H / Z / C", "选择、抓手、缩放、环绕视图"),
                 ("W / Y / Q / G", "旋转、锚点、形状、钢笔蒙版"),
                 ("Ctrl + T / B / P", "文字、画笔、图钉"),

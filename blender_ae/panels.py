@@ -516,6 +516,8 @@ def inspector(c, ctx, r):
         )
     if not items and not obj.get("bae_cine"):
         c.label(w / 2, 82, "双击右侧效果或拖入图层", DIM, 10.4, w - 18, "CENTER")
+        if h >= 144:
+            c.label(w / 2, 100, "Ctrl + 空格 搜索并添加效果", DIM, 10.4, w - 18, "CENTER")
     section = None
     y = c.top - p.inspector_scroll
     if obj.get("bae_cine") and r.source:

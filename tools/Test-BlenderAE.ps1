@@ -122,6 +122,7 @@ try {
         Invoke-BlenderAECheck -Name 'graphui' -Expected 'GRAPHUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'keysui' -Expected 'KEYSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'inlineui' -Expected 'INLINEUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'quickfxui' -Expected 'QUICKFXUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'typeui' -Expected 'TYPEUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'characterui' -Expected 'CHARACTERUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'shutterui' -Expected 'SHUTTERUI PASS' -Interactive

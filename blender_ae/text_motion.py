@@ -109,6 +109,12 @@ def sync(obj, *, drivers=False):
     if not node or not mat:
         return
     data = obj.data
+    for label, setting in (
+        ("Align X", data.align_x.title()),
+        ("Align Y", "Middle" if data.align_y == "CENTER" else data.align_y.replace("_", " ").title()),
+    ):
+        if node.inputs[label].default_value != setting:
+            node.inputs[label].default_value = setting
     if node.inputs["String"].default_value != data.body:
         node.inputs["String"].default_value = data.body
     if node.inputs["Font"].default_value != data.font:
@@ -138,6 +144,8 @@ def sync(obj, *, drivers=False):
                 size.targets[0].data_path = "size"
                 d.expression = "size*val"
     if drivers:
+        if data.text_boxes:
+            drive(node.inputs["Text Box Width"], data, "text_boxes[0].width")
         for label, path in (
             ("Size", "size"),
             ("Character Spacing", "space_character"),
@@ -148,7 +156,7 @@ def sync(obj, *, drivers=False):
 
 
 def drive(port, data, path):
-    port.default_value = getattr(data, path)
+    port.default_value = data.path_resolve(path)
     d = port.driver_add("default_value").driver
     for v in list(d.variables):
         d.variables.remove(v)

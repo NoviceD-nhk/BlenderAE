@@ -551,10 +551,19 @@ def begin(op, ctx, event):
         else:
             mode = "MARQUEE"
     elif mode == "TEXT":
+        target = hit(ctx, op.xy)
+        if not (target and target.obj.type == "FONT"):
+            target = next((
+                a for a in p.layers
+                if a.obj and a.obj.type == "FONT" and not a.locked and visible(ctx, a)
+                and (box := bounds(ctx, a)) and intersect_point_quad_2d(op.xy, *box[::2])
+            ), None)
+        if target and not target.locked:
+            bpy.ops.bae.type_text("INVOKE_DEFAULT", uid=target.name, at_mouse=True)
+            return CANCEL
         loc = at(ctx, op.xy, Vector())
-        bpy.ops.bae.create(
+        bpy.ops.bae.type_text(
             "INVOKE_DEFAULT",
-            form="TEXT",
             place_at=True,
             cursor=loc,
             view_angles=ctx.region_data.view_rotation.to_euler()[:],

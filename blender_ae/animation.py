@@ -337,6 +337,21 @@ def channels(row):
     result["S"] = Channel(obj, "scale", "缩放", xyz, 100, 0.5, "%", indexed=True)
     if obj.type == "FONT":
         result["L"] = Channel(obj.data, "space_character", "字间距", step=0.005, lower=0, upper=10)
+        scene = row.id_data
+        px = scene.render.resolution_x / scene.bae.width
+        result["text:size"] = Channel(
+            obj.data, "size", "字号", factor=px, unit=" px", step=1, lower=0.1, upper=100000
+        )
+        result["text:leading"] = Channel(
+            obj.data, "space_line", "行距", factor=100, unit="%", step=1, lower=0, upper=1000
+        )
+        result["text:word"] = Channel(
+            obj.data, "space_word", "词距", factor=100, unit="%", step=1, lower=0, upper=1000
+        )
+        if obj.data.text_boxes:
+            result["text:width"] = Channel(
+                obj.data.text_boxes[0], "width", "段落宽度", factor=px, unit=" px", step=2, lower=0, upper=100000
+            )
     if row.kind == "FIELD" and obj.field:
         result["T"] = Channel(obj.field, "strength", "力场强度", step=0.1)
     elif row.kind == "LIGHT":

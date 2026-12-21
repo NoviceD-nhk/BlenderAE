@@ -64,6 +64,15 @@ def press(key, xy, **mods):
     yield 0.1
 
 
+def type_text(xy, text):
+    for ch in text:
+        key = ch.upper() if ch.isascii() and ch.isalpha() else "SPACE" if ch == " " else "A"
+        event(key, xy, unicode=ch)
+        yield 0.04
+        event(key, xy, "RELEASE")
+        yield 0.06
+
+
 def gesture(xy, end=None, escape=False):
     event("MOUSEMOVE", xy, "NOTHING")
     yield 0.09

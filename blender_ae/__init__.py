@@ -12,6 +12,7 @@ from . import (
     dialogs,
     engine,
     eyedropper,
+    fonts,
     input,
     live_cards,
     markers,
@@ -21,6 +22,7 @@ from . import (
     paint,
     picking,
     point_tools,
+    text_edit,
     tracking,
     viewer,
     workspace,
@@ -33,6 +35,8 @@ _CLASSES = (
     + commands.CLASSES
     + input.CLASSES
     + [
+        text_edit.BAE_OT_type,
+        fonts.BAE_OT_load_font,
         eyedropper.BAE_OT_sample_color,
         point_tools.BAE_OT_points,
         markers.BAE_OT_marker,
@@ -165,10 +169,12 @@ def follow_selection():
             canvas.status["text"] = "同步布局物体失败，" + str(exc)
             print("Blender AE", canvas.status["text"])
     ob = ctx.view_layer.objects.active
-    if ob and ob.type == "FONT" and any(m.type == "NODES" for m in ob.modifiers):
-        from . import text_motion
+    if ob and ob.type == "FONT":
+        fonts.warm()
+        if any(m.type == "NODES" for m in ob.modifiers):
+            from . import text_motion
 
-        text_motion.sync(ob)
+            text_motion.sync(ob)
     sig = (s.as_pointer(), ob.as_pointer() if ob else 0, len(s.objects))
     if ob and (_previous is None or sig[:2] != _previous[:2]) and ob.select_get():
         r = s.bae.layers.get(ob.get("bae_proxy", "")) or native_groups.find(s.bae.layers, ob)
@@ -251,6 +257,7 @@ def unregister():
     from . import dynamics, film, fx_apply, fx_clip, motion_map, waveworld
 
     fx_apply.recent.clear()
+    fonts.reset()
     fx_clip.clear()
 
     tracking.cancel_all()

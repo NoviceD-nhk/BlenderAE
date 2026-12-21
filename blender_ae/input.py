@@ -5,7 +5,7 @@ import time
 
 import bpy
 
-from . import animation, commands, engine, markers, model, workspace
+from . import animation, commands, engine, inline, markers, model, workspace
 from . import canvas as ui
 from .commands import OK, UI
 from .dialogs import finish
@@ -51,10 +51,15 @@ def do_scroll(p, c, value):
     elif c.role == "LEFT":
         p.inspector_scroll = int(scroll)
     elif c.role == "RIGHT":
-        p.library_scroll = int(scroll)
+        if getattr(c, "fonts", False):
+            p.font_scroll = int(scroll)
+        else:
+            p.library_scroll = int(scroll)
 
 
 def get_scroll(p, c):
+    if getattr(c, "fonts", False):
+        return min(c.max_scroll, p.font_scroll)
     return min(
         c.max_scroll,
         {"TIME": p.scroll, "LEFT": p.inspector_scroll, "RIGHT": p.library_scroll}.get(c.role, 0),
@@ -66,6 +71,12 @@ def keyboard(ctx, event):
     from . import toolbar
 
     last = previous.pop("property", None)
+    if k == "T" and inline.primary(event) and event.alt and event.shift:
+        return ("type_text",)
+    if k == "T" and inline.primary(event) and not event.alt and not event.shift:
+        return ("viewer", "TEXT")
+    if k == "F" and inline.primary(event) and not event.shift and not event.alt:
+        return ("layer_search" if workspace.role(ctx.area) == "TIME" else "search",)
     if k in {"A", "P", "S", "R", "T", "M", "L", "F"} and event.alt and event.shift and not event.ctrl:
         return ("prop_key", {"M": "H", "L": "D"}.get(k, k))
     if k in {"SLASH", "NUMPAD_SLASH"} and event.ctrl:
@@ -147,8 +158,6 @@ def keyboard(ctx, event):
             return ("settings",)
         if k in {"M", "T"} and event.alt:
             return ("remap",)
-        if k == "F":
-            return ("layer_search" if workspace.role(ctx.area) == "TIME" else "search",)
         if k == "LEFT_ARROW":
             return ("step", -1)
         if k == "RIGHT_ARROW":
@@ -669,7 +678,7 @@ def type_number(op, ctx, event):
         finish(ctx, sync=False)
         return OK
     text = ui.typing["text"]
-    if event.ctrl and event.type == "A":
+    if inline.primary(event) and event.type == "A":
         ui.typing["replace"] = True
     else:
         if event.type in {"BACK_SPACE", "DEL"}:
@@ -677,7 +686,7 @@ def type_number(op, ctx, event):
             ui.typing["replace"] = False
         else:
             token = NAMED_DIGITS.get(event.type, event.unicode or "")
-            if event.ctrl and event.type == "V":
+            if inline.primary(event) and event.type == "V":
                 token = ctx.window_manager.clipboard.strip().replace(",", ".")
             if token and all(c in "0123456789.-+" for c in token):
                 ui.typing["text"] = (("" if ui.typing["replace"] else text) + token)[:22]
@@ -880,6 +889,8 @@ class BAE_OT_input(bpy.types.Operator):
                 return commands.run(ctx, ("footage", shortcut), self.report)
             if ty == "LEFTMOUSE" and cmd and cmd[0] == "source_seek":
                 return start_drag(self, ctx, event, c, cmd, x, y)
+        if getattr(c, "fonts", False) and ty == "ESC":
+            return commands.run(ctx, ("font_close",), self.report)
         if ty in {"WHEELUPMOUSE", "WHEELDOWNMOUSE"}:
             direction = 1 if ty == "WHEELUPMOUSE" else -1
             if c.role == "TIME" and (event.ctrl or event.alt or (x >= c.track.left and y < 73)):
@@ -996,7 +1007,7 @@ class BAE_OT_input(bpy.types.Operator):
                 return commands.run(
                     ctx, ("source_remove" if ty in {"DEL", "BACK_SPACE"} else "source_rename",), self.report
                 )
-            if ty == "F" and event.ctrl:
+            if ty == "F" and inline.primary(event):
                 return commands.run(ctx, ("project_search",), self.report)
             if ty == "A" and event.ctrl:
                 p.project_selection = "|".join(c.project_order)
@@ -1157,6 +1168,8 @@ class BAE_OT_input(bpy.types.Operator):
             if self.double and not event.ctrl and not event.shift:
                 if row.source:
                     return commands.run(ctx, ("enter", row.name), self.report)
+                if kind != "trim" and row.obj and row.obj.type == "FONT":
+                    return commands.run(ctx, ("type_text", row.name), self.report)
                 if kind == "select":
                     return commands.run(ctx, ("layer_settings", row.name), self.report)
             if event.ctrl or event.shift:
@@ -1246,7 +1259,19 @@ class BAE_OT_view_key(bpy.types.Operator):
             from . import track_points, viewer
 
             outcome = track_points.event(self, ctx, event)
-            return outcome if outcome else viewer.begin(self, ctx, event)
+            if outcome:
+                return outcome
+            if ctx.scene.bae.pointer == "SELECT" and not (inline.primary(event) or event.shift):
+                now, xy = time.monotonic(), viewer.pixels(event)
+                last = previous.pop("preview", None)
+                if last and last[0] == c.id and now - last[1] < 0.4 and (xy - last[2]).length < 5 * c.scale:
+                    row = model.active(ctx.scene)
+                    if row and row.obj and row.obj.type == "FONT" and not row.locked and viewer.visible(ctx, row):
+                        box = viewer.bounds(ctx, row)
+                        if box and viewer.intersect_point_quad_2d(xy, *box[::2]):
+                            return commands.run(ctx, ("type_text", row.name), self.report)
+                previous["preview"] = (c.id, now, xy)
+            return viewer.begin(self, ctx, event)
         if event.type == "DEL" and ctx.scene.bae.tool == "PUPPET":
             return UI
         if event.type == "DEL" and ctx.scene.bae.tool == "PIN":
@@ -1388,4 +1413,4 @@ def unregister():
     previous.clear()
 
 
-CLASSES = [BAE_OT_source_transport, BAE_OT_input, BAE_OT_view_key]
+CLASSES = [inline.BAE_OT_search, BAE_OT_source_transport, BAE_OT_input, BAE_OT_view_key]

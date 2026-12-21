@@ -359,13 +359,17 @@ class Canvas:
             self.hit(x - 8, y - 9, 16, 18, *cmd)
 
     def search(self, x, y, w, text, scope="search"):
-        self.rounded(x, y, w, 18, "526a7f" if self.hover == (scope,) else "363636", 1.9)
+        line = typing.get("line") if typing.get("area") == self.id and typing.get("cmd") == (scope,) else None
+        self.rounded(x, y, w, 18, BLUE if line else "526a7f" if self.hover == (scope,) else "363636", 1.9)
         self.rounded(x + 0.8, y + 0.8, w - 1.6, 16.4, FIELD, 1.4)
         self.icon(x + 10, y + 9, "VIEWZOOM", DIM, 12)
         self.polygon(((x + 15, y + 10), (x + 21, y + 10), (x + 18, y + 13)), DIM)
         self.hit(x, y, w, 18, scope)
-        if text:
+        if line:
+            line.draw(self, x + 25, y + 8.5, max(0, w - 46))
+        elif text:
             self.label(x + 25, y + 8.5, text, TEXT, 10.5, w - 45)
+        if text:
             self.iconbtn(x + w - 19, y, 18, 18, "X", "clear", scope, col=DIM, size=11)
 
     def tab(self, x, y, w, name, active, *cmd):

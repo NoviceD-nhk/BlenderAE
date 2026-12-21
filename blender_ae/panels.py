@@ -72,6 +72,11 @@ def draw_right(c, ctx):
 
         return draw(c, ctx)
     item = model.active(ctx.scene)
+    text = not area and item and item.obj and item.obj.type == "FONT"
+    if text and p.font_picker == item.name:
+        from . import fonts
+
+        return fonts.draw(c, p, item)
     adjusting = item and item.kind == "ADJUST"
     folded = set(p.folded.split("|"))
     c.sample_open = False
@@ -88,7 +93,14 @@ def draw_right(c, ctx):
         c.iconbtn(w - 30, 3, 21, 19, "BACK", "leave_nodes", col=DIM)
         y = 30
     else:
-        compact = h < 400
+        if text:
+            from . import text_edit
+
+            shown = "dock:character" not in folded
+            y = section(c, y, "字符 · " + item.title, "dock:character", shown)
+            if shown:
+                y = text_edit.panel(c, item, y)
+        compact = h - y < 400
         if not compact:
             show = "dock:properties" in folded
             y = section(c, y, "属性 · " + (item.title if item else "无选择项"), "dock:properties", show)
@@ -129,7 +141,7 @@ def draw_right(c, ctx):
                         w - 42,
                     )
                 y += 19
-        show = "dock:preview" not in folded
+        show = "dock:preview" not in folded and h - y > 202
         y = section(c, y, "预览", "dock:preview", show)
         if show:
             x = max(12, min(39, w * 0.16))

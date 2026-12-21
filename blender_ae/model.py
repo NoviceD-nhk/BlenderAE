@@ -167,6 +167,10 @@ class BAEProject(bpy.types.PropertyGroup):
     inspector_scroll: IntProperty(min=0)
     library_scroll: IntProperty(min=0)
     query: StringProperty()
+    font_picker: StringProperty(options={"SKIP_SAVE"})
+    font_filter: StringProperty(options={"SKIP_SAVE"})
+    font_scroll: IntProperty(min=0, options={"SKIP_SAVE"})
+    font_index: IntProperty(min=0, options={"SKIP_SAVE"})
     project_filter: StringProperty()
     layer_filter: StringProperty()
     frame_blending: BoolProperty(name="启用帧混合", default=True)
@@ -271,6 +275,7 @@ def select(scene, row, *, toggle=False, extend=False, sync=True):
     p = scene.bae
     if row and row.locked:
         return
+    p.font_picker = ""
     if extend and p.focus and p.layers.find(p.focus) != -1 and row:
         anchor, tip = p.layers.find(p.focus), p.layers.find(row.name)
         a, b = sorted([anchor, tip])

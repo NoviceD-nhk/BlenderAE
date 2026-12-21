@@ -483,13 +483,40 @@ def _run(ctx, cmd):
         channel.owner.update_tag()
         finish(ctx, sync=False)
         return OK
+    if op == "type_text":
+        bpy.ops.bae.type_text("INVOKE_DEFAULT", uid=args[0] if args else "")
+        return UI
+    if op in {"font_menu", "font_refresh", "font_close", "load_font", "font_choice"}:
+        from . import fonts
+
+        if op == "font_choice":
+            fonts.choose(ctx, args[0], args[1])
+            return OK
+        if op == "font_close":
+            p.font_picker = ""
+            workspace.redraw(ctx)
+        elif op == "load_font":
+            bpy.ops.bae.load_font("INVOKE_DEFAULT", uid=args[0])
+        else:
+            fonts.show(ctx, p.layers.get(args[0]), refresh=op == "font_refresh")
+        return UI
+    if op == "type_align":
+        from . import text_edit
+
+        row = p.layers.get(args[0])
+        if not text_edit.editable(row):
+            return UI
+        row.obj.data.align_x = args[1]
+        text_edit.sync(row, ensure=False)
+        finish(ctx, sync=False)
+        return OK
+    if op in {"search", "project_search", "layer_search", "font_search"}:
+        bpy.ops.bae.search_inline("INVOKE_DEFAULT", scope=op)
+        return UI
     if op in {
         "settings",
         "new_comp",
         "layer_settings",
-        "search",
-        "project_search",
-        "layer_search",
         "goto",
         "help",
         "nest",
@@ -696,7 +723,10 @@ def _run(ctx, cmd):
         p.tab = "FX" if op == "fx_tab" else args[0]
         p.inspector_scroll = 0
     elif op == "clear":
-        if args and args[0] == "project_search":
+        if args and args[0] == "font_search":
+            p.font_filter = ""
+            p.font_scroll = p.font_index = 0
+        elif args and args[0] == "project_search":
             p.project_filter = ""
             p.inspector_scroll = 0
         elif args and args[0] == "layer_search":

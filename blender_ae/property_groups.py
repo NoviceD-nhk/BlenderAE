@@ -40,6 +40,8 @@ def filtered(row):
 
 
 def match(tag, key, row):
+    if tag.startswith("text:"):
+        return key == "L"
     if tag.startswith("pin:"):
         return key == "I"
     if tag.startswith("mask:"):
@@ -60,6 +62,8 @@ def changed(row, tag, ch, nodes):
     if ch.fcurves() or ch.drivers() or ch.added:
         return True
     values = ch.values()
+    if tag.startswith("text:"):
+        return abs(values[0] - (0 if tag == "text:width" else ch.factor)) > 1e-5
     if len(tag) == 1:
         base = {"S": 100, "L": 1, "T": {"LIGHT": 700, "CAMERA": 36, "FIELD": 1}.get(row.kind, 100)}.get(
             tag, 0.0

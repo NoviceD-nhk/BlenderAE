@@ -120,6 +120,9 @@ try {
         Invoke-BlenderAECheck -Name 'eyedropper' -Expected 'EYEDROPPER PASS' -Interactive
         Invoke-BlenderAECheck -Name 'graphui' -Expected 'GRAPHUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'keysui' -Expected 'KEYSUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'inlineui' -Expected 'INLINEUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'typeui' -Expected 'TYPEUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'characterui' -Expected 'CHARACTERUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'layersui' -Expected 'LAYERSUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'demo' -Expected 'DEMO PASS' -Interactive
         if ($Capture) {

@@ -32,13 +32,19 @@ def draw():
     ctx = bpy.context
     if not workspace.here(ctx) or not ctx.area:
         return
-    key = "PREVIEW" if ctx.area.type == "VIEW_3D" and ctx.mode == "OBJECT" else workspace.role(ctx.area)
+    typing = ctx.mode == "EDIT_TEXT" and canvas.typing.get("area") == ctx.area.as_pointer()
+    key = "PREVIEW" if ctx.area.type == "VIEW_3D" and (ctx.mode == "OBJECT" or typing) else workspace.role(ctx.area)
     if key not in drawers:
         return
     try:
         c = canvas.Canvas(ctx, key)
-        with node_controls.drawing():
-            drawers[key](c, ctx)
+        if typing:
+            from . import text_edit
+
+            text_edit.header(c)
+        else:
+            with node_controls.drawing():
+                drawers[key](c, ctx)
         c.finish()
     except Exception as exc:
         if str(exc) not in errors:

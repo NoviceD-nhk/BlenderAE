@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Bounded camera preview cache for stacks of unlit image planes.
+"""Current GPU inputs for the isolated blend passes of unlit image planes.
 
 Each slot is the original RGBA16F result through a given layer, including all
 of its lower holdouts. Neither the scene nor the final compositor reads it.
@@ -307,7 +307,8 @@ class Cache:
         if self.capacity < 2 or len(self.saved) > self.capacity:
             return
         base = (tuple(map(tuple, projection)), stage.camera.session_uid, ctx.view_layer.as_pointer(),
-                space.shading.use_scene_world_render, scene.render.filter_size, scene.bae.width)
+                space.shading.use_scene_world_render, scene.render.filter_size, scene.bae.width,
+                scene.render.motion_blur_shutter if self.shutters else None)
         return base, tuple(layers)
 
     def get(self, key):
@@ -316,18 +317,25 @@ class Cache:
             self.saved.move_to_end(key)
         return slot
 
+    def _pass(self, key):
+        if self.planes:
+            # Independent canvas groups all have depth one. The first object's
+            # session UID disambiguates them without adding a frame dimension.
+            mode, group = key[1][0]
+            return group[0][0]
+        return len(key[1])
+
     def put(self, key, slot):
-        # Keep just the most recent state for each intermediate pass. Leave
-        # remaining slots for complete frames that can be replayed directly.
-        depth = len(key[1])
-        if not self.planes and depth != len(self.recipe):
-            old = self.saved.pop(self.prefix.get(depth), None)
-            if old is not None:
-                self.slots.remove(old)
-            self.prefix[depth] = key
+        # A changed input replaces its own pass, including the final pass.
+        # Never accumulate a playable history of finished frames or poses.
+        index = self._pass(key)
+        old = self.saved.pop(self.prefix.get(index), None)
+        if old is not None:
+            self.slots.remove(old)
         if len(self.saved) >= self.capacity:
             gone, old = self.saved.popitem(last=False)
-            self.prefix.pop(len(gone[1]), None)
+            self.prefix.pop(self._pass(gone), None)
             self.slots.remove(old)
+        self.prefix[index] = key
         self.slots.add(slot)
         self.saved[key] = slot

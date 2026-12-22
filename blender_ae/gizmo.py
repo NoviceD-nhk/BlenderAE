@@ -1,10 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Native Blender transform gizmos for the AE composition viewport.
-
-Do not approximate real 3D axes with projected or invented screen arrows. The
-built-in object gizmos invoke Blender's transform operators and respect its
-orientation, snapping, undo, multi-object transform and Auto Keying settings.
-"""
+"""Selection handles in the rendered preview and Blender's native transform tools."""
 
 import bpy
 from math import atan2, cos, pi, sin, tau
@@ -46,7 +41,7 @@ def orientation(scene, row):
 
 
 def configure(ctx, area):
-    """Set only the composition region's native gizmo switches; never draw a fake handle."""
+    """Enable native widgets only for the explicit Blender transform tools."""
     if not ctx.scene or area.type != "VIEW_3D":
         return
     p = ctx.scene.bae
@@ -134,7 +129,7 @@ def release(scene):
 
 COLORS = ("ff6365", "8ad44f", "449eff")
 RADIUS = 29
-LENGTH = 55
+LENGTH = 86
 EDGE = "12171cd5"
 
 
@@ -145,7 +140,33 @@ def direction(angle):
 def layout(ctx, row, center):
     from . import layer_space
     if not row.is_2d:
-        return [], [], {}
+        # Location keys use parent space. Match the displayed axes to the
+        # actual P channels even after the layer itself has rotated.
+        obj = row.obj
+        parent = obj.matrix_world.to_3x3() @ obj.matrix_basis.to_3x3().inverted_safe()
+        axes = [parent.col[i].normalized() for i in range(3)]
+        view = ctx.region_data.view_matrix.to_3x3()
+        projected = [(view @ v).xy for v in axes]
+        # A front-facing depth axis collapses to a point. Give the least
+        # visible axis a separate drag direction in the widest empty sector.
+        order = sorted(range(3), key=lambda i: -projected[i].length)
+        angles = {}
+        for i in order:
+            v = projected[i]
+            angle = atan2(v.y, v.x) % tau
+            if len(angles) == 2 and (v.length < .32 or any(
+                    abs((angle - t + pi) % tau - pi) < .58 for t in angles.values())):
+                a, b = sorted(angles.values())
+                angle = ((a + b) * .5 + (pi if b - a < pi else 0)) % tau
+            angles[i] = angle
+        dirs = [direction(angles[i]) for i in range(3)]
+        arcs = {}
+        ordered = sorted(angles, key=angles.get)
+        for j, axis in enumerate(ordered):
+            left = angles[ordered[j - 2]]
+            gap = (angles[ordered[j - 1]] - left) % tau
+            arcs[axis] = (left + gap / 2, min(.66, gap * .5 - .24))
+        return dirs, axes, arcs
     view = layer_space.to_view(ctx)
     axes = [view.col[i].xyz.normalized() for i in (0, 1)]
     dirs = [direction(0), direction(pi / 2)]
@@ -161,11 +182,12 @@ def pick(c, xy):
         return ()
     uid, center, dirs, _, arcs, movable = data
     delta = (xy - center) / c.scale
+    length = c.axis_length
     if movable:
         for i, d in enumerate(dirs):
             along = d.dot(delta)
-            if 10 <= along <= LENGTH + 9 and abs(d.x * delta.y - d.y * delta.x) < (
-                6 if along > LENGTH - 13 else 4.5
+            if 10 <= along <= length + 9 and abs(d.x * delta.y - d.y * delta.x) < (
+                6 if along > length - 13 else 4.5
             ):
                 return ("axis_move", i, uid)
     if abs(delta.length - RADIUS) <= 5:
@@ -176,14 +198,19 @@ def pick(c, xy):
     return ()
 
 
-def draw(c, ctx, row, center, active):
-    if not row.is_2d:
-        return
+def draw(c, ctx, row, center, active, extent):
     dirs, world, arcs = layout(ctx, row, center)
     move = ctx.scene.bae.pointer in {"SELECT", "MOVE"}
     if not row.is_2d and row.obj.rotation_mode in {"QUATERNION", "AXIS_ANGLE"}:
         arcs = {}
     c.transform_gizmo = (row.name, center, dirs, world, arcs, move)
+    # Keep the arrowheads clear of the eight existing scale grips.
+    length = 55 if row.is_2d else LENGTH
+    distances = sorted((pt - center).length / c.scale for pt in extent)
+    for d in distances:
+        if length - 16 < d < length + 14:
+            length = d + 16
+    c.axis_length = length
     hot = active or c.hover
 
     def pt(v):
@@ -200,7 +227,7 @@ def draw(c, ctx, row, center, active):
             bright = hot[:2] == ("axis_move", i)
             color = "ffffff" if bright else COLORS[i]
             side = Vector((-v.y, v.x))
-            tip = v * LENGTH
+            tip = v * length
             for tint, margin in ((EDGE, 0.95), (color, 0)):
                 c.line(*pt(v * 7), *pt(tip - v * 7), tint, 1.85 + margin * 2)
                 base = tip - v * (10 + margin)

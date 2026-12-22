@@ -9,6 +9,18 @@ from dataclasses import dataclass
 from math import ceil, floor, isfinite
 
 
+def timeline_bounds(scene):
+    """Absolute, half-open bounds of the timeline being edited."""
+    p = scene.bae
+    row = p.layers.get(p.scope) if p.scope else None
+    return (row.first, row.end) if row else (scene.frame_start, scene.frame_end + 1)
+
+
+def timeline_offset(scene):
+    # Keep native Blender frame numbers at root, rebase nested rulers only.
+    return timeline_bounds(scene)[0] if scene.bae.scope else 0
+
+
 def nearest(v):
     return floor(v + 0.5)
 

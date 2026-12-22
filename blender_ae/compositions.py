@@ -449,7 +449,11 @@ def spawn(scene, parent, path, collection):
             audio_layers(scene, path + [(src, child)])
     for orig, proxy in pairs.items():
         proxy.parent = pairs.get(orig.parent, parent)
-        if orig.parent not in pairs:
+        # Assigning a different parent ID resets Blender's inverse. Keep the
+        # bind offset of every internal link, including animated camera rigs.
+        if orig.parent in pairs:
+            proxy.matrix_parent_inverse = orig.matrix_parent_inverse
+        else:
             proxy.matrix_parent_inverse.identity()
         for m in proxy.modifiers:
             if m.type == "MIRROR" and m.mirror_object in pairs:
@@ -615,16 +619,19 @@ def default_camera(scene):
     cam = next(
         (o for o in scene.objects if o.type == "CAMERA" and o.get("bae_helper") and not o.get(TAG)), None
     )
-    if not cam:
-        data = bpy.data.cameras.new("默认摄像机")
-        data.sensor_fit = "HORIZONTAL"
-        data.sensor_width = data.lens = 36.0
-        data.display_size = 0.6
-        cam = bpy.data.objects.new("默认摄像机", data)
-        cam.location.z = scene.bae.width
-        cam["bae_helper"] = True
-        cam.hide_select = True
-        engine.container(scene).objects.link(cam)
+    return cam or new_default_camera(scene, "默认摄像机")
+
+
+def new_default_camera(scene, name):
+    data = bpy.data.cameras.new(name)
+    data.sensor_fit = "HORIZONTAL"
+    data.sensor_width = data.lens = 36.0
+    data.display_size = 0.6
+    cam = bpy.data.objects.new(name, data)
+    cam.location.z = scene.bae.width
+    cam["bae_helper"] = True
+    cam.hide_select = True
+    engine.container(scene).objects.link(cam)
     return cam
 
 
@@ -743,7 +750,7 @@ def place(scene, src, first, *, duration=None, index=0, kind="FLAT", title=None)
     obj["bae_size"] = (w, h)
     engine.container(scene).objects.link(obj)
     if kind == "FLAT":
-        engine.align_plane(scene, obj)
+        engine.align_plane(scene, obj, first=first)
     row = engine.add_row(
         scene,
         obj,

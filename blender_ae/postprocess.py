@@ -12,11 +12,122 @@ import bpy
 from bpy.props import EnumProperty, FloatProperty, FloatVectorProperty, StringProperty
 
 TAG = "bae_post_effect"
+SHOT = "bae_post_shot"
+GATE = "bae_post_gate"
 TITLES = {"SOLID": "纯色叠加", "ADJUST": "调整图层"}
 
 
 def effects(scene):
     return [e for e in scene.compositor_effects if e.node_group and e.node_group.get(TAG)]
+
+
+def current_shot(scene):
+    from . import sequences
+
+    p = scene.bae
+    row = p.layers.get(p.scope)
+    if row and row.kind != "SHOT":
+        return next((r for r in sequences.ancestors(p, row) if r.kind == "SHOT"), None)
+    return row
+
+
+def scope_title(scene):
+    shot = current_shot(scene)
+    return "仅此镜头 · " + shot.title if shot else "主合成 · 全部分镜"
+
+
+def unassigned(scene, effect):
+    uid = effect.node_group.get(SHOT)
+    if not uid:
+        return False
+    row = scene.bae.layers.get(uid)
+    return not row or row.kind != "SHOT"
+
+
+def local_effects(scene):
+    shot = current_shot(scene)
+    uid = shot.name if shot else ""
+    return [e for e in effects(scene) if e.node_group.get(SHOT, "") == uid
+            or (not shot and unassigned(scene, e))]
+
+
+def gate_socket(tree):
+    # Bypass the entire editable graph, including nodes added after its opacity control.
+    gate = next((node for node in tree.nodes if node.get(GATE)), None)
+    if not gate:
+        src = next((n for n in tree.nodes if n.type == "GROUP_INPUT"), None)
+        out = next((n for n in tree.nodes if n.type == "GROUP_OUTPUT" and n.is_active_output), None)
+        if not src or not out or not out.inputs[0].links:
+            raise ValueError("请先连接后期合成的图像输出")
+        image = out.inputs[0].links[0].from_socket
+        gate = tree.nodes.new("CompositorNodeSwitch")
+        gate[GATE] = True
+        gate.label = "镜头范围 · 自动切换"
+        gate.location = out.location.copy()
+        out.location.x += 240
+        tree.links.new(src.outputs[0], gate.inputs["Off"])
+        tree.links.new(image, gate.inputs["On"])
+        tree.links.new(gate.outputs[0], out.inputs[0])
+    return gate.inputs["Switch"]
+
+
+def write_gate(tree, ranges):
+    from . import animation
+
+    # Use native hold keys. No Python frame handler, no edits to the user's
+    # opacity curve or the scene effect's preview/render switches.
+    stamp = repr(ranges)
+    if tree.get("bae_post_ranges") == stamp:
+        return
+    socket = gate_socket(tree)
+    bag = animation.bag(tree)
+    path = socket.path_from_id("default_value")
+    old = bag.fcurves.find(path) if bag else None
+    if old:
+        bag.fcurves.remove(old)
+    socket.default_value = ranges is None
+    if ranges:
+        socket.keyframe_insert("default_value", frame=ranges[0][0] - 1)
+        for start, end in ranges:
+            for t, state in ((start, True), (end, False)):
+                socket.default_value = state
+                socket.keyframe_insert("default_value", frame=t)
+        curve = animation.bag(tree).fcurves.find(path)
+        for point in curve.keyframe_points:
+            point.interpolation = "CONSTANT"
+        curve.update()
+    tree["bae_post_ranges"] = stamp
+    tree.update_tag()
+
+
+def sync_cuts(scene, spans):
+    ranges = {}
+    for a, b, row in spans:
+        if row:
+            ranges.setdefault(row.name, []).append((a, b))
+    for effect in effects(scene):
+        tree = effect.node_group
+        uid = tree.get(SHOT)
+        if uid:
+            # A dissolved shot must never turn into a global adjustment.
+            write_gate(tree, ranges.get(uid, []))
+
+
+def assign(scene, effect, uid):
+    from . import sequences
+
+    tree = effect.node_group
+    if uid:
+        if uid not in scene.bae.layers or scene.bae.layers[uid].kind != "SHOT":
+            raise ValueError("镜头已移除")
+        ranges = [(a, b) for a, b, row in sequences.cuts(scene) if row and row.name == uid]
+        write_gate(tree, ranges)
+        tree[SHOT] = uid
+    elif tree.get(SHOT):
+        write_gate(tree, None)
+        del tree[SHOT]
+    ensure_order(scene)
+    scene.frame_set(scene.frame_current, subframe=scene.frame_subframe)
 
 
 def managed(effect):
@@ -25,10 +136,20 @@ def managed(effect):
 
 def ensure_order(scene):
     """Generated legacy composition must precede new post layers.
-    Preserve the native order of post layers, and do not recreate any effect.
+    Preserve the user order inside each scope without recreating any effect.
     """
-    if not effects(scene):
+    records = effects(scene)
+    if not records:
         return
+    # Local grading precedes master grading even when master was created first.
+    first_master = None
+    for item in records:
+        if not item.node_group.get(SHOT):
+            first_master = first_master or item
+        elif first_master:
+            index = list(scene.compositor_effects).index(first_master)
+            with bpy.context.temp_override(scene=scene):
+                bpy.ops.scene.move_compositor_effect_to_index(name=item.name, index=index)
     for effect in list(scene.compositor_effects):
         if not managed(effect):
             continue
@@ -97,7 +218,11 @@ def create(scene, kind, name="", color=(.16, .42, .88, 1), opacity=1.0):
         effect.enable_for_render = True
         effect.enable_for_preview = True
         scene.compositor_effects.active = effect
-        ensure_order(scene)
+        shot = current_shot(scene)
+        if shot:
+            assign(scene, effect, shot.name)
+        else:
+            ensure_order(scene)
     except Exception:
         if effect:
             scene.compositor_effects.remove(effect)
@@ -112,7 +237,7 @@ def open_editor(ctx, effect=None):
 
     scene = ctx.scene
     if not effect:
-        records = effects(scene)
+        records = local_effects(scene)
         active = scene.compositor_effects.active
         effect = active if active in records else (records[-1] if records else None)
     if not effect:
@@ -251,6 +376,7 @@ class BAE_OT_post_add(bpy.types.Operator):
         return ctx.window_manager.invoke_props_dialog(self, width=340, title="新建" + self.title)
 
     def draw(self, ctx):
+        self.layout.label(text=scope_title(ctx.scene), icon="CAMERA_DATA")
         self.layout.use_property_split = True
         self.layout.prop(self, "title")
         if self.kind == "SOLID":
@@ -293,11 +419,60 @@ class BAE_MT_post(bpy.types.Menu):
     def draw(self, ctx):
         layout = self.layout
         layout.operator_context = "INVOKE_DEFAULT"
+        layout.label(text=scope_title(ctx.scene))
         for kind, title in TITLES.items():
             layout.operator("bae.post_add", text=title).kind = kind
-        if effects(ctx.scene):
+        if local_effects(ctx.scene):
             layout.separator()
             layout.operator("bae.post_open", text="打开后期合成器", icon="NODE_COMPOSITING")
+
+
+class BAE_OT_post_scope(bpy.types.Operator):
+    bl_idname = "bae.post_scope"
+    bl_label = "更改后期作用范围"
+    bl_options = {"UNDO"}
+
+    effect_name: StringProperty()
+    shot_id: StringProperty()
+
+    def execute(self, ctx):
+        from . import layer_stack, workspace
+
+        scene = ctx.scene
+        effect = scene.compositor_effects.get(self.effect_name)
+        if not effect or not effect.node_group or not effect.node_group.get(TAG):
+            return {"CANCELLED"}
+        try:
+            assign(scene, effect, self.shot_id)
+        except ValueError as exc:
+            self.report({"WARNING"}, str(exc))
+            return {"CANCELLED"}
+        layer_stack.sync(scene)
+        records = local_effects(scene)
+        if records:
+            scene.compositor_effects.active = records[-1]
+        elif workspace.here(ctx) and workspace.node_area(ctx):
+            workspace.leave_nodes(ctx)
+        workspace.redraw(ctx)
+        return {"FINISHED"}
+
+
+class BAE_MT_post_scope(bpy.types.Menu):
+    bl_idname = "BAE_MT_post_scope"
+    bl_label = "移至其他范围"
+
+    def draw(self, ctx):
+        from . import sequences
+
+        effect = ctx.scene.compositor_effects.active
+        if not effect or not effect.node_group:
+            return
+        options = [("", "主合成 · 全部分镜")]
+        options.extend((r.name, r.title + f"  [{r.first}–{r.end - 1}]") for r in sequences.shots(ctx.scene))
+        for uid, title in options:
+            if uid != effect.node_group.get(SHOT, ""):
+                cmd = self.layout.operator("bae.post_scope", text=title)
+                cmd.effect_name, cmd.shot_id = effect.name, uid
 
 
 class BAE_PT_post(bpy.types.Panel):
@@ -314,6 +489,7 @@ class BAE_PT_post(bpy.types.Panel):
     def draw(self, ctx):
         from . import workspace, layer_stack
         layout = self.layout
+        layout.label(text=scope_title(ctx.scene), icon="CAMERA_DATA")
         row = layout.row(align=True)
         row.operator("bae.post_add", text="纯色", icon="ADD").kind = "SOLID"
         row.operator("bae.post_add", text="调整", icon="ADD").kind = "ADJUST"
@@ -321,9 +497,12 @@ class BAE_PT_post(bpy.types.Panel):
         # Properties editor. Here use real RNA controls and native scene ops
         # rather than cloning the panel's hit-testing inside a canvas.
         stack = list(ctx.scene.compositor_effects)
-        records = effects(ctx.scene)
+        records = local_effects(ctx.scene)
         for i, effect in enumerate(records):
             box = layout.box()
+            missing = unassigned(ctx.scene, effect)
+            if missing:
+                box.label(text="原镜头已解除 · 暂停生效", icon="INFO")
             row = box.row(align=True)
             row.operator_context = "EXEC_DEFAULT"
             select = row.operator("scene.set_active_compositor_effect", text="",
@@ -346,6 +525,8 @@ class BAE_PT_post(bpy.types.Panel):
             b.name, b.index = effect.name, stack.index(records[i + 1]) if i < len(records) - 1 else stack.index(effect)
             if effect.is_active:
                 tree = effect.node_group
+                if missing or ctx.scene.bae.get("has_shots"):
+                    box.menu("BAE_MT_post_scope", text="移至其他范围…", icon="FILE_PARENT")
                 # Use the real node sockets, so Blender's own numeric entry,
                 # drag, animation and context-menu behavior works here too.
                 for node in tree.nodes:
@@ -364,4 +545,4 @@ class BAE_PT_post(bpy.types.Panel):
             layout.operator("bae.post_return", icon="BACK")
 
 
-CLASSES = [BAE_OT_post_add, BAE_OT_post_open, BAE_OT_post_return, BAE_MT_post, BAE_PT_post]
+CLASSES = [BAE_OT_post_add, BAE_OT_post_open, BAE_OT_post_return, BAE_MT_post, BAE_OT_post_scope, BAE_MT_post_scope, BAE_PT_post]

@@ -309,6 +309,19 @@ def channels(row):
     if not obj:
         return {}
 
+    if row.kind == "SHOT" and row.shot_camera:
+        # The shot row exposes the native camera action, never a second copy.
+        camera = row.shot_camera
+        ref = row.id_data.bae.layers.get(camera.get("bae_id", ""))
+        if ref and ref.kind == "CAMERA" and ref.obj == camera:
+            if ref.locked:
+                return {}
+            data = channels(ref)
+            result = {key: data[key] for key in ("P", "R", "T") if key in data}
+            for ch in result.values():
+                ch.label = "相机" + ch.label
+            return result
+
     def with_time(channels):
         from . import levels
 
@@ -373,7 +386,10 @@ def channels(row):
         else:
             result["T"] = Channel(obj.data, "energy", "功率", step=2, unit="W", lower=0)
     elif row.kind == "CAMERA":
-        result["T"] = Channel(obj.data, "lens", "焦距", step=0.25, unit="mm", lower=1)
+        if obj.data.type == "ORTHO":
+            result["T"] = Channel(obj.data, "ortho_scale", "正交比例", step=.025, unit="m", lower=.001)
+        else:
+            result["T"] = Channel(obj.data, "lens", "焦距", step=0.25, unit="mm", lower=1)
     elif row.kind not in {"NULL", "FIELD"} and obj.active_material and obj.active_material.get("bae"):
         result["T"] = Channel(obj, "color", "不透明度", (3,), 100, 0.5, "%", 0, 100, True)
     with_time(result)

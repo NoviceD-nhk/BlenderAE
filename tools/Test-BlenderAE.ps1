@@ -75,6 +75,12 @@ try {
         $expected = if ($name -eq 'blending') { 'BLEND PASS' } elseif ($name -eq 'adjustment') { 'ADJUST PASS' } else { $name.ToUpperInvariant()+' PASS' }
         Invoke-BlenderAECheck -Name $name -Expected $expected
     }
+    Invoke-BlenderAECheck -Name 'shotrender' -Expected 'SHOTRENDER PASS'
+    Invoke-BlenderAECheck -Name 'instances' -Expected 'INSTANCES PASS'
+    Invoke-BlenderAECheck -Name 'scope' -Expected 'SCOPE PASS'
+    Invoke-BlenderAECheck -Name 'shotgap' -Expected 'SHOTGAP PASS'
+    Invoke-BlenderAECheck -Name 'beacon' -Expected 'BEACON PASS'
+    Invoke-BlenderAECheck -Name 'shots' -Expected 'SHOTS PASS'
     Invoke-BlenderAECheck -Name 'nativegroups' -Expected 'NATIVEGROUPS PASS'
     Invoke-BlenderAECheck -Name 'shutter' -Expected 'SHUTTER PASS'
     Invoke-BlenderAECheck -Name 'layerspace' -Expected 'LAYERSPACE PASS'
@@ -83,6 +89,9 @@ try {
     Invoke-BlenderAECheck -Name 'agent' -Expected 'AGENT PASS'
     Invoke-BlenderAECheck -Name 'nativepost_render' -Expected 'NATIVE_POST_RENDER PASS'
     if (-not $SkipUI) {
+        Invoke-BlenderAECheck -Name 'selection3d' -Expected 'SELECTION3D PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'cameraui' -Expected 'CAMERAUI PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'shotui' -Expected 'SHOTUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'nativepost_ui' -Expected 'NATIVE_POST_UI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'nativepost_split' -Expected 'NATIVE_POST_SPLIT PASS' -Interactive
         Invoke-BlenderAECheck -Name 'entry' -Expected 'ENTRY PASS' -Interactive
@@ -112,6 +121,7 @@ try {
         Invoke-BlenderAECheck -Name 'trackui' -Expected 'TRACKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'motionui' -Expected 'MOTIONUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'motionlayout' -Expected 'MOTIONLAYOUT PASS' -Interactive
+        Invoke-BlenderAECheck -Name 'playbackui' -Expected 'PLAYBACKUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'nativeui_perf' -Expected 'NATIVE_UI_PERFORMANCE_PASS' -Interactive
         Invoke-BlenderAECheck -Name 'grainui' -Expected 'GRAINUI PASS' -Interactive
         Invoke-BlenderAECheck -Name 'tonalui' -Expected 'TONALUI PASS' -Interactive

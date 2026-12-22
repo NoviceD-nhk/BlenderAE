@@ -291,6 +291,10 @@ class Canvas:
         self.colors = []
         self.texts = []
         self.row_hits = []
+        self.retained = False
+        self.tick_labels = []
+        self.motion_strip = None
+        self.fields = []
         self.track = None
         self.max_scroll = 0
         self.top = 0
@@ -571,6 +575,12 @@ class Canvas:
                 else:
                     batch = panel_batches.get((self.id, self.role), self.vertices, self.colors, build)
                 batch.draw(SHADER)
+            if getattr(self, "bars", None):
+                # Composite above the camera matte, below the live timecode.
+                _, tex, shader, batch, _ = self.bars
+                shader.bind()
+                shader.uniform_sampler("image", tex)
+                batch.draw(shader)
             if self.image:
                 from gpu_extras.presets import draw_texture_2d
 

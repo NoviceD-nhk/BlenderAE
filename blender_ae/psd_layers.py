@@ -3,7 +3,7 @@
 
 import bpy
 
-from . import compositions, engine, materials, mixmath, model, project, psd
+from . import compositions, engine, materials, model, project, psd, sequences
 
 MASK = "bae_psd_group_mask"
 GROUP = "bae_psd_group_id"
@@ -88,6 +88,10 @@ class Import:
 
     def group(self, scene, item, first):
         span = max(1, scene.frame_end + 1 - first)
+        if (item.opacity == 1 and not self.images[id(item)] and not item.vector
+                and not item.clipping and not any(i.clipping for i in contents(item.children))):
+            ids = self.place(scene, item.children, first)
+            return sequences.make_group(scene, item.name, ids, first, first+span, "GROUP")
         src = engine.new_scene(
             item.name,
             camera=False,
@@ -161,16 +165,17 @@ class Import:
 
                 psd_paths.apply(r, item, self.width, self.height, self.unit)
             r.enabled = not item.hidden
-            r.blend = mixmath.PSD.get(item.blend, "NORMAL")
+            r.blend = "NORMAL"
             r.clipping = bool(ids and item.clipping)
             self.warning |= (
                 item.unsupported
-                or (item.blend not in mixmath.PSD and item.blend != b"pass")
+                or item.blend not in {b"norm", b"pass"}
                 or (bool(item.clipping) and not ids)
             )
             ids.append(r.name)
         engine.refresh(scene)
         model.select_ids(scene, ids[::-1] if scene == self.root else ids[-1:], sync=False)
+        return ids
 
     def run(self, first):
         from . import clip_store

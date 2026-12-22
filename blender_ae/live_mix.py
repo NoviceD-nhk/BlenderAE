@@ -3,10 +3,12 @@
 
 from pathlib import Path
 
+import bpy
 import gpu
+from bpy.app.handlers import persistent
 from gpu_extras.batch import batch_for_shader
 
-from . import compositions, layer_stack, live_cards, mixmath
+from . import compositions, layer_stack, live_cards, mixmath, native_stack
 
 _sessions = {}
 _shaders = {}
@@ -14,12 +16,38 @@ _tables = {}
 running = False
 _pending = set()
 _queued = set()
+_native = {}
+_seek = None
+
+
+def seek(scene, frame, *, subframe=0.0):
+    """Use Blender's own step operator for integral interactive timeline seeks."""
+    global _seek
+    previous, _seek = _seek, set()
+    try:
+        if (not bpy.app.background and bpy.context.scene == scene and moving(bpy.context)
+                and not subframe and not scene.frame_subframe and bpy.ops.screen.frame_offset.poll()):
+            if 'FINISHED' in bpy.ops.screen.frame_offset('EXEC_DEFAULT', False, delta=frame-scene.frame_current):
+                return
+        scene.frame_set(frame, subframe=subframe)
+    finally:
+        _seek = previous
+
+
+def first_evaluation(scene):
+    # Never memoize across events. A second edit at the same time must evaluate.
+    if _seek is None:
+        return True
+    key = scene.session_uid, scene.frame_current, scene.frame_subframe
+    if key in _seek:
+        return False
+    _seek.add(key)
+    return True
 
 
 def reload_layers():
     """Saved compositor passes need their own evaluated view layers after a reload."""
-    import bpy
-
+    _native.clear()
     _pending.clear()
     _queued.clear()
     _pending.update(s.session_uid for s in bpy.data.scenes if s.bae.version and layer_stack.current(s))
@@ -65,12 +93,17 @@ def ready(ctx):
 
 
 def invalidate(uid):
+    _native.pop(uid, None)
     for (scene, _), screen in _sessions.items():
         if uid == scene:
             screen.cards.clear()
 
 
 def release(uid=None):
+    if uid is None:
+        _native.clear()
+    else:
+        _native.pop(uid, None)
     for key in list(_sessions):
         if uid is None or uid == key[0]:
             old = _sessions.pop(key)
@@ -359,7 +392,7 @@ class Screen:
             data.dimensions = w * h
             return all(data)
 
-    def write(self, pic):
+    def write(self, pic, *, raw=False):
         """Update a generated material input without crossing back to the CPU."""
         tex = gpu.texture.from_image(pic)
         fb = gpu.types.GPUFrameBuffer(color_slots=tex)
@@ -367,25 +400,11 @@ class Screen:
             "COPY", "void main(){imageBAE=texture(pixelsBAE,uvBAE);}", textures=(("FLOAT_2D", "pixelsBAE"),)
         )
         handle.bind()
-        handle.uniform_sampler("pixelsBAE", self.color)
+        handle.uniform_sampler("pixelsBAE", self.target.texture_color if raw else self.color)
         with fb.bind():
             gpu.state.viewport_set(0, 0, tex.width, tex.height)
             gpu.state.blend_set("NONE")
             batch.draw(handle)
-
-    def fill(self, ctx, part):
-        from . import projected
-
-        stage = part.stage
-        pic = projected.image(part.objects[0])
-        if not pic or not stage or not stage.camera:
-            return
-        w, h = pic.size
-        scale = min(1.0, max(self.size) / max(w, h))
-        size = max(2, round(w * scale)), max(2, round(h * scale))
-        screen = session(ctx, stage, size)
-        if screen.render(ctx, stage):
-            screen.write(pic)
 
     def _draw_raw(self, ctx, *args, **kwargs):
         """Multi-pass sources must not run the final scene compositor separately."""
@@ -432,6 +451,16 @@ class Screen:
                 scale_x=scene.render.pixel_aspect_x, scale_y=scene.render.pixel_aspect_y,
             )
         current = layer_stack.current(scene)
+        if not current:
+            # The only consumer of an unsplit child is its parent material.
+            # Send the EEVEE target there without a second full-size GPU copy.
+            self.target.draw_view3d(
+                scene, scene.view_layers[0], ctx.space_data, ctx.region, mat, projection,
+                do_color_management=False, draw_background=not scene.render.film_transparent,
+            )
+            if scene == ctx.scene:
+                self.index = self.save()
+            return True
         cards = self.cards
         planes = {}
         parts = None
@@ -469,19 +498,6 @@ class Screen:
             self.index = self.free_slot()
             with self.buffers[self.index].bind():
                 self.buffers[self.index].clear(color=(0.0, 0.0, 0.0, 0.0))
-        if not current:
-            self.target.draw_view3d(
-                scene,
-                scene.view_layers[0],
-                ctx.space_data,
-                ctx.region,
-                mat,
-                projection,
-                do_color_management=False,
-                draw_background=not scene.render.film_transparent,
-            )
-            self.index = self.save()
-            return True
         if parts is None:
             parts = layer_stack.layout(scene, preview=True)
         views = layer_stack.combined_layers(scene, parts, layer_stack.layers(scene))
@@ -491,7 +507,7 @@ class Screen:
                 return self.mattes[part.index]
             mask = source(part.matte, *held) if part.matte else None
             if part.stage:
-                self.fill(ctx, part)
+                fill(ctx, part, self.size)
             self._draw_raw(ctx,
                 aux if part.canvas else scene,
                 views[part.index],
@@ -638,7 +654,7 @@ class Screen:
 def session(ctx, scene, size):
     key = scene.session_uid, ctx.window.as_pointer()
     if scene == ctx.scene:
-        # Keep one frame history per window, even across many compositions.
+        # Release isolated inputs of the previous composition in this window.
         for other, previous in _sessions.items():
             if other != key and other[1] == key[1] and previous.cards.saved:
                 previous.cards.clear()
@@ -651,6 +667,185 @@ def session(ctx, scene, size):
             release(scene.session_uid)
         screen = _sessions[key] = Screen(*size)
     return screen
+
+
+def fill(ctx, part, size, *, interactive=False):
+    from . import projected
+
+    stage = part.stage
+    pic = projected.image(part.objects[0])
+    if not pic or not stage or not stage.camera:
+        return False
+    w, h = pic.size
+    scale = min(1.0, max(size) / max(w, h))
+    target = session(ctx, stage, (max(2, round(w * scale)), max(2, round(h * scale))))
+    graph = stage.view_layers[0].depsgraph
+    eevee = (graph.scene_eval.eevee if graph and interactive
+             and stage.render.engine == "BLENDER_EEVEE" and not layer_stack.current(stage) else None)
+    # Match the viewport's interactive sample on the evaluated child only.
+    # Restore even if the GPU context is lost. Never edit the source scene.
+    if eevee:
+        samples = eevee.taa_samples
+        eevee.taa_samples = 1
+    try:
+        if not target.render(ctx, stage):
+            return False
+    finally:
+        if eevee:
+            eevee.taa_samples = samples
+    target.write(pic, raw=not layer_stack.current(stage))
+    return True
+
+
+def native_cards(scene, graph, parts):
+    """Only coalesce passes when native transparency preserves timeline order."""
+    from . import model
+
+    if scene.render.engine != "BLENDER_EEVEE" or not scene.render.film_transparent:
+        return False
+    camera = scene.camera.evaluated_get(graph)
+    if (camera.data.dof.use_dof or not parts or scene.get("bae_has_nested")):
+        return False
+    view = camera.matrix_world.normalized().inverted_safe()
+    previous = -float("inf")
+    for part in parts:
+        if (part.mode != "NORMAL" or part.canvas or part.path or part.blur or part.atop
+                or part.clips or part.matte or part.row.is_matte or part.row.matte_id):
+            return False
+        for row in part.rows:
+            if (not row.managed or row.kind not in model.CARDS or row.kind == "TEXT"
+                    or not row.obj or row.obj.name not in graph.view_layer.objects):
+                return False
+            obj = row.obj.evaluated_get(graph)
+            if obj.hide_viewport:
+                continue
+            mat = obj.active_material
+            if (not mat or mat.surface_render_method != "BLENDED" or mat.get("lit")
+                    or len(obj.material_slots) != 1 or obj.type != "MESH"):
+                return False
+            matrix = view @ obj.matrix_world
+            box = obj.bound_box
+            z = matrix[2][3]
+            if (matrix[2][0] or matrix[2][1] or box[0][2] != box[1][2]
+                    or box[0][2] != 0 or z <= previous):
+                return False
+            previous = z
+    return True
+
+
+def moving(ctx):
+    from . import canvas
+
+    return ctx.screen and (ctx.screen.is_animation_playing or ctx.screen.is_scrubbing or canvas.drag.get("seek"))
+
+
+def feed_camera(ctx, parts):
+    """Write stage textures before Blender draws the animated main view."""
+    from . import canvas
+
+    global running
+    c = canvas.current(ctx)
+    # Region projection is still from the previous frame in frame_change_post.
+    # Projecting the new camera through it would reallocate a target every frame.
+    size = getattr(c, "camera_size", None)
+    if not size:
+        return False
+    viewport = gpu.state.viewport_get()
+    blend, depth = gpu.state.blend_get(), gpu.state.depth_test_get()
+    running = True
+    try:
+        gpu.state.depth_test_set("NONE")
+        return all(fill(ctx, p, size, interactive=True)
+                   for p in parts if p.stage and layer_stack.active(ctx.scene, p))
+    finally:
+        gpu.state.depth_test_set(depth)
+        gpu.state.blend_set(blend)
+        gpu.state.viewport_set(*viewport)
+        running = False
+
+
+@persistent
+def frame_ready(scene, graph=None, *, starting=False):
+    """Playback evaluates only the window's view layer. Never draw stale passes."""
+    if bpy.app.background or running or not graph or not scene.bae.version:
+        return
+    from . import workspace
+
+    ctx = bpy.context
+    uid = scene.session_uid
+    if (not ctx.screen or ctx.scene != scene or not workspace.here(ctx) or graph.view_layer != ctx.view_layer
+            or not (starting or moving(ctx))
+            or bpy.app.is_job_running("RENDER")):
+        return
+    _native.pop(uid, None)
+    from . import native_ui
+
+    native_ui.advance(ctx)
+    if not scene.camera or not layer_stack.current(scene):
+        return
+    if uid not in _pending and layer_stack.TAG not in ctx.view_layer:
+        cameras = [
+            a for a in ctx.screen.areas if a.type == "VIEW_3D"
+            and a.spaces.active.shading.type == "RENDERED"
+            and a.spaces.active.region_3d.view_perspective == "CAMERA"
+        ]
+        if len(cameras) == 1 and not cameras[0].spaces.active.local_view:
+            area = cameras[0]
+            parts = layer_stack.layout(scene, preview=True)
+            index = native_stack.split(parts)
+            if (native_cards(scene, graph, parts[:index])
+                    and (index == len(parts) or area.spaces.active.shading.use_compositor != "DISABLED")):
+                try:
+                    with ctx.temp_override(area=area, region=workspace.region(area)):
+                        if ((index == len(parts) or native_stack.update(scene, graph, parts[index:]))
+                                and feed_camera(ctx, parts[:index])):
+                            _native[uid] = (area.as_pointer(), scene.frame_current_final)
+                            return
+                except (RuntimeError, ValueError, BufferError, ReferenceError, KeyError):
+                    # No drawable GPU context during window/workspace changes.
+                    pass
+    if native_stack.in_use(scene):
+        native_stack.end()
+    sync_passes(scene, graph)
+
+
+def sync_passes(scene, graph=None):
+    from . import live_adjust
+
+    # Bring fallback inputs back to the current pose on stop or route change.
+    if scene.get("bae_2d_canvas"):
+        for aux in (scene["bae_2d_canvas"], *live_adjust.sources(scene).values()):
+            if aux.frame_current_final != scene.frame_current_final:
+                aux.frame_set(scene.frame_current, subframe=scene.frame_subframe)
+    for view in layer_stack.layers(scene).values():
+        deps = view.depsgraph
+        if deps and deps != graph and deps.scene_eval.frame_current_final != scene.frame_current_final:
+            view.update()
+
+
+@persistent
+def playback_start(scene, *_):
+    from . import workspace
+
+    if not bpy.app.background and workspace.here(bpy.context):
+        native_stack.begin(bpy.context)
+        # The screen redraws the starting frame before the first time change.
+        frame_ready(scene, bpy.context.evaluated_depsgraph_get(), starting=True)
+        workspace.redraw()
+
+
+@persistent
+def playback_end(scene, *_):
+    from . import workspace
+
+    native_stack.end()
+    if bpy.app.background or not scene:
+        return
+    _native.pop(scene.session_uid, None)
+    if not workspace.here(bpy.context):
+        return
+    sync_passes(scene)
+    workspace.redraw()
 
 
 def draw(ctx, c, box):
@@ -674,6 +869,10 @@ def draw(ctx, c, box):
     else:
         scale = min(1.0, rx / w, ry / h)
         size = max(2, round(w * scale)), max(2, round(h * scale))
+    c.camera_size = size
+    if (_native.get(scene.session_uid) == (ctx.area.as_pointer(), scene.frame_current_final)
+            and moving(ctx)):
+        return False
     previous = gpu.state.viewport_get()
     previous_blend = gpu.state.blend_get()
     previous_depth = gpu.state.depth_test_get()

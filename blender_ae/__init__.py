@@ -15,14 +15,17 @@ from . import (
     fonts,
     input,
     live_cards,
+    live_mix,
     markers,
     model,
     native_groups,
+    native_stack,
     node_controls,
     paint,
     picking,
     point_tools,
     postprocess,
+    sequences,
     text_edit,
     tracking,
     viewer,
@@ -32,6 +35,7 @@ from . import (
 _CLASSES = (
     model.classes()
     + agent_bridge.CLASSES
+    + sequences.CLASSES
     + dialogs.CLASSES
     + commands.CLASSES
     + postprocess.CLASSES
@@ -64,6 +68,8 @@ def render_setup(scene, *_):
 
 @persistent
 def frame_start(scene, *args):
+    if not live_mix.first_evaluation(scene):
+        return
     if scene.get("bae_shot") or hasattr(scene, "bae") and scene.bae.version:
         from . import curve_motion, frame_mix
 
@@ -84,8 +90,10 @@ def frame_start(scene, *args):
         from . import projected
 
         engine.switch_camera(scene)
-        projected.match_time(scene)
-        if scene.get("bae_stack_id") and not bpy.app.background:
+        # The viewport compositor evaluates the overlay and adjustment itself.
+        direct = native_stack.in_use(scene)
+        projected.match_time(scene, canvas=not direct)
+        if scene.get("bae_stack_id") and not bpy.app.background and not direct:
             from . import live_adjust
 
             live_adjust.update(scene)
@@ -173,13 +181,10 @@ def follow_selection():
         gizmo.release(ctx.scene)
         _previous = None
         return 0.28
+    if ctx.screen and ctx.screen.is_animation_playing:
+        return 0.12
     s = ctx.scene
     point_tools.reconcile(s)
-    if ctx.screen and ctx.screen.is_animation_playing:
-        for area in ctx.screen.areas:
-            if workspace.role(area) in {"TIME", "LEFT"}:
-                area.tag_redraw()
-        return 1.0 / max(24, min(60, s.render.fps))
     if canvas.drag or canvas.typing:
         return 0.12
     object_count = len(s.objects)
@@ -200,6 +205,8 @@ def follow_selection():
     sig = (s.as_pointer(), ob.as_pointer() if ob else 0, object_count)
     if ob and (_previous is None or sig[:2] != _previous[:2]) and ob.select_get():
         r = s.bae.layers.get(ob.get("bae_proxy", "")) or native_groups.find(s.bae.layers, ob)
+        if r:
+            r = sequences.visible_row(s.bae, r)
         if r and not r.locked:
             if r.name != s.bae.focus:
                 model.select(s, r, sync=gizmo.native_pointer(ctx) and ob != r.obj)
@@ -230,6 +237,7 @@ def after_load(*args):
 def free_viewports(*_):
     from . import fx_clip, keys, layer_clip
 
+    native_stack.end()
     agent_bridge.stop()
     layer_clip.clear()
     fx_clip.clear()
@@ -241,9 +249,13 @@ def free_viewports(*_):
     tone_scope.clear()
     footage.reset()
     preview.reset()
+    canvas.views.clear()
 
 
 _HANDLERS = [
+    (bpy.app.handlers.save_pre, native_stack.end),
+    (bpy.app.handlers.undo_pre, native_stack.end),
+    (bpy.app.handlers.redo_pre, native_stack.end),
     (bpy.app.handlers.undo_pre, clip_store.preserve),
     (bpy.app.handlers.redo_pre, clip_store.preserve),
     (bpy.app.handlers.save_pre, clip_store.before_save),
@@ -254,6 +266,9 @@ _HANDLERS = [
     (bpy.app.handlers.render_init, render_setup),
     (bpy.app.handlers.frame_change_pre, frame_start),
     (bpy.app.handlers.frame_change_post, live_cards.frame_changed),
+    (bpy.app.handlers.frame_change_post, live_mix.frame_ready),
+    (bpy.app.handlers.animation_playback_pre, live_mix.playback_start),
+    (bpy.app.handlers.animation_playback_post, live_mix.playback_end),
     (bpy.app.handlers.depsgraph_update_post, live_cards.invalidate),
     (bpy.app.handlers.undo_post, invalidate),
     (bpy.app.handlers.redo_post, invalidate),

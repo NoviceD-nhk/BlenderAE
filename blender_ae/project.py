@@ -134,9 +134,10 @@ def remember(row, *, label=""):
 
 def migrate():
     """Older project files only kept a reference on each layer."""
-    from . import compositions, filter_loop, levels
+    from . import compositions, filter_loop, levels, sequences
 
     for scene in list(scenes()):
+        sequences.repair_gap_markers(scene)
         for row in scene.bae.layers:
             if row.managed and row.obj and row.obj.active_material:
                 filter_loop.upgrade(row.obj)

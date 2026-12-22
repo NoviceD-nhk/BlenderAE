@@ -28,6 +28,9 @@ LABELS = {
     "LIGHT": ("灯光", "edc171"),
     "CAMERA": ("摄像机", "9faadb"),
     "NULL": ("空对象", "df807c"),
+    "INSTANCE": ("关联预合成", "70b4d9"),
+    "GROUP": ("集合预合成", "56afa5"),
+    "SHOT": ("镜头", "df9c53"),
     "COMP": ("预合成", "8397ec"),
     "OBJECT": ("物体", "8cb9df"),
     "FLAT": ("预合成", "8397ec"),
@@ -47,6 +50,10 @@ class BAENativePart(bpy.types.PropertyGroup):
 class BAELayer(bpy.types.PropertyGroup):
     obj: PointerProperty(type=bpy.types.Object)
     source: PointerProperty(type=bpy.types.Scene)
+    folder: StringProperty()
+    collection: PointerProperty(type=bpy.types.Collection)
+    instance_group: PointerProperty(type=bpy.types.Collection)
+    shot_camera: PointerProperty(type=bpy.types.Object)
     stage: PointerProperty(type=bpy.types.Scene)
     kind: StringProperty(default="OBJECT")
     path: StringProperty(subtype="FILE_PATH")
@@ -137,6 +144,10 @@ class BAEEasing(bpy.types.PropertyGroup):
 
 
 class BAEProject(bpy.types.PropertyGroup):
+    scope: StringProperty()
+    base_camera: PointerProperty(type=bpy.types.Object)
+    previous_auto_camera: BoolProperty()
+
     assets: CollectionProperty(type=BAEFootage)
     project_selection: StringProperty(options={"SKIP_SAVE"})
     project_folder: StringProperty()
@@ -247,7 +258,7 @@ def active(scene):
 
 
 def selection(scene, *, unlocked=False):
-    return [r for r in scene.bae.layers if r.selected and (not unlocked or not r.locked)]
+    return [r for r in scene.bae.layers if r.folder == scene.bae.scope and r.selected and (not unlocked or not r.locked)]
 
 
 def picked(scene):
@@ -261,7 +272,7 @@ def select_ids(scene, ids, *, focus=None, sync=True):
     p = scene.bae
     selected = set(ids)
     for r in p.layers:
-        r.selected = not r.locked and r.name in selected
+        r.selected = r.folder == p.scope and not r.locked and r.name in selected
     ids = [uid for uid in ids if uid in p.layers and p.layers[uid].selected]
     p.picked = "|".join(ids)
     p.focus = focus if focus in ids else next(iter(ids), "")
@@ -276,6 +287,11 @@ def unique():
 
 def select(scene, row, *, toggle=False, extend=False, sync=True):
     p = scene.bae
+    if row and row.folder != p.scope:
+        from . import sequences
+        row = sequences.visible_row(p, row)
+        if not row:
+            return
     if row and row.locked:
         return
     p.font_picker = ""
@@ -283,7 +299,7 @@ def select(scene, row, *, toggle=False, extend=False, sync=True):
         anchor, tip = p.layers.find(p.focus), p.layers.find(row.name)
         a, b = sorted([anchor, tip])
         for i, r in enumerate(p.layers):
-            r.selected = not r.locked and a <= i <= b
+            r.selected = r.folder == p.scope and not r.locked and a <= i <= b
         ids = [r.name for r in p.layers if r.selected]
         p.picked = "|".join(reversed(ids) if tip < anchor else ids)
     elif toggle and row:

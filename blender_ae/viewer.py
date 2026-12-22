@@ -36,7 +36,7 @@ PASS = {"PASS_THROUGH"}
 CANCEL = {"CANCELLED"}
 DONE = {"FINISHED"}
 MODAL = {"RUNNING_MODAL"}
-EXCLUDED = {"SOUND", "CAMERA"}
+EXCLUDED = {"SOUND", "CAMERA", "SHOT"}
 COLOR = "83bcff"
 EDGE = "101519"
 SIDE = ((0, 0), (0.5, 0), (1, 0), (1, 0.5), (1, 1), (0.5, 1), (0, 1), (0, 0.5))
@@ -246,10 +246,10 @@ def cross(c, p, col):
 def draw(c, ctx):
     s = ctx.scene
     p = s.bae
+    c.transform_gizmo = None
     if workspace.node_area(ctx) or ctx.screen.is_animation_playing:
         return
     active = p.focus
-    c.transform_gizmo = None
     if p.show_handles:
         for row in p.layers:
             if not (row.selected or row.kind == "NULL") or not visible(ctx, row):
@@ -282,10 +282,9 @@ def draw(c, ctx):
                 c.icon(x, y, "LIGHT" if row.kind == "LIGHT" else "FORCE_FORCE", col, 18)
             if row.name == active and not p.tool:
                 cross(c, center, col)
-                # An independent orthographic canvas uses its own 2D transforms.
-                # Keep native Blender handles exclusively for world-space layers.
-                if row.is_2d and not row.locked and p.pointer in {"SELECT", "MOVE", "SPIN"} and ctx.region_data.view_perspective == "CAMERA":
-                    gizmo.draw(c, ctx, row, center, state.get("grip"))
+                if (not row.locked and ctx.region_data.view_perspective == "CAMERA"
+                        and (p.pointer == "SELECT" or row.is_2d and p.pointer in {"MOVE", "SPIN"})):
+                    gizmo.draw(c, ctx, row, center, state.get("grip"), extent)
     if state.get("region") != ctx.region.as_pointer():
         return
     mode = state.get("mode")
@@ -525,6 +524,14 @@ def begin(op, ctx, event):
     if y < 45 or y > c.height - 21:
         return CANCEL
     mode = p.pointer
+    if mode in {"DOLLY", "TRUCK", "PAN_TILT"}:
+        from . import camera_motion
+
+        try:
+            op.motion = camera_motion.Gesture(ctx, mode)
+        except ValueError as exc:
+            op.report({"WARNING"}, str(exc))
+            return CANCEL
     r = model.active(ctx.scene)
     op.handle = -1
     op.transforms = []
@@ -539,7 +546,7 @@ def begin(op, ctx, event):
     # selection. SELECT restores the full AE preview/free drag and edge resize.
     if gizmo.native_pointer(ctx):
         return PASS
-    grip = gizmo.pick(c, op.xy) if r and r.is_2d else ()
+    grip = gizmo.pick(c, op.xy) if r and (r.is_2d or mode == "SELECT") else ()
     op.index = 2
     if mode in {"SELECT", "SCALE"}:
         op.handle = handle(ctx, op.xy, r)
@@ -732,7 +739,9 @@ def update(op, ctx, event):
         return
     op.did_drag = True
     mode = op.mode
-    if mode in {"HAND", "ZOOM", "ORBIT"}:
+    if mode in {"DOLLY", "TRUCK", "PAN_TILT"}:
+        op.motion.move(delta * (.2 if event.shift else 1))
+    elif mode in {"HAND", "ZOOM", "ORBIT"}:
         nav(op, ctx, xy, event)
     elif mode in toolbar.FORMS:
         if event.shift:
@@ -852,6 +861,7 @@ def draw_shape(op, ctx):
         row.obj.location = (left + right) * 0.5
         row.obj.rotation_euler = ctx.region_data.view_rotation.to_euler()
     ctx.scene.bae.scroll = 0
+    toolbar.choose(ctx, "SELECT")
     return True
 
 
@@ -932,7 +942,10 @@ def paint_stroke(ctx, op):
 def end(op, ctx, event, cancel):
     changed = False
     try:
-        if cancel:
+        if op.mode in {"DOLLY", "TRUCK", "PAN_TILT"}:
+            if op.did_drag:
+                changed = op.motion.complete(ctx, cancel)
+        elif cancel:
             if op.mode in {"HAND", "ZOOM", "ORBIT"}:
                 rv = ctx.region_data
                 (

@@ -9,7 +9,7 @@ from bpy_extras.view3d_utils import location_3d_to_region_2d
 
 from . import canvas as ui
 from . import model, workspace
-from .timing import clock, rate
+from .timing import clock, rate, timeline_offset
 
 thumbs = {}
 asset_thumbs = {}
@@ -275,6 +275,27 @@ def draw(c, ctx):
     viewer.draw(c, ctx)
     if eyedropper.state:
         eyedropper.draw(c, ctx, box, image)
+    if live_mix.moving(ctx) and not eyedropper.state and h > header + BOTTOM:
+        from . import native_ui
+
+        space = ctx.space_data
+        stamp = (p.focus, p.tool, p.pointer, p.show_grid, editing, header, space.shading.type,
+                 space.shading.show_xray, space.shading.show_xray_wireframe,
+                 space.region_3d.view_perspective, space.region_3d.view_camera_zoom)
+        native_ui.bars(ctx, c, header, BOTTOM, stamp,
+                       lambda strip: controls(strip, ctx, box, editing, header))
+    else:
+        controls(c, ctx, box, editing, header)
+    if w > 425 or 165 < w < 250:
+        x = 274 if w > 425 else w - 8
+        c.label(x, h - 11, clock(s.frame_current - timeline_offset(s), rate(s)), ui.TEXT, 10.5 if w > 425 else 10.2,
+                84 if w > 425 else 82, "LEFT" if w > 425 else "RIGHT")
+
+
+def controls(c, ctx, box, editing, header):
+    s = ctx.scene
+    p = s.bae
+    w, h = c.width, c.height
     c.rect(0, 0, w, header, ui.PANEL)
     c.rect(0, header - 0.65, w, 0.65, ui.BORDER)
     n = min(w - 61, max(79, min(w * 0.42, ui.text_width(s.name, round(11.5 * c.scale)) / c.scale + 44)))
@@ -304,13 +325,19 @@ def draw(c, ctx):
             c.hit(n + 61, 0, right - n - 63, 24, "layer_settings", obj.name)
     if header > 26:
         tx = 12
-        if p.nav_parent:
+        if p.scope or p.nav_parent:
             c.btn(tx, 27, 67, 17, "上级合成", "back", icon="BACK", bg=None, size=10.1)
             tx += 75
-        cw = min(150, max(59, n - 24))
+        scope = p.layers.get(p.scope)
+        title = scope.title if scope else s.name
+        cw = min(170, max(70, ui.text_width(title, round(10.8 * c.scale)) / c.scale + 20))
         c.rounded(tx, 28, cw, 16, ui.FIELD, 1.4)
-        c.label(tx + 8, 36, s.name, ui.BLUE, 10.8, cw - 16)
+        c.label(tx + 8, 36, title, ui.BLUE, 10.8, cw - 16)
         c.hit(tx, 27, cw, 18, "settings")
+        if box and s.camera and not editing:
+            from . import camera_motion
+
+            camera_motion.buttons(c, p, tx + cw + 8, w - (10 if tools else 100))
         for k, (glyph, cmd) in enumerate(
             ()
             if tools
@@ -372,13 +399,13 @@ def draw(c, ctx):
     if w > 425:
         c.rect(238, h - 17, 0.7, 12, ui.LINE)
         c.iconbtn(244, h - 20, 19, 18, "RENDER_RESULT", "snapshot", size=13, col=ui.DIM)
-        c.label(274, y, clock(s.frame_current, rate(s)), ui.TEXT, 10.5, 84)
         c.hit(270, h - 20, 83, 18, "goto")
     elif w > 165 and w < 250:
-        c.label(w - 8, y, clock(s.frame_current, rate(s)), ui.TEXT, 10.2, 82, "RIGHT")
         c.hit(w - 89, h - 20, 85, 18, "goto")
     if w > 550:
-        c.btn(360, h - 20, 100, 18, "后期合成", "post_open",
+        from . import postprocess
+        label = "镜头后期" if postprocess.current_shot(s) else "全局后期" if p.get("has_shots") else "后期合成"
+        c.btn(360, h - 20, 100, 18, label, "post_open",
               bg=ui.FIELD, col=ui.TEXT, size=10.2)
     if w > 490:
         c.label(

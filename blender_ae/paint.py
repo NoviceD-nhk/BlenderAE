@@ -7,6 +7,7 @@ from . import (
     canvas,
     footage,
     motion,
+    native_ui,
     node_controls,
     panels,
     preview,
@@ -37,6 +38,11 @@ def draw():
     if key not in drawers:
         return
     try:
+        if (key in {"TIME", "TOOLS", "LEFT", "RIGHT", "MOTION"}
+                and not canvas.typing
+                and (canvas.drag.get("seek") or ctx.screen.is_animation_playing and not canvas.drag)):
+            native_ui.present(ctx, key, drawers[key])
+            return
         c = canvas.Canvas(ctx, key)
         if typing:
             from . import text_edit

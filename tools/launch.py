@@ -71,7 +71,15 @@ def start(ctx):
         launch_when_ready(start_workspace)
         return
     else:
-        if "--demo" not in ARGS:
+        if "--beacon" in ARGS:
+            from blender_ae import beacon_demo
+
+            scene = beacon_demo.create()
+        elif "--orbit" in ARGS or "--duet" in ARGS:
+            from blender_ae import shot_demo
+
+            scene = shot_demo.duet() if "--duet" in ARGS else shot_demo.create()
+        elif "--demo" not in ARGS:
             scene = engine.new_scene()
             scene.bae.folded = "dock:library"
             from blender_ae import model

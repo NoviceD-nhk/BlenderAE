@@ -13,6 +13,7 @@ _ready = False
 _node = None
 _starting = False
 _callbacks = set()
+revision = 0
 
 
 def here(ctx):
@@ -22,6 +23,8 @@ def here(ctx):
 
 
 def redraw(ctx=None):
+    global revision
+    revision += 1
     ctx = ctx or bpy.context
     if ctx.screen:
         from . import gizmo

@@ -9,6 +9,7 @@ from . import (
     engine,
     fx_apply,
     fx_stack,
+    live_mix,
     materials,
     model,
     motion_color,
@@ -19,7 +20,7 @@ from . import (
     workspace,
 )
 from .dialogs import finish
-from .timing import Span
+from .timing import Span, timeline_bounds
 
 OK = {"FINISHED"}
 UI = {"CANCELLED"}
@@ -28,7 +29,8 @@ UI = {"CANCELLED"}
 def zoom(ctx, times, centre=None):
     s = ctx.scene
     p = s.bae
-    n = max(1, s.frame_end - s.frame_start + 1)
+    start, stop = timeline_bounds(s)
+    n = max(1, stop - start)
     c = canvas.current(ctx)
     if c and c.track and centre is not None:
         f = c.track.frame(centre)
@@ -37,23 +39,24 @@ def zoom(ctx, times, centre=None):
         f = s.frame_current
         ratio = 0.5
     p.zoom = min(max(1, p.zoom * times), max(1, n / 3))
-    p.view_start = max(s.frame_start, min(s.frame_end + 1 - n / p.zoom, f - n / p.zoom * ratio))
+    p.view_start = max(start, min(stop - n / p.zoom, f - n / p.zoom * ratio))
 
 
 def set_work(s, side, t):
+    start, stop = timeline_bounds(s)
     if not s.use_preview_range:
         s.use_preview_range = True
-        s.frame_preview_start, s.frame_preview_end = s.frame_start, s.frame_end
+        s.frame_preview_start, s.frame_preview_end = start, stop - 1
     if side == "in":
-        s.frame_preview_start = max(s.frame_start, min(t, s.frame_preview_end))
+        s.frame_preview_start = max(start, min(t, s.frame_preview_end))
     else:
-        s.frame_preview_end = min(s.frame_end, max(t, s.frame_preview_start))
+        s.frame_preview_end = min(stop - 1, max(t, s.frame_preview_start))
 
 
 def show_props(s, key, append=False, previous=None):
     rows = model.selection(s)
     if not rows:
-        rows = list(s.bae.layers)
+        rows = [r for r in s.bae.layers if r.folder == s.bae.scope]
     if key in {"D", "W"}:
         from . import levels
 
@@ -101,6 +104,23 @@ def _run(ctx, cmd):
     p = s.bae
     r = model.active(s)
     t = s.frame_current
+    if op in {"new_shot", "ripple"}:
+        if op == "new_shot":
+            bpy.ops.bae.shot("INVOKE_DEFAULT")
+        else:
+            bpy.ops.bae.ripple("INVOKE_DEFAULT")
+        return UI
+    if op in {"ungroup", "visit_shot"}:
+        from . import sequences
+        if op == "ungroup":
+            sequences.dissolve(s, r)
+            canvas.status["text"] = "已解除集合，保留原控制器和动画"
+        else:
+            target = p.layers[args[0]]
+            model.select(s, target, sync=False)
+            s.frame_set(args[1])
+        finish(ctx)
+        return OK
     if op == "track_menu":
         from . import track_points
         track_points.show_menu(ctx)
@@ -240,7 +260,7 @@ def _run(ctx, cmd):
             )
             canvas.key_selection.clear()
         return UI
-    if op in {"lock_layers", "unlock_all", "layer_eyes", "solo_only", "blend_step"}:
+    if op in {"lock_layers", "unlock_all", "layer_eyes", "solo_only"}:
         from . import blending, levels
 
         selected = model.selection(s, unlocked=True)
@@ -259,11 +279,6 @@ def _run(ctx, cmd):
             active = not target.solo or any(row.solo and row.name != target.name for row in p.layers)
             for row in p.layers:
                 row.solo = active and row.name == target.name
-        elif op == "blend_step":
-            modes = [key for key, _, _ in blending.MODES]
-            for row in selected:
-                if blending.visual(row) and row.kind != "COMP" and row.blend in modes:
-                    blending.set_blend(row.obj, modes[(modes.index(row.blend) + args[0]) % len(modes)])
         else:
             for row in selected:
                 if row.kind != "SOUND":
@@ -530,6 +545,18 @@ def _run(ctx, cmd):
             return UI
         bpy.ops.bae.dialog("INVOKE_DEFAULT", kind=op, uid=args[0] if args else (r.name if r else ""))
         return UI
+    if op in {"camera_channels", "camera_move"}:
+        from . import camera_motion, toolbar
+
+        if op == "camera_move" and args[0] == p.pointer:
+            toolbar.choose(ctx, "SELECT")
+            return UI
+        new_layer = bool(s.camera and s.camera.get("bae_main_view"))
+        camera_motion.focus(ctx)
+        if op == "camera_move":
+            toolbar.choose(ctx, args[0])
+            canvas.status["text"] = camera_motion.TIPS[args[0]]
+        return OK if new_layer else UI
     if op == "parent_drop":
         uid, dest = args
         source = p.layers.get(uid)
@@ -545,14 +572,14 @@ def _run(ctx, cmd):
             engine.set_parent(row, parent)
         finish(ctx)
         return OK
-    if op in {"pick_parent", "pick_matte", "pick_blend", "set_parent", "set_matte", "set_blend"}:
+    if op in {"pick_parent", "pick_matte", "set_parent", "set_matte"}:
         from . import blending
 
         row = p.layers.get(args[0])
         if not row or not row.obj or row.locked:
             raise ValueError("请先解锁图层")
         if op.startswith("pick_"):
-            title = {"pick_parent": "父级和链接", "pick_matte": "轨道遮罩", "pick_blend": "混合模式"}[op]
+            title = {"pick_parent": "父级和链接", "pick_matte": "轨道遮罩"}[op]
 
             def draw(menu, context):
                 layout = menu.layout
@@ -563,16 +590,6 @@ def _run(ctx, cmd):
                     b.uid = row.name
                     b.option = value
 
-                if op == "pick_blend":
-                    columns = layout.row()
-                    for i, group in enumerate(blending.mixmath.GROUPS):
-                        if i in (0, 3, 5):
-                            layout = columns.column()
-                        else:
-                            layout.separator()
-                        for value, name in group:
-                            choice(name, "set_blend", value, row.blend == value)
-                    return
                 matte = op == "pick_matte"
                 action = "set_matte" if matte else "set_parent"
                 choice("无", action, "", not (row.matte_id if matte else row.obj.parent))
@@ -580,11 +597,20 @@ def _run(ctx, cmd):
                     for value, name, _ in blending.MATTES[1:]:
                         choice(name, action, row.matte_id + "|" + value, row.matte_mode == value)
                     layout.separator()
-                for i, target in enumerate(p.layers):
+                owner = p.layers.get(row.folder)
+                if not matte and owner and owner.obj:
+                    choice("上级控制器 · " + owner.title, action, owner.name, row.obj.parent == owner.obj)
+                candidates = (r for r in p.layers if matte or r.folder == row.folder)
+                for i, target in enumerate(candidates):
                     if not target.obj or target == row or target.kind == "SOUND":
                         continue
                     if matte and not blending.visual(target):
                         continue
+                    if not matte:
+                        try:
+                            engine.validate_parent(row, target)
+                        except ValueError:
+                            continue
                     choice(
                         f"{i + 1}  {target.title}",
                         action,
@@ -596,12 +622,7 @@ def _run(ctx, cmd):
             return UI
         value = args[1]
         if op == "set_parent":
-            engine.set_parent(row, p.layers.get(value) if value else None)
-        elif op == "set_blend":
-            if value not in {item[0] for item in blending.MODES}:
-                return UI
-            blending.set_blend(row.obj, value)
-            row.blend = value
+            return _run(ctx, ("parent_drop", row.name, value))
         else:
             source, _, mode = value.partition("|")
             mode = mode or (row.matte_mode if row.matte_mode != "NONE" else "ALPHA")
@@ -645,7 +666,31 @@ def _run(ctx, cmd):
     elif op == "motion_panel":
         from . import motion
 
-        motion.toggle(ctx)
+        # Changing the screen while Blender iterates its areas during a mouse
+        # event can invalidate the next area. Run on the next main-loop turn.
+        screen = ctx.screen.as_pointer()
+        def toggle_panel():
+            ctx = bpy.context
+            if ctx.screen and ctx.screen.as_pointer() == screen:
+                area = next((a for a in ctx.screen.areas if workspace.role(a) == "MOTION"), None)
+                if area:
+                    with ctx.temp_override(area=area, region=workspace.region(area)):
+                        motion.toggle(ctx)
+        workspace.later(toggle_panel, 0)
+    elif op == "beacon_demo":
+        from . import beacon_demo
+
+        ctx.window.scene = beacon_demo.create()
+        canvas.status["text"] = "主时间轴可直接推拉、平移、摇摄 · V 退出运镜"
+        workspace.refresh_camera(ctx)
+        return OK
+    elif op in {"shot_demo", "duet_demo"}:
+        from . import shot_demo
+        ctx.window.scene = shot_demo.duet() if op == "duet_demo" else shot_demo.create()
+        canvas.status["text"] = ("双击蓝色副本进入动作源 · 右侧木偶在第 48–66 帧定格"
+                                 if op == "duet_demo" else "单击镜头跳转，双击进入，拖动分界线调整切点")
+        workspace.refresh_camera(ctx)
+        return OK
     elif op == "sample":
         from .example import create_example
 
@@ -670,23 +715,16 @@ def _run(ctx, cmd):
         )
         finish(ctx)
         return OK
-    elif op in {"solid", "adjust"}:
-        bpy.ops.bae.post_add("INVOKE_DEFAULT", kind="ADJUST" if op == "adjust" else "SOLID")
+    elif op == "solid":
+        bpy.ops.bae.create("INVOKE_DEFAULT", form="SOLID")
+        return UI
+    elif op == "adjust":
+        bpy.ops.bae.post_add("INVOKE_DEFAULT", kind="ADJUST")
         return UI
     elif op == "post_open":
         from . import postprocess
         postprocess.open_editor(ctx)
         return UI
-    elif op == "layer_2d" and args:
-        from . import layer_space
-
-        enabled = layer_space.toggle(s, p.layers.get(args[0]))
-        if enabled is None:
-            return UI
-        canvas.key_selection.clear()
-        canvas.status["text"] = "已切换为二维图层" if enabled else "已恢复三维图层"
-        finish(ctx)
-        return OK
     elif op in {"motion_blur", "motion_blur_master"}:
         from . import motion_blur
 
@@ -746,10 +784,25 @@ def _run(ctx, cmd):
     elif op == "enter" and args:
         from . import compositions
 
+        target = p.layers[args[0]]
+        if target.instance_group:
+            target = p.layers.get(target.get("source_group", ""))
+            if not target:
+                raise ValueError("找不到源集合")
+        if target.collection:
+            from . import sequences
+            sequences.navigate(s, target)
+            finish(ctx)
+            return UI
         compositions.enter(ctx, p.layers[args[0]])
     elif op == "back":
         from . import compositions
 
+        if p.scope:
+            from . import sequences
+            sequences.navigate(s)
+            finish(ctx)
+            return UI
         compositions.back(ctx)
     elif op == "leave_nodes":
         workspace.leave_nodes(ctx)
@@ -902,7 +955,7 @@ def _run(ctx, cmd):
         return OK
     elif op in {"expand", "expand_all"}:
         if op == "expand_all":
-            rows = model.selection(s) or list(p.layers)
+            rows = model.selection(s) or [r for r in p.layers if r.folder == p.scope]
             collapse = any(row.expanded for row in rows)
         else:
             rows = [p.layers[args[0]]]
@@ -912,6 +965,10 @@ def _run(ctx, cmd):
                 row.expanded = ""
             else:
                 property_groups.expand(row, deep=op == "expand_all" or (len(args) > 1 and args[1]))
+        if op == "expand" and not collapse:
+            from . import timeline
+
+            timeline.reveal(ctx, rows[0].name, include_properties=True)
     elif op == "branch":
         property_groups.toggle(p.layers[args[0]], *args[1:])
     elif op == "hide_prop":
@@ -924,14 +981,16 @@ def _run(ctx, cmd):
             finish(ctx, sync=False)
             return OK
     elif op == "step":
-        s.frame_set(t + args[0])
+        frame = t + args[0]
+        if p.scope:
+            start, stop = timeline_bounds(s)
+            frame = max(start, min(stop - 1, frame))
+        live_mix.seek(s, frame)
     elif op in {"first", "last"}:
-        start, end = (
-            (s.frame_preview_start, s.frame_preview_end)
-            if s.use_preview_range
-            else (s.frame_start, s.frame_end)
-        )
-        s.frame_set(start if op == "first" else end)
+        start, stop = timeline_bounds(s)
+        if s.use_preview_range:
+            start, stop = s.frame_preview_start, s.frame_preview_end + 1
+        live_mix.seek(s, start if op == "first" else stop - 1)
     elif op == "play":
         bpy.ops.screen.animation_play()
     elif op == "zoom":
@@ -940,7 +999,7 @@ def _run(ctx, cmd):
         zoom(ctx, 1)
     elif op == "fit":
         p.zoom = 1
-        p.view_start = s.frame_start
+        p.view_start = timeline_bounds(s)[0]
     elif op == "work":
         set_work(s, args[0], t)
     elif op == "full":
@@ -997,7 +1056,7 @@ def _run(ctx, cmd):
             times = [f for f in ch.times() if (f - t) * args[2] > 0]
             if times:
                 frame = min(times, key=lambda f: abs(t - f))
-                s.frame_set(int(frame // 1), subframe=frame % 1)
+                live_mix.seek(s, int(frame // 1), subframe=frame % 1)
             return UI
         if op in {"axis", "clock"}:
             ch.toggle(t, args[2] if op == "axis" else None)
@@ -1029,9 +1088,16 @@ def _run(ctx, cmd):
     elif op in {"duplicate", "split", "delete"}:
         ids = [row.name for row in model.selection(s, unlocked=True)]
         if op == "split" and not ids:
-            ids = [row.name for row in p.layers if not row.locked]
+            ids = [row.name for row in p.layers if row.folder == p.scope and not row.locked]
         if not ids:
             return UI
+        if op == "duplicate" and len(ids) == 1 and p.layers[ids[0]].kind in {"GROUP", "INSTANCE"}:
+            from . import instances
+            instances.duplicate(s, p.layers[ids[0]])
+            finish(ctx)
+            return OK
+        if op != "delete" and any(p.layers[k].collection or p.layers[k].instance_group for k in ids):
+            raise ValueError("请进入集合，选择要复制或分割的成员")
         if op == "split":
             ids = [k for k in ids if p.layers[k].first < t < p.layers[k].end]
             if not ids:
@@ -1069,7 +1135,8 @@ def _run(ctx, cmd):
         for row in model.selection(s, unlocked=True):
             span = Span.read(row)
             if op.startswith("align"):
-                frame = s.frame_start if op == "align_start" else s.frame_end if op == "align_end" else t
+                start, stop = timeline_bounds(s)
+                frame = start if op == "align_start" else stop - 1 if op == "align_end" else t
                 new = span.shift(frame - (row.first if op in {"align_in", "align_start"} else row.end - 1))
             else:
                 bounds = None if row.remap else span.bounds(row.media_length)
@@ -1079,7 +1146,7 @@ def _run(ctx, cmd):
         return OK
     elif op == "all":
         canvas.key_selection.clear()
-        model.select_ids(s, [row.name for row in p.layers if not row.locked])
+        model.select_ids(s, [row.name for row in p.layers if row.folder == p.scope and not row.locked])
     elif op == "select_none":
         model.select(s, None)
         canvas.key_selection.clear()
@@ -1235,7 +1302,7 @@ class BAE_MT_layer(bpy.types.Menu):
             ("添加图层标记    *", "new_mark"),
             ("剪切图层    Ctrl X", "layer_cut"),
             ("复制图层    Ctrl C", "layer_copy"),
-            ("创建副本    Ctrl D", "duplicate"),
+            ("创建关联副本    Ctrl D" if r.kind in {"GROUP", "INSTANCE"} else "创建副本    Ctrl D", "duplicate"),
             ("分割图层    Ctrl Shift D", "split"),
             ("预合成    Ctrl Shift C", "nest"),
             ("时间伸缩", "stretch"),
@@ -1244,6 +1311,12 @@ class BAE_MT_layer(bpy.types.Menu):
             ("添加自制效果", "custom"),
         ]:
             l.operator("bae.action", text=label).action = op
+        if r.collection:
+            l.separator()
+            if r.kind == "SHOT":
+                l.operator("bae.action", text="联动调整镜头时长…").action = "ripple"
+            l.operator("bae.action", text="解除集合并保留控制器").action = "ungroup"
+        l.operator("bae.action", text="错开所选图层").action = "stagger"
         if r.source or r.asset_id:
             l.operator("bae.action", text="在项目中显示图层源").action = "source_reveal"
         if engine.can_remap(r):

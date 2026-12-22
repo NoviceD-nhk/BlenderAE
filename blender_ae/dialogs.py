@@ -25,12 +25,15 @@ from . import (
     native_groups,
     workspace,
 )
-from .timing import Span, nearest, rate
+from .timing import Span, nearest, rate, timeline_bounds, timeline_offset
 
 
 def finish(ctx, *, sync=True):
     scene = ctx.scene
     for row in scene.bae.layers:
+        if row.kind == "INSTANCE":
+            from . import instances
+            instances.sync(scene, row)
         if row.obj and row.obj.get("bae_anchor_lock"):
             from . import force_anchor
 
@@ -236,11 +239,8 @@ class BAE_OT_create(lighting.LightFields, bpy.types.Operator):
 
     def invoke(self, ctx, event):
         self.title = FORMS.get(self.form, "图层")
-        if self.form in {"SOLID", "ADJUST"}:
-            # New interactive creation belongs to the native compositor.
-            # EXEC_DEFAULT/engine.create remain legacy-compatible for old
-            # extensions, imported projects and their existing geometry.
-            bpy.ops.bae.post_add("INVOKE_DEFAULT", kind=self.form)
+        if self.form == "ADJUST":
+            bpy.ops.bae.post_add("INVOKE_DEFAULT", kind="ADJUST")
             return {"CANCELLED"}
         if self.form == "TEXT" and workspace.here(ctx):
             bpy.ops.bae.type_text(
@@ -252,7 +252,7 @@ class BAE_OT_create(lighting.LightFields, bpy.types.Operator):
             return ctx.window_manager.invoke_props_dialog(
                 self, width=386, title="新建灯光", confirm_text="创建"
             )
-        if self.form in {"SOLID", "ADJUST"}:
+        if self.form == "SOLID":
             self.width = ctx.scene.bae.width
             self.height = self.width * engine.aspect(ctx.scene)
         if self.form in {"SOLID", "TEXT", "RECT", "ELLIPSE", "STAR", "TRIANGLE"}:
@@ -300,6 +300,10 @@ class BAE_OT_create(lighting.LightFields, bpy.types.Operator):
             from . import viewer
 
             viewer.prepare_null(ctx, row, place=not self.place_at)
+        elif self.form in {*engine.SHAPES, "SOLID", "TEXT", "GEOMETRY"}:
+            from . import toolbar
+
+            toolbar.choose(ctx, "SELECT")
         finish(ctx)
         return {"FINISHED"}
 
@@ -337,14 +341,20 @@ class BAE_MT_new(bpy.types.Menu):
     def draw(self, ctx):
         u = self.layout
         u.operator_context = "INVOKE_DEFAULT"
+        if not ctx.scene.bae.scope:
+            u.operator("bae.shot", text="镜头预合成…", icon="CAMERA_DATA")
+            u.operator("bae.action", text="打开三维运镜示例 · 归航", icon="PLAY").action = "beacon_demo"
+            u.operator("bae.action", text="打开三镜头示例 · 日轨", icon="PLAY").action = "shot_demo"
+            u.operator("bae.action", text="打开双木偶示例 · 同拍", icon="PLAY").action = "duet_demo"
+            u.separator()
         u.menu("BAE_MT_shapes")
         u.menu("BAE_MT_fields")
-        for key in ("TEXT", "NULL", "CAMERA", "LIGHT", "GEOMETRY"):
+        for key in ("SOLID", "TEXT", "NULL", "CAMERA", "LIGHT", "GEOMETRY"):
             if key == "NULL":
                 u.separator()
             u.operator("bae.create", text=FORMS[key]).form = key
         u.separator()
-        u.menu("BAE_MT_post", text="后期合成（纯色／调整）")
+        u.menu("BAE_MT_post", text="后期合成（纯色叠加／调整）")
         u.separator()
         u.operator("bae.load", text="导入素材…")
 
@@ -385,6 +395,21 @@ def _percent(self, ctx):
         self.percent = sign * abs(self.reference) * self.frames / (self.end - self.start)
     finally:
         self.syncing = False
+
+
+def _full_length_still(layer, start, end):
+    # Sharing an out point with the composition does not link their durations.
+    if (layer.folder or layer.locked or not layer.obj or layer.source or layer.media_length
+            or layer.kind not in {"IMAGE", "PSD", "SOLID", "TEXT", "SHAPE", "MESH"}
+            or (layer.first, layer.end) != (start, end)):
+        return False
+    for owner in animation.owners(layer.obj):
+        data = owner.animation_data
+        if data and (data.action or data.nla_tracks or any(
+            fc.data_path not in {"hide_render", "hide_viewport"} for fc in data.drivers
+        )):
+            return False
+    return True
 
 
 class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
@@ -431,7 +456,9 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
         options={"SKIP_SAVE"},
     )
     parent: StringProperty(name="父级", options={"SKIP_SAVE"})
-    blend: EnumProperty(name="混合模式", items=blending.MODES)
+    projection: EnumProperty(name="相机投影", items=[
+        ("PERSP", "透视", "沿相机视线推拉可改变构图"),
+        ("ORTHO", "正交", "用正交比例控制画面大小")], options={"SKIP_SAVE"})
     clipping: BoolProperty(name="剪贴到下方图层", description="与下方连续的剪贴图层共用底层的透明度")
     preserve_alpha: BoolProperty(name="保留下方透明度", description="只在下方所有图层合成后可见的区域混合")
     matte_source: StringProperty(name="遮罩来源", options={"SKIP_SAVE"})
@@ -439,7 +466,12 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
     body: StringProperty(name="文字内容", options={"SKIP_SAVE"})
     start: IntProperty(name="入点")
     end: IntProperty(name="出点（不含）")
-    extend: BoolProperty(name="同步调整铺满合成的静态图层", default=True)
+    extend: BoolProperty(
+        name="同步调整铺满主合成的顶层静态图层",
+        description="只调整从合成首帧铺到末帧的未锁定静态素材。镜头、预合成和内部图层保持原时长",
+        default=False,
+        options={"SKIP_SAVE"},
+    )
     engine: EnumProperty(
         name="渲染引擎", items=[("BLENDER_EEVEE", "EEVEE 实时渲染", ""), ("CYCLES", "Cycles 路径追踪", "")]
     )
@@ -462,7 +494,7 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
         self.transparent = s.render.film_transparent
         self.scene_profiles = icc_fx.project_compensation()
         self.engine = s.render.engine if s.render.engine == "CYCLES" else "BLENDER_EEVEE"
-        self.pos = s.frame_current
+        self.pos = s.frame_current - timeline_offset(s)
         if self.kind == "source_folder":
             self.title = "新建文件夹"
         elif self.kind == "source_rename":
@@ -496,14 +528,17 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
             self.title = "预合成"
         elif r and r.obj:
             self.title = r.title
-            self.start, self.end = r.first, r.end
+            offset = timeline_offset(s)
+            self.start, self.end = r.first - offset, r.end - offset
             self.reference = r.stretch
             self.percent = r.stretch
             self.color = r.obj.color[:3]
             if (lit := materials.accepts_lights(r)) is not None:
                 self.accept_lights = lit
             self.parent = r.obj.parent.name if r.obj.parent else ""
-            self.blend, self.matte_mode = r.blend, r.matte_mode
+            if r.kind == "CAMERA" and r.obj.data.type in {"ORTHO", "PERSP"}:
+                self.projection = r.obj.data.type
+            self.matte_mode = r.matte_mode
             self.clipping, self.preserve_alpha = r.clipping, r.preserve_alpha
             src = s.bae.layers.get(r.matte_id)
             self.matte_source = src.obj.name if src and src.obj else ""
@@ -551,12 +586,16 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
                 actual = new.end - new.first
                 if actual != self.frames:
                     u.label(text=f"按比例取整为 {actual} 帧", icon="INFO")
-                u.label(text=f"入点 {new.first}    出点 {new.end - 1}    {actual / rate(s):.3f} 秒")
+                offset = timeline_offset(s)
+                u.label(text=f"入点 {new.first - offset}    出点 {new.end - 1 - offset}    {actual / rate(s):.3f} 秒")
                 u.label(text="负数倒放，关键帧随图层伸缩")
             except ValueError as exc:
                 u.label(text=str(exc), icon="ERROR")
         elif self.kind == "layer_settings" and r and r.obj:
             u.prop(self, "title")
+            if r.kind == "CAMERA" and r.obj.data.type in {"ORTHO", "PERSP"}:
+                u.prop(self, "projection", expand=True)
+                u.label(text="正交比例控制取景大小" if self.projection == "ORTHO" else "位置控制推拉，焦距控制视角")
             if r.obj.type == "LIGHT":
                 lighting.draw(self, u)
             if r.obj.type == "FONT":
@@ -569,7 +608,6 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
             if r.kind != "SOUND":
                 u.prop_search(self, "parent", s, "objects")
             if blending.visual(r) and r.kind != "COMP":
-                u.prop(self, "blend")
                 if r.kind == "PSD" or r.clipping:
                     u.prop(self, "clipping")
                 if not self.clipping:
@@ -591,14 +629,8 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
             u.prop(self, "pos")
         elif self.kind == "nest":
             u.prop(self, "title")
-            from . import flat
-
-            rows = model.selection(s)
-            u.label(
-                text="独立画面，可直接打图钉"
-                if flat.eligible(rows) or any(r.kind == "CAMERA" for r in rows)
-                else "共享三维空间，保留外部相机和灯光"
-            )
+            u.label(text="在当前场景建立集合与整体控制器，保留原物体和动画")
+            u.label(text="双击进入内部时间轴，可嵌套，所有层共用场景时间")
         elif self.kind == "help":
             from . import agent_bridge
 
@@ -666,13 +698,9 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
                     if self.fps != round(rate(s)):
                         s.render.fps, s.render.fps_base = self.fps, 1
                     s.frame_end = s.frame_start + self.duration - 1
-                    if self.extend:
+                    if self.extend and old_end != s.frame_end + 1:
                         for layer in s.bae.layers:
-                            if (
-                                layer.end == old_end
-                                and not layer.media_length
-                                and layer.first < s.frame_end + 1
-                            ):
+                            if _full_length_still(layer, s.frame_start, old_end):
                                 layer.end = s.frame_end + 1
                     engine.refresh(s)
                 if s.render.engine != self.engine:
@@ -686,7 +714,8 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
                     raise ValueError("图层已锁定")
                 old = Span.read(r)
                 if self.kind == "layer_settings":
-                    new = Span(self.start, self.end, old.origin, old.stretch)
+                    offset = timeline_offset(s)
+                    new = Span(self.start + offset, self.end + offset, old.origin, old.stretch)
                     new.retime(self.percent)
                     bounds = new.bounds(r.media_length)
                     if not r.remap and bounds and (new.first < bounds[0] or new.end > bounds[1]):
@@ -710,6 +739,9 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
                     if self.properties.is_property_set("accept_lights"):
                         materials.set_accepts_lights(r, self.accept_lights)
                     r.obj.name = self.title or r.obj.name
+                    if (r.kind == "CAMERA" and r.obj.data.type in {"ORTHO", "PERSP"}
+                            and self.properties.is_property_set("projection")):
+                        r.obj.data.type = self.projection
                     if r.obj.type == "LIGHT":
                         lighting.apply(self, r.obj.data)
                     if r.obj.type == "FONT":
@@ -724,9 +756,6 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
                         r.obj.color = (*self.color, r.obj.color[3])
                     r.clipping = self.clipping
                     r.preserve_alpha = self.preserve_alpha
-                    if self.blend != r.blend:
-                        blending.set_blend(r.obj, self.blend)
-                        r.blend = self.blend
                     if update_matte:
                         blending.set_matte(s, r, source, self.matte_mode)
                     engine.change_span(s, r, new)
@@ -776,11 +805,12 @@ class BAE_OT_dialog(lighting.LightFields, bpy.types.Operator):
                     s.bae.folded = "|".join(key for key in s.bae.folded.split("|") if key != "dock:library")
                     s.bae.dock_motion = False
             elif self.kind == "goto":
-                s.frame_set(self.pos)
+                first, stop = timeline_bounds(s)
+                s.frame_set(max(first, min(stop - 1, self.pos + first)) if s.bae.scope else self.pos)
             elif self.kind == "nest":
-                from . import compositions
+                from . import sequences
 
-                compositions.nest(s, self.title or "预合成")
+                sequences.nest(s, self.title or "预合成")
         except (ValueError, RuntimeError) as exc:
             self.report({"WARNING"}, str(exc))
             return {"CANCELLED"}

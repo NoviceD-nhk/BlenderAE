@@ -529,7 +529,7 @@ def import_psd(scene, filepath, first):
         job = psd_layers.Import(scene, reader, filepath, width, height, depth)
         job.run(first if first is not None else scene.frame_start)
     if job.warning:
-        canvas.status["text"] = "已读取像素层，部分样式、智能对象或混合设置需复核"
+        canvas.status["text"] = "PSD 按普通透明材质导入，特殊混合、样式或智能对象需复核"
     if reader.cmyk and not reader.profile:
         canvas.status["text"] = "CMYK 缺少可用的印刷配置文件，已按油墨比例近似转为 RGB"
     elif reader.profile_warning:

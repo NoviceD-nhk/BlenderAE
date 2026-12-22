@@ -19,7 +19,7 @@ s.render.fps = 20
 c = bpy.context
 p.image(0.3, 0.2, 0.1, p.disc)
 o = p.row.obj
-evt = SimpleNamespace(type="NUMPAD_ASTERIX", alt=False)
+evt = SimpleNamespace(type="NUMPAD_ASTERIX", alt=False, ctrl=False, shift=False, oskey=False)
 assert input.keyboard(c, evt) == ("new_mark",)
 evt.alt = True
 assert input.keyboard(c, evt) == ("edit_mark",)

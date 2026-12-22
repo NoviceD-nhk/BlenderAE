@@ -147,6 +147,8 @@ FAMILIES = [
 
 
 def layer(row):
+    if row.kind in {"GROUP", "SHOT"}:
+        return "UI_COMP" if row.kind == "GROUP" else "CAMERA_DATA"
     if row.obj and row.obj.get("bae_shape"):
         name = row.obj["bae_shape"]
         return {

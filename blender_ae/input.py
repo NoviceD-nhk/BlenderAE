@@ -11,7 +11,7 @@ from . import animation, commands, engine, inline, markers, model, workspace
 from . import canvas as ui
 from .commands import OK, UI
 from .dialogs import finish
-from .timing import Span, nearest
+from .timing import Span, nearest, timeline_bounds
 
 maps = []
 previous = {}
@@ -170,8 +170,6 @@ def keyboard(ctx, event):
         return None
     if k == "X" and not event.alt and not event.shift:
         return ("layer_reveal",)
-    if k in {"EQUAL", "MINUS"} and event.shift and not event.alt:
-        return ("blend_step", 1 if k == "EQUAL" else -1)
     if event.alt and k in {"HOME", "END"}:
         return ("align_start" if k == "HOME" else "align_end",)
     if k in {"A", "P", "S", "R", "T", "U", "E", "M", "L", "F"} and not event.alt:
@@ -251,6 +249,9 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         op.original_mark = markers.lookup(ctx.scene, *cmd[1:])
         if not op.original_mark:
             return UI
+    elif k == "shot_cut":
+        from . import sequences
+        op.origins = sequences.cut_snapshot(p, cmd[1], cmd[2])
     elif k in {"bar", "trim", "stretch"}:
         row = p.layers[cmd[1]]
         if row.locked:
@@ -261,6 +262,12 @@ def start_drag(op, ctx, event, c, cmd, x, y):
                 model.select(ctx.scene, row)
         rows = model.selection(ctx.scene, unlocked=True) if k in {"bar", "stretch"} else [row]
         op.origins = {r.name: Span.read(r) for r in rows}
+        op.span_snapshot = None
+        if k == "stretch":
+            from . import sequences
+            groups = [r.name for r in rows if r.collection]
+            if groups:
+                op.span_snapshot = sequences.cut_snapshot(p, *groups)
     elif k == "value":
         op.start_frame += ctx.scene.frame_subframe
         if cmd[1]:
@@ -369,8 +376,12 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         footage.seek(ctx, source_frame(cmd, x))
     elif k == "effect":
         ui.drag["item"] = cmd[1]
-    elif k == "scrub":
-        seek(ctx, c, x)
+    elif k in {"scrub", "motion_seek"}:
+        from . import native_stack
+
+        native_stack.begin(ctx)
+        ui.drag["seek"] = {"scene": ctx.scene.session_uid}
+        seek(ctx, op, x)
     elif k == "zoom_slider":
         set_zoom_slider(ctx, c, x)
     elif k == "motion_color_drag":
@@ -386,8 +397,6 @@ def start_drag(op, ctx, event, c, cmd, x, y):
         op.initial = getattr(p, cmd[1])
         if len(cmd) == 5:
             set_motion(p, cmd, x)
-    elif k == "motion_seek":
-        ctx.scene.frame_set(cmd[1] + round(max(0, min(1, (x - 6) / max(1, c.width - 12))) * cmd[2]))
     ctx.window_manager.modal_handler_add(op)
     workspace.redraw(ctx)
     return {"RUNNING_MODAL"}
@@ -410,15 +419,42 @@ def set_motion(p, cmd, x):
 def set_zoom_slider(ctx, c, x):
     s = ctx.scene
     fraction = max(0, min(1, (x - c.track.left - 18) / 54))
-    z = max(1, (s.frame_end + 1 - s.frame_start) / 3) ** fraction
+    first, stop = timeline_bounds(s)
+    z = max(1, (stop - first) / 3) ** fraction
     commands.zoom(ctx, z / s.bae.zoom)
 
 
-def seek(ctx, c, x):
+def seek(ctx, op, x, *, defer=False):
     s = ctx.scene
-    t = max(s.frame_start, min(s.frame_end, c.track.frame(x)))
+    c = op.c
+    if op.cmd[0] == "motion_seek":
+        t = op.cmd[1] + round(max(0, min(1, (x - 6) / max(1, c.width - 12))) * op.cmd[2])
+    else:
+        first, stop = timeline_bounds(s)
+        t = max(first, min(stop - 1, c.track.frame(x)))
+    if defer:
+        # Consume only the newest pointer position in an event-loop turn.
+        # A release/cancel replaces the token and discards any outstanding seek.
+        request = ui.drag["seek"]
+        queued = "frame" in request
+        request["frame"] = t
+        if not queued:
+            def flush():
+                ctx = bpy.context
+                if ui.drag.get("seek") is request and ctx.scene.session_uid == request["scene"]:
+                    set_time(ctx, request.pop("frame"))
+
+            workspace.later(flush, 0)
+        return
+    set_time(ctx, t)
+
+
+def set_time(ctx, t):
+    from . import live_mix
+
+    s = ctx.scene
     if t != s.frame_current or s.frame_subframe:
-        s.frame_set(t)
+        live_mix.seek(s, t)
 
 
 def write_linked_scale(op, ch, shown):
@@ -518,8 +554,9 @@ def move(op, ctx, event, x, y):
         frame = nearest(m["time"] + dx / c.track.px)
         markers.write(s, op.cmd[1], frame, m["comment"], m["duration"], m["color"], m["id"], replace=False)
         s.frame_set(s.frame_current)
-    elif kind == "scrub":
-        seek(ctx, c, x)
+    elif kind in {"scrub", "motion_seek"}:
+        seek(ctx, op, x, defer=True)
+        return
     elif kind == "divider":
         p.split = op.start_split + dx / c.width
     elif kind == "zoom_slider":
@@ -528,18 +565,17 @@ def move(op, ctx, event, x, y):
         op.motion_drag.move(s, x, y)
     elif kind == "motion_value":
         set_motion(p, op.cmd, x)
-    elif kind == "motion_seek":
-        s.frame_set(op.cmd[1] + round(max(0, min(1, (x - 6) / max(1, c.width - 12))) * op.cmd[2]))
     elif kind == "navigator":
-        n = s.frame_end + 1 - s.frame_start
+        first, stop = timeline_bounds(s)
+        n = stop - first
         delta = dx * n / max(1, c.track.right - c.track.left)
         a, b = op.start_view, op.start_view + n / op.start_zoom
         if op.cmd[1] == "in":
-            a = max(s.frame_start, min(b - min(n, 3), a + delta))
+            a = max(first, min(b - min(n, 3), a + delta))
         elif op.cmd[1] == "out":
-            b = min(s.frame_end + 1, max(a + min(n, 3), b + delta))
+            b = min(stop, max(a + min(n, 3), b + delta))
         else:
-            delta = max(s.frame_start - a, min(s.frame_end + 1 - b, delta))
+            delta = max(first - a, min(stop - b, delta))
             a, b = a + delta, b + delta
         p.zoom = n / max(0.01, b - a)
         p.view_start = a
@@ -552,8 +588,9 @@ def move(op, ctx, event, x, y):
         else:
             do_scroll(p, c, op.start_scroll - dy)
         if c.track:
-            last = s.frame_end + 1 - (s.frame_end - s.frame_start + 1) / p.zoom
-            p.view_start = max(s.frame_start, min(last, op.start_view - dx / c.track.px))
+            first, stop = timeline_bounds(s)
+            last = stop - (stop - first) / p.zoom
+            p.view_start = max(first, min(last, op.start_view - dx / c.track.px))
     elif kind == "work":
         commands.set_work(s, op.cmd[1], c.track.frame(x) - (op.cmd[1] == "out"))
     elif kind == "select":
@@ -563,6 +600,11 @@ def move(op, ctx, event, x, y):
         ui.drag["insert_row"] = op.target
         if y < timeline.HEAD or y > c.height - timeline.FOOT:
             do_scroll(p, c, get_scroll(p, c) + (-1 if y < timeline.HEAD else 1) * timeline.ROW)
+    elif kind == "shot_cut":
+        from . import sequences
+        ui.drag["timing"] = True
+        sequences.roll(s, op.cmd[1], op.cmd[2], op.origins, nearest(dx / c.track.px))
+        s.frame_set(s.frame_current)
     elif kind in {"bar", "trim", "stretch"}:
         ui.drag["timing"] = True
         delta = nearest(dx / c.track.px)
@@ -573,13 +615,15 @@ def move(op, ctx, event, x, y):
             elif kind == "stretch":
                 value = span.stretch + dx * (0.1 if event.shift else 1.0)
                 sign = 1 if value >= 0 else -1
+                if row.collection:
+                    value, sign = max(1, value), 1
                 new = span.retime(sign * max(1, min(10000, round(abs(value), 2))))
             else:
                 side = op.cmd[2]
                 target = (span.first if side == "in" else span.end) + delta
                 bounds = span.bounds(row.media_length) if not row.remap else None
                 new = span.trim(side, target, bounds)
-            engine.change_span(s, row, new)
+            engine.change_span(s, row, new, snapshot=op.span_snapshot)
         s.frame_set(s.frame_current)
     elif kind == "marquee":
         from . import keys
@@ -644,11 +688,20 @@ def cancel_drag(op, ctx):
         op.curve_edit.restore(s)
     elif kind == "key" and op.retime.moved:
         op.retime.apply(s)
+    elif kind == "shot_cut":
+        from . import sequences
+        sequences.roll(s, op.cmd[1], op.cmd[2], op.origins, 0)
+        s.frame_set(s.frame_current)
     elif kind in {"bar", "trim", "stretch"}:
         for uid, span in op.origins.items():
-            engine.change_span(s, p.layers[uid], span)
+            engine.change_span(s, p.layers[uid], span, snapshot=op.span_snapshot)
     elif kind in {"scrub", "motion_seek"}:
-        s.frame_set(op.start_frame)
+        from . import live_mix, native_stack
+
+        native_stack.end()
+        ui.drag.clear()
+        set_time(ctx, op.start_frame)
+        live_mix.sync_passes(s)
     elif kind == "divider":
         p.split = op.start_split
     elif kind in {"navigator", "zoom_slider"}:
@@ -704,6 +757,16 @@ def release(op, ctx, event):
     kind, *args = op.cmd
     s = ctx.scene
     p = s.bae
+    if kind in {"scrub", "motion_seek"}:
+        from . import live_mix, native_stack
+
+        native_stack.end()
+        ui.drag.clear()
+        seek(ctx, op, (event.mouse_x - op.origin_x) / op.c.scale)
+
+        live_mix.sync_passes(s)
+        workspace.redraw(ctx)
+        return UI
     if kind == "motion_color_drag":
         op.motion_drag.finish(s)
         finish(ctx, sync=False)
@@ -814,6 +877,7 @@ def release(op, ctx, event):
         "graph_key",
         "graph_handle",
         "bar",
+        "shot_cut",
         "trim",
         "stretch",
         "work",
@@ -890,11 +954,11 @@ POPUP_ACTIONS = {
     "camera_zoom_menu", "create_menu", "context", "settings", "new_comp",
     "layer_settings", "source_menu", "source_remove", "source_rename",
     "source_folder", "project_search", "layer_search", "search", "goto",
-    "stretch", "nest", "help", "load", "solid", "adjust", "post_open",
+    "stretch", "nest", "new_shot", "ripple", "help", "load", "solid", "adjust", "post_open",
     "fx_popup", "fx_color", "fx_stack", "parameter", "bind", "catalog_info",
     "catalog_filter", "compose", "mask_ref", "color", "color_table",
     "mesh_options", "lettering", "edit_mark", "new_mark", "remap", "repeat",
-    "pick_value", "pick_matte", "pick_blend", "pick_parent", "fxop", "strip_label", "table", "icc", "track", "track_menu",
+    "pick_value", "pick_matte", "pick_parent", "fxop", "strip_label", "table", "icc", "track", "track_menu",
 }
 
 
@@ -995,11 +1059,9 @@ class BAE_OT_input(bpy.types.Operator):
 
                 graph.zoom_height(p, c.graph, y, direction)
             elif event.shift and c.track:
-                n = ctx.scene.frame_end - ctx.scene.frame_start + 1
-                p.view_start = max(
-                    ctx.scene.frame_start,
-                    min(ctx.scene.frame_end + 1 - n / p.zoom, c.track.first - direction * 64 / c.track.px),
-                )
+                first, stop = timeline_bounds(ctx.scene)
+                last = stop - (stop - first) / p.zoom
+                p.view_start = max(first, min(last, c.track.first - direction * 64 / c.track.px))
             else:
                 do_scroll(p, c, get_scroll(p, c) - direction * 44)
             workspace.redraw(ctx)
@@ -1176,6 +1238,8 @@ class BAE_OT_input(bpy.types.Operator):
         self.double = previous.get("hit") == (c.id, cmd) and now - previous.get("time", 0) < 0.4
         previous.update(hit=(c.id, cmd), time=0 if self.double else now)
         kind = cmd[0]
+        if kind == "visit_shot" and self.double:
+            return click_action(self, ctx, event, ("enter", cmd[1]), self.report)
         if kind in {"parent_wire", "pick_parent"}:
             if p.layers[cmd[1]].locked:
                 return UI
@@ -1187,7 +1251,6 @@ class BAE_OT_input(bpy.types.Operator):
             in {
                 "pick_value",
                 "pick_matte",
-                "pick_blend",
                 "strip_label",
                 "fx_color",
                 "sample_color",
@@ -1258,7 +1321,7 @@ class BAE_OT_input(bpy.types.Operator):
             if kind == "trim" or not row.selected or event.ctrl or event.shift or self.double:
                 model.select(ctx.scene, row, toggle=event.ctrl, extend=event.shift)
             if self.double and not event.ctrl and not event.shift:
-                if row.source:
+                if row.collection or row.instance_group or row.source:
                     return click_action(self, ctx, event, ("enter", row.name), self.report)
                 if kind != "trim" and row.obj and row.obj.type == "FONT":
                     return commands.run(ctx, ("type_text", row.name), self.report)
@@ -1270,6 +1333,7 @@ class BAE_OT_input(bpy.types.Operator):
         if kind in {
             "mark",
             "bar",
+            "shot_cut",
             "trim",
             "stretch",
             "select",
@@ -1309,7 +1373,11 @@ class BAE_OT_input(bpy.types.Operator):
             return type_number(self, ctx, event)
         if event.type == "MOUSEMOVE":
             x, y = self.c.coords(event.mouse_x - self.origin_x, event.mouse_y - self.origin_y)
-            move(self, ctx, event, x, y)
+            try:
+                move(self, ctx, event, x, y)
+            except ValueError as exc:
+                self.report({"WARNING"}, str(exc))
+                return cancel_drag(self, ctx)
         if event.type == self.press and event.value == "RELEASE":
             return release(self, ctx, event)
         return {"RUNNING_MODAL"}

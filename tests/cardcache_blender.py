@@ -60,6 +60,7 @@ def observe(screen, ctx, scene=None):
     print(label, "passes", calls, "max error", float(error), flush=True)
     assert np.isfinite(a).all() and error == 0, (label, error)
     assert len(screen.cards.saved) == len(screen.cards.slots) <= 8
+    assert len(screen.cards.saved) == len(screen.cards.prefix) <= len(screen.cards.recipe)
     assert len(screen.colors) <= 10
     if maximum is not None:
         assert calls <= maximum, (label, calls)
@@ -113,10 +114,10 @@ def run():
     scene.frame_set(23)
     yield from check("moving foreground on cached background", 1)
     scene.frame_set(22)
-    yield from check("replay shutter", 0)
-    scene.render.motion_blur_shutter = 0
-    yield from check("same pose without blur", 1)
+    yield from check("revisit changed shutter", 1)
     assert checks[-1][1] == 1
+    scene.render.motion_blur_shutter = 0
+    yield from check("same pose without blur", 6)
     scene.render.motion_blur_shutter = 0.5
     obj.animation_data.action = None
     rows[top].motion_blur = False
@@ -179,7 +180,7 @@ def run():
     scene.frame_set(3)
     yield from check("movie B")
     scene.frame_set(1)
-    yield from check("movie A replay", 0)
+    yield from check("revisit movie A", 2)
     surface = clip.obj.active_material.node_tree.nodes["BA.Surface"]
     surface.inputs[1].default_value = 0.4
     layer_stack.interactive(C, clip)

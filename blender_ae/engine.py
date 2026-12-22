@@ -90,12 +90,19 @@ def add_row(scene, obj, kind, *, managed=True, first=None, duration=None, index=
     r.end = max(r.first + 1, scene.frame_end + 1) if duration is None else r.first + max(1, duration)
     if managed:
         obj["bae_id"] = uid
+        if kind in model.CARDS:
+            # Import order is bottom to top even when refresh is batched.
+            p["depth_serial"] = p.get("depth_serial", 0) + 1
+            r["initial_depth"] = (p["depth_serial"] - 1) * 0.000025
     if index == 0 and kind != "ADJUST":
         # Keep an existing run of top adjustments in place on import.
         index = next((i for i, item in enumerate(rows) if item.kind != "ADJUST"), 0)
     if index < len(rows) - 1:
         rows.move(len(rows) - 1, index)
         r = rows[index]
+    if p.scope and kind not in {"GROUP", "SHOT", "SOUND", "ADJUST", "COMP", "FLAT"}:
+        from . import sequences
+        sequences.join_scope(scene, r)
     if select:
         model.select(scene, r, sync=False)
     return r
@@ -299,7 +306,7 @@ def ensure_text_font(d):
                     pass
 
 
-def camera_plane(scene, *, evaluate=True):
+def camera_plane(scene, *, evaluate=True, camera=None):
     """A screen-aligned basis in world space, plus world units per comp unit.
 
     Legacy/new AE cameras retain their original width-based depth. Native shot
@@ -307,7 +314,7 @@ def camera_plane(scene, *, evaluate=True):
     existing geometry does not occlude a new 2D layer. No camera parenting:
     later camera animation and native 3D editing retain their normal semantics.
     """
-    camera = scene.camera
+    camera = camera or scene.camera
     if not camera or camera.data.type not in {"PERSP", "ORTHO"}:
         return None
     if evaluate:
@@ -335,8 +342,18 @@ def camera_plane(scene, *, evaluate=True):
     return basis, width * factor / scene.bae.width, depth - near
 
 
-def align_plane(scene, obj):
-    plane = camera_plane(scene)
+def align_plane(scene, obj, *, first=None):
+    camera = scene.camera
+    if (first is not None and first != scene.frame_current and not scene.bae.scope
+            and scene.bae.get("has_shots")):
+        # A timeline drop can land in a gap while the playhead is still in a shot.
+        from . import sequences
+
+        for start, end, view in sequences.camera_cuts(scene, sequences.cuts(scene)):
+            if start <= first < end:
+                camera = view or scene.bae.base_camera
+                break
+    plane = camera_plane(scene, camera=camera)
     if not plane:
         return
     basis, scale, margin = plane
@@ -440,7 +457,7 @@ def create(
         if kind == "GEOMETRY":
             materials.add(obj, "NODES")
         if align_camera and kind in (model.CARDS | {"ADJUST"}):
-            align_plane(scene, obj)
+            align_plane(scene, obj, first=first)
     r = add_row(scene, obj, kind, first=first, duration=duration)
     r.asset_id = asset_id
     if kind == "SOLID" and not asset_id:
@@ -451,6 +468,17 @@ def create(
         from . import adjustment
 
         adjustment.attach(scene, r)
+    if kind == "CAMERA" and r.folder:
+        owner = scene.bae.layers.get(r.folder)
+        if owner and owner.kind == "SHOT":
+            obj.location += owner.obj.location
+            owner.shot_camera = obj
+    if scene.bae.scope and kind in {"MESH", "GEOMETRY", "NULL", "LIGHT"}:
+        owner = scene.bae.layers.get(scene.bae.scope)
+        if owner and owner.kind == "SHOT":
+            obj.location += owner.obj.location
+        elif obj.parent:
+            obj.location += obj.parent.matrix_world.translation
     if not defer_refresh:
         refresh(scene)
     return r
@@ -635,7 +663,7 @@ def driver_for(obj, attr):
     return data.drivers.find(attr) if data else None
 
 
-def set_range(row, enabled):
+def set_range(row, enabled, solos=None):
     obj = row.obj
     if not obj:
         return
@@ -648,19 +676,32 @@ def set_range(row, enabled):
     if row.kind == "ADJUST":
         enabled = enabled and bool(obj.get("bae_mask_pass"))
     span = Span.read(row)
+    start, end = span.first, span.end
+    if row.folder or row.collection:
+        from . import sequences
+        if solos is None:
+            solos = {r.folder for r in row.id_data.bae.layers if r.solo and r.kind != "CAMERA"}
+            enabled = row.enabled
+        enabled, start, end = sequences.effective(row, enabled, solos)
+    # Blender resolves camera markers before evaluating visibility drivers.
+    # A camera hidden on the preceding frame would miss its cut in playback.
+    if (row.kind == "CAMERA" and row.id_data.bae.get("has_shots")
+            and (row.folder or obj == row.id_data.bae.base_camera or any(r.shot_camera == obj for r in row.id_data.bae.layers))):
+        enabled = True
+        start, end = row.id_data.frame_start, row.id_data.frame_end + 1
     # Merely returning from Layout must not overwrite separate native viewport
     # and render visibility, nor create an action or a driver on the object.
     if (
         not row.managed
         and not row.vis_channels
         and enabled == (not row.initial_hide)
-        and span.first <= row.id_data.frame_start
-        and span.end > row.id_data.frame_end
+        and start <= row.id_data.frame_start
+        and end > row.id_data.frame_end
     ):
         if obj.hide_select != row.locked:
             obj.hide_select = row.locked
         return
-    expr = f"frame < {span.first} or frame >= {span.end}" if enabled else "True"
+    expr = f"frame < {start} or frame >= {end}" if enabled else "True"
     for key, code in (("hide_render", "R"), ("hide_viewport", "V")):
         d = driver_for(obj, key)
         if code not in row.vis_channels:
@@ -675,6 +716,9 @@ def set_range(row, enabled):
             obj.update_tag()
     if obj.hide_select != row.locked:
         obj.hide_select = row.locked
+    if row.kind == "INSTANCE":
+        from . import instances
+        instances.sync(row.id_data, row)
 
 
 def refresh(scene):
@@ -682,23 +726,27 @@ def refresh(scene):
 
     blending.sync_mattes(scene)
     rows = scene.bae.layers
-    solo = any(r.solo for r in rows if r.kind != "CAMERA")
+    from . import sequences
+    sequences.sync_cuts(scene)
+    solos = {r.folder for r in rows if r.solo and r.kind != "CAMERA"}
+    solo = "" in solos
     for i, r in enumerate(rows):
         if not r.obj:
             continue
-        enabled = r.enabled and (not solo or r.solo or r.kind == "CAMERA")
+        enabled = r.enabled and (bool(r.folder) or not solo or r.solo or r.kind == "CAMERA")
         if r.kind == "ADJUST":
             from . import adjustment
 
             adjustment.update(scene, r, enabled)
-        set_range(r, enabled and not (r.kind == "COMP" and not r.stage and r.obj.type == "MESH"))
+        set_range(r, enabled and not (r.kind == "COMP" and not r.stage and r.obj.type == "MESH"), solos)
         if r.source:
             from . import compositions
 
             compositions.retime(scene, r, timing=False)
-        # Generated coplanar cards get a sub-millimetre tie-breaker outside user position.
-        if r.managed and r.kind in model.CARDS:
-            z = 0.000025 * (len(rows) - 1 - i)
+        # Allocate a depth once. Reordering the timeline must not move existing objects.
+        if r.managed and r.kind in model.CARDS and "initial_depth" in r and "bae_depth" not in r.obj:
+            z = r.get("initial_depth", 0.0)
+            r.obj["bae_depth"] = z
             if "bae_plane_normal" in r.obj:
                 # In a rotated shot, stacking moves along the camera normal,
                 # not global Z (which can be edge-on to the camera).
@@ -758,10 +806,13 @@ def select_camera(scene):
             scene.camera = neutral
 
 
-def change_span(scene, row, new):
+def change_span(scene, row, new, *, snapshot=None):
     old = Span.read(row)
     if new == old:
         return
+    if row.collection:
+        from . import sequences
+        return sequences.retime(scene, row, old, new, snapshot=snapshot)
     scale = new.stretch / old.stretch
     delta = new.origin - old.origin
     if scale != 1 or abs(delta) > 1e-6:
@@ -868,6 +919,8 @@ def copy_object(src):
 
 
 def layer_state(row):
+    if row.collection or row.instance_group:
+        raise ValueError("请进入集合复制成员，集合控制器不能单独复制或分割")
     if row.locked or not row.obj:
         raise ValueError("图层已锁定或源物体已移除")
     if row.native_parts:
@@ -978,6 +1031,20 @@ def can_delete_layout_object(row):
 
 
 def delete(scene, row):
+    if row.folder and any(r.get("source_group") for r in scene.bae.layers):
+        from . import sequences
+        sources = {r.get("source_group") for r in scene.bae.layers}
+        if any(g.name in sources for g in sequences.ancestors(scene.bae, row)):
+            raise ValueError("源集合仍有关联副本，请先移除副本再删除成员")
+    if row.instance_group and not row.locked:
+        from . import instances
+        instances.remove(row)
+    if row.collection:
+        from . import sequences
+        sequences.dissolve(scene, row)
+        return
+    if row.obj and row.kind == "CAMERA" and any(r.shot_camera == row.obj for r in scene.bae.layers):
+        raise ValueError("该摄像机正被镜头引用，请先解除镜头")
     if row.locked:
         raise ValueError("请先解锁图层")
     from . import expressions
@@ -1064,6 +1131,8 @@ def validate_parent(row, parent):
     if not row.obj or row.locked:
         raise ValueError("目标图层不可用")
     obj = row.obj
+    if parent and (not parent.obj or parent.kind == "SOUND"):
+        raise ValueError("父级物体不可用")
     target = parent.obj if parent else None
     t = target
     while t:
@@ -1077,18 +1146,36 @@ def set_parent(row, parent):
     obj, target = validate_parent(row, parent)
     if obj.parent == target:
         return
+    # Preserve local animation channels. Assigning matrix_world after setting
+    # a new parent would be undone by the next evaluation of an animated axis.
+    from mathutils import Matrix
+
+    space = Matrix.Identity(4)
+    if obj.parent:
+        if obj.parent_type == "OBJECT":
+            space = obj.parent.matrix_world @ obj.matrix_parent_inverse
+        else:
+            space = obj.matrix_world @ obj.matrix_basis.inverted_safe()
     world = obj.matrix_world.copy()
     obj.parent = target
-    obj.matrix_parent_inverse = (
-        target.matrix_world.inverted_safe() if target else obj.matrix_parent_inverse.Identity(4)
-    )
-    obj.matrix_world = world
+    obj.parent_type = "OBJECT"
+    if target:
+        obj.matrix_parent_inverse = target.matrix_world.inverted_safe() @ space
+    else:
+        obj.matrix_parent_inverse.identity()
+        if obj.animation_data and space.to_3x3().is_identity:
+            # The shot may be many metres from the world origin. Keep its
+            # translation when the next frame evaluates all three XYZ curves.
+            obj.delta_location += space.translation
+        else:
+            obj.matrix_world = world
+    obj.update_tag()
 
 
 def can_remap(row):
     if row.native_parts:
         return False
-    return row.kind in {"COMP", "MOVIE", "FLAT", "SOUND"} or bool(
+    return row.kind in {"COMP", "MOVIE", "FLAT", "SOUND", "INSTANCE"} or bool(
         row.obj and row.obj.get("bae_exr_sequence")
     )
 

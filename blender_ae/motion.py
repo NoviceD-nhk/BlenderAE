@@ -20,15 +20,15 @@ def is_expanded(ctx):
 
 
 def toggle(ctx):
-    # Use Blender's normal maximized area, not its kiosk-like fullscreen mode.
-    # Focus mode hides the navigation gizmo and has its own native toggle;
-    # toggling in the matching mode avoids converting focus mode to maximize.
+    # Match the fullscreen mode so Blender also restores the header and status bar.
     if is_expanded(ctx):
-        focus_mode = not ctx.area.spaces.active.show_gizmo_navigate
-        bpy.ops.screen.screen_full_area(use_hide_panels=focus_mode)
+        bpy.ops.screen.screen_full_area(use_hide_panels=not ctx.area.spaces.active.show_gizmo_navigate)
         return
     area = next((a for a in ctx.screen.areas if workspace.role(a) == "MOTION"), None)
     if area:
+        # Old files saved in focus mode can retain this flag after restoring.
+        # Normal maximize must not be mistaken for focus mode on the way back.
+        area.spaces.active.show_gizmo_navigate = True
         with ctx.temp_override(area=area, region=workspace.region(area)):
             bpy.ops.screen.screen_full_area(use_hide_panels=False)
     else:
@@ -438,8 +438,11 @@ def draw(c, ctx):
         c.rect(5, strip, w - 10, 37, ui.BG)
         c.rect(5, strip, w - 10, 7, ui.RULER)
         c.rounded(5, strip + 8, w - 10, 13, ui.ACCENT, 2)
-        px = 6 + (w - 12) * min(1, max(0, (s.frame_current - start) / length))
-        c.rect(px, strip + 4, 1, 32, ui.BLUE)
+        if c.retained:
+            c.motion_strip = strip, start, length
+        else:
+            px = 6 + (w - 12) * min(1, max(0, (s.frame_current - start) / length))
+            c.rect(px, strip + 4, 1, 32, ui.BLUE)
         for i in range(41):
             size = 8 if i % 5 == 0 else 4
             c.rect(6 + (w - 12) * i / 40, strip + 37 - size, 0.9, size, "222222")

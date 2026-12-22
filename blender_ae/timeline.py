@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from math import cos, floor, sin
 
 from . import canvas as ui
-from . import icons, layer_space, levels, markers, materials, model, motion_blur, waveforms, workspace
+from . import icons, levels, markers, materials, model, motion_blur, waveforms, workspace
 from . import property_groups as groups
 from .canvas import (
     BG,
@@ -18,7 +18,7 @@ from .canvas import (
     TEXT,
     TOP,
 )
-from .timing import clock, nearest, rate, ticks
+from .timing import clock, nearest, rate, ticks, timeline_bounds, timeline_offset
 
 ROW = 20
 HEAD = 73
@@ -47,6 +47,9 @@ def num(value, precision=2):
 
 def value_field(c, x, y, w, row, tag, channel, i, value, bg, axis=False):
     driven = bool(channel.drivers(i))
+    if c.retained and c.role == "LEFT" and row.name and (driven or channel.fcurves(i)):
+        c.fields.append((row.name, tag, i, x, y, w, bg, axis))
+        return
     command = ("parameter", row.name, tag, i)
     tint = ("cf9af8" if driven else TEXT) if not row.locked else QUIET
     if channel.boolean:
@@ -105,6 +108,9 @@ def display_hex(values):
 
 
 def color_field(c, x, y, w, row, tag, ch):
+    if c.retained and c.role == "LEFT" and row.name and (ch.drivers() or ch.fcurves()):
+        c.fields.append((row.name, tag, None, x, y, w, None, False))
+        return
     rgb = display_hex(ch.values())
     if row.name and not ch.drivers():
         w -= 20
@@ -137,6 +143,9 @@ STRIPS = {
     "TEXT": "dc9992",
     "GEOMETRY": "8cbfb6",
     "ADJUST": "d29bd0",
+    "INSTANCE": "70b4d9",
+    "GROUP": "80c9bf",
+    "SHOT": "edb06f",
     "COMP": "b99c73",
     "FLAT": "b99c73",
     "FIELD": "c19ac8",
@@ -167,7 +176,7 @@ def toolbar(c, ctx):
     editing = workspace.node_area(ctx)
     c.rect(0, 0, w, HEAD, TOP)
     x = 13
-    if editing or p.nav_parent:
+    if editing or p.scope or p.nav_parent:
         c.btn(
             x,
             2,
@@ -183,9 +192,15 @@ def toolbar(c, ctx):
     else:
         c.tab(x, 0, 53, "合成设置", False, "settings")
         x += 73
-    labelw = min(167, max(42, ui.text_width(s.name, round(11.6 * c.scale)) / c.scale + 6))
+    scope = p.layers.get(p.scope)
+    title = s.name
+    if scope:
+        from . import sequences
+        names = [scope.title] + [r.title for r in sequences.ancestors(p, scope)]
+        title = " › ".join(reversed(names[:2]))
+    labelw = min(199, max(42, ui.text_width(title, round(11.6 * c.scale)) / c.scale + 6))
     c.rect(x, 7.5, 9, 9, "ac9b7d")
-    c.tab(x + 19, 0, labelw, s.name, True, "settings")
+    c.tab(x + 19, 0, labelw, title, True, "settings")
     x += 19 + labelw
     c.menu(x + 8, 12, "context")
     x += 39
@@ -195,6 +210,14 @@ def toolbar(c, ctx):
         ("预合成", ("nest",), "UI_COMP", 57),
         ("分割", ("split",), "SPLIT_VERTICAL", 46),
     ]
+    if not p.scope:
+        actions.insert(1, ("新建镜头", ("new_shot",), "CAMERA_DATA", 70))
+    else:
+        actions.insert(2, ("错开图层", ("stagger",), "ACTION", 70))
+    if s.camera and (not scope or scope.shot_camera or any(
+        r.folder == p.scope and r.obj == s.camera for r in p.layers
+    )):
+        actions.insert(1, ("相机动画", ("camera_channels",), "CAMERA_DATA", 76))
     if not editing and not any(workspace.role(a) == "TOOLS" for a in ctx.screen.areas):
         actions.extend(
             [("钢笔蒙版", ("tool", "PEN"), "GREASEPENCIL", 68), ("图钉", ("tool", "PIN"), "PINNED", 46)]
@@ -240,9 +263,34 @@ def columns(p, left):
     width = min(110, max(61, int(left * 0.145)))
     matte = left - (width if links and p.column_parent else grip)
     mode = matte - width if links and left >= (548 if p.column_parent else 468) else matte
-    stretch = mode - (69 if mode < matte else 0)
-    flags = stretch - 67
+    stretch = mode
+    flags = stretch - 49
     return flags, stretch, mode, matte
+
+
+def layer_switches(r):
+    """Collect the controls once, only for layer rows in the visible slice."""
+    switches = {}
+    if r.source and not r.native_parts:
+        switches["collapse"] = r.kind == "COMP"
+    elif (lit := materials.accepts_lights(r)) is not None:
+        switches["accept_lights"] = lit
+    if r.obj and (
+        r.obj.get("bae_audio_stack")
+        or r.obj.get("bae_controllers")
+        or materials.effects(r.obj)
+        or any(materials.modifiers(r.obj))
+    ):
+        switches["fx_tab"] = True
+    if r.kind == "MOVIE" or (r.obj and r.obj.get("bae_exr_sequence")):
+        switches["frame_mix"] = True
+    if motion_blur.supported(r) and (r.kind not in {"SHOT", "GROUP"} or r.motion_blur):
+        switches["motion_blur"] = True
+    return switches
+
+
+SWITCH_ICONS = {"collapse": "UI_SUN", "accept_lights": "LIGHT", "fx_tab": "fx",
+                "frame_mix": "UI_FILM", "motion_blur": ""}
 
 
 def blur_icon(c, x, y, color, scale=1.0):
@@ -250,13 +298,90 @@ def blur_icon(c, x, y, color, scale=1.0):
         c.dot(x + offset * scale, y, 3.1 * scale, color[:6] + opacity)
 
 
-def ruler(c, ctx, left, tr):
+def timecode(c, s):
+    t, fps = s.frame_current - timeline_offset(s), rate(s)
+    c.label(9, 37, clock(t, fps), BLUE, 13.1, 89)
+    info = f"{t:05}  {fps:g} fps"
+    c.label(9, 50, info, DIM, 9.4, 92)
+
+
+def playhead(c, s):
+    tr, t = c.track, s.frame_current
+    bottom, right = c.height - FOOT, tr.right
+    x = tr.x(t + s.frame_subframe)
+    if tr.left - 1 <= x <= right:
+        c.rect(x, 45, 1.0, bottom - 45, ui.PLAYHEAD)
+        label = str(t - timeline_offset(s))
+        width = max(23, ui.text_width(label, round(10.2*c.scale))/c.scale + 10)
+        cap_x = min(max(tr.left, x-width/2), right-width)
+        c.rounded(cap_x, 39, width, 14, ui.PLAYHEAD, 2.8)
+        c.polygon(((x-4, 52), (x+4, 52), (x, 56)), ui.PLAYHEAD)
+        c.label(cap_x+width/2, 46, label, ui.SELECT_TEXT, 10.2, width-4, "CENTER")
+        c.hit(cap_x, 39, width, 17, "scrub")
+
+
+def diamond(c, r, tag, y, present):
+    c.iconbtn(
+        18,
+        y + 1,
+        16,
+        ROW - 2,
+        "KEYFRAME_HLT" if present else "KEYFRAME",
+        "diamond",
+        r.name,
+        tag,
+        col=BLUE if present else DIM,
+        size=14,
+    )
+
+
+def property_field(c, r, tag, ch, center, left, width, bg):
+    cell = width / len(ch.indices)
+    if ch.is_color:
+        color_field(c, left - 75, center, 57, r, tag, ch)
+    else:
+        for m, (ind, val) in enumerate(zip(ch.indices, ch.values())):
+            value_field(
+                c,
+                left - width - 5 + m * cell,
+                center,
+                cell - 2,
+                r,
+                tag,
+                ch,
+                ind,
+                val,
+                bg,
+                len(ch.indices) > 1,
+            )
+
+
+def playback(c, scene):
+    """Update visible values only. No layer enumeration or persistent RNA references."""
+    from . import animation
+
+    timecode(c, scene)
+    for x, label in c.tick_labels:
+        if abs(c.track.x(scene.frame_current) - x) > 12:
+            c.label(max(x, c.track.left + 9), 45.7, label, DIM, 9.4, None, "CENTER")
+    playhead(c, scene)
+    c.top, c.bottom = HEAD, c.height - FOOT
+    for uid, tag, y, left, width, bg, times in c.fields:
+        row = scene.bae.layers.get(uid)
+        if row and row.obj and (ch := animation.resolve(row, tag)):
+            if ch.keyable:
+                diamond(c, row, tag, y, any(abs(k - scene.frame_current_final) < .001 for k in times))
+            property_field(c, row, tag, ch, y + ROW * .5, left, width, bg)
+    c.top, c.bottom = 0, c.height
+
+
+def ruler(c, ctx, left, tr, slots):
     s = ctx.scene
     p = s.bae
     t = s.frame_current
     fps = rate(s)
-    c.label(9, 37, clock(t, fps), BLUE, 13.1, 89)
-    c.label(9, 50, f"{t:05}  {fps:g} fps", DIM, 9.4, 92)
+    if not c.retained:
+        timecode(c, s)
     c.hit(2, 27, 91, 29, "goto")
     isolated = bool(p.motion_focus or p.motion_solo or p.motion_hide)
     gap = 60 if isolated else 0
@@ -298,18 +423,18 @@ def ruler(c, ctx, left, tr):
     c.icon(71, 65, "UI_LABEL", DIM, 12.5)
     flags, stretch, mode, matte = columns(p, left)
     c.label(90, 65, "#", DIM, 10.5, align="CENTER")
-    c.label(108, 65, "源名称", DIM, 11, max(12, flags - 162))
-    for x in (56, 80, 103, flags - 54, flags - 28, flags - 14, flags, flags + 18, stretch, mode, matte):
+    c.label(108, 65, "源名称", DIM, 11, max(12, flags - 110 - 14 * len(slots)))
+    for x in (56, 80, 103, *slots.values(), flags, stretch, matte):
         if x < left:
             c.rect(x, 59, 0.72, 12, BORDER)
-    c.icon(flags - 46, 65, "UI_SUN", DIM, 11.6)
-    c.icon(flags - 21, 65, "UI_FILM", DIM, 11.6)
-    c.label(flags - 34, 64.8, "fx", DIM, 10.8, align="CENTER")
-    blur_icon(c, flags - 7, 65, DIM)
-    c.label(flags + 9, 65, "2D", DIM, 10.2, align="CENTER")
-    c.label(flags + 24, 65, "伸缩", DIM, 10.8, 42)
-    if mode > stretch:
-        c.label(stretch + 6, 65, "模式", DIM, 10.8, 62)
+    for key, x in slots.items():
+        if key == "fx_tab":
+            c.label(x + 7, 64.8, "fx", DIM, 10.8, align="CENTER")
+        elif key == "motion_blur":
+            blur_icon(c, x + 7, 65, DIM)
+        else:
+            c.icon(x + 7, 65, SWITCH_ICONS[key], DIM, 11.6)
+    c.label(flags + 5, 65, "伸缩", DIM, 10.8, 42)
     if matte > mode:
         c.label(mode + 5, 65, "轨道遮罩", DIM, 10.8, matte - mode - 7)
     if left - matte == 20:
@@ -317,12 +442,13 @@ def ruler(c, ctx, left, tr):
     elif left > matte:
         c.label(matte + 6, 65, "父级和链接", DIM, 10.8, left - matte - 8)
     # View range navigator, time ruler and preview range are three separate bands.
-    wa = s.frame_preview_start if s.use_preview_range else s.frame_start
-    wb = s.frame_preview_end + 1 if s.use_preview_range else s.frame_end + 1
+    start, stop = timeline_bounds(s)
+    wa = s.frame_preview_start if s.use_preview_range else start
+    wb = s.frame_preview_end + 1 if s.use_preview_range else stop
     lo, hi = max(tr.left, tr.x(wa)), min(tr.right, tr.x(wb))
     nav = tr.right - tr.left
-    n = max(1, s.frame_end + 1 - s.frame_start)
-    first = tr.left + nav * (tr.first - s.frame_start) / n
+    n = max(1, stop - start)
+    first = tr.left + nav * (tr.first - start) / n
     end = first + nav / p.zoom
     c.rounded(tr.left - 6, 30, nav + 12, 7, FIELD, 3)
     c.rounded(first, 30, end - first, 7, ui.SCROLL, 3)
@@ -341,20 +467,24 @@ def ruler(c, ctx, left, tr):
         c.rect(hi + 0.6, 56, 4.4, 12, BLUE)
         c.hit(hi - 4, 55, 10, 14, "work", "out")
     step = ticks(tr.px, fps)
-    tick = floor(tr.first / step) * step
+    offset = timeline_offset(s)
+    tick = offset + floor((tr.first - offset) / step) * step
     major = []
     while tr.x(tick) < tr.right:
         x = tr.x(tick)
         if x >= tr.left - 0.5:
             major.append(x)
-            sec = tick // round(fps)
+            local = tick - offset
+            sec = local // round(fps)
             label = (
                 (f"{sec // 60}:{sec % 60:02}s" if sec >= 60 else f"{sec:02}s")
-                if tick % round(fps) == 0
-                else f"{tick}f"
+                if local % round(fps) == 0
+                else f"{local}f"
             )
             c.rect(x, 51, 0.67, 4, ui.TICK)
-            if tr.right - x > 15 and abs(tr.x(t) - x) > 12:
+            if c.retained and tr.right - x > 15:
+                c.tick_labels.append((x, label))
+            elif tr.right - x > 15 and abs(tr.x(t) - x) > 12:
                 c.label(max(x, tr.left + 9), 45.7, label, DIM, 9.4, None, "CENTER")
         for i in range(1, 10):
             a = x + step * tr.px * i / 10
@@ -378,6 +508,8 @@ def strip(c, r, y, tr):
     edge = TEXT if r.selected or hot else BORDER
     c.rounded(l, y + 3, u - l, ROW - 6, edge, 3)
     c.rounded(l + .8, y + 3.8, u - l - 1.6, ROW - 7.6, color, 2.4)
+    if (r.collection or r.instance_group) and u-l > 32:
+        c.label(l+7, y+ROW/2, r.title, "142126", 10, u-l-13)
     c.hit(l, y, u - l, ROW, "bar", r.name)
     handle = min(4.5, (u - l) * 0.22)
     for q, side in ((start, "in"), (end, "out")):
@@ -394,10 +526,11 @@ def strip(c, r, y, tr):
     markers.paint(c, tr, y + 1, row=r)
 
 
-def layer_row(c, p, r, i, y, left, tr, bg):
+def layer_row(c, p, r, i, y, left, tr, bg, slots, switches):
     cy = y + ROW * 0.5
     flags, stretch, mode, matte = columns(p, left)
-    c.hit(58, y, flags - 113, ROW, "select", r.name)
+    name_end = flags - 14 * len(slots)
+    c.hit(58, y, name_end - 58, ROW, "select", r.name)
     for x, key, glyph, on in (
         (7, "enabled", "UI_VISIBILITY", r.enabled),
         (20, "audio_switch", "UI_SPEAKER", levels.enabled(r)),
@@ -433,49 +566,28 @@ def layer_row(c, p, r, i, y, left, tr, bg):
     fg = ui.SELECT_TEXT if r.selected else (QUIET if r.locked or not r.enabled else TEXT)
     icon_col = fg if r.selected or not r.enabled else ui.OBJECT
     c.icon(113, cy, icons.layer(r), icon_col, 12)
-    c.label(124, cy, r.title, fg, 10.6, max(2, flags - 180))
-    for x in (56, 80, 103, flags - 54, flags - 28, flags - 14, flags, flags + 18, stretch, mode, matte):
-        if x < left and x in (56, 103, flags - 14, flags, flags + 18, stretch, mode, matte):
+    c.label(124, cy, r.title, fg, 10.6, max(2, name_end - 126))
+    for x in (56, 103, *slots.values(), flags, stretch, matte):
+        if x < left:
             c.rect(x, y, 0.6, ROW, BORDER)
-    if r.source and not r.native_parts:
-        c.iconbtn(
-            flags - 53,
-            y,
-            13,
-            ROW,
-            "UI_SUN",
-            "collapse",
-            r.name,
-            col=GOLD if r.kind == "COMP" else QUIET,
-            size=12,
-        )
-    elif (lit := materials.accepts_lights(r)) is not None:
-        c.iconbtn(
-            flags - 53, y, 13, ROW, "LIGHT", "accept_lights", r.name, col=GOLD if lit else QUIET, size=12
-        )
-    if r.obj and (
-        r.obj.get("bae_audio_stack")
-        or r.obj.get("bae_controllers")
-        or materials.effects(r.obj)
-        or any(materials.modifiers(r.obj))
-    ):
-        c.label(flags - 34, cy, "fx", TEXT, 10.5, align="CENTER")
-        c.hit(flags - 41, y, 13, ROW, "fx_tab", r.name)
-    if layer_space.supported(r):
-        hot = not r.locked and c.hover == ("layer_2d", r.name)
-        c.rounded(flags + 1.5, cy - 6.5, 15, 13, "245a93" if r.is_2d else ui.HOVER if hot else "292929", 2)
-        if r.is_2d or hot:
-            c.label(flags + 9, cy, "2D", "e1f2ff" if r.is_2d else DIM, 9.3, align="CENTER")
-        c.hit(flags, y, 18, ROW, "layer_2d", r.name)
-    if motion_blur.supported(r):
+    for key in ("collapse", "accept_lights"):
+        if key in switches:
+            c.iconbtn(slots[key], y, 14, ROW, SWITCH_ICONS[key], key, r.name,
+                      col=GOLD if switches[key] else QUIET, size=12)
+    if "fx_tab" in switches:
+        x = slots["fx_tab"]
+        c.label(x + 7, cy, "fx", TEXT, 10.5, align="CENTER")
+        c.hit(x, y, 14, ROW, "fx_tab", r.name)
+    if "motion_blur" in switches:
+        x = slots["motion_blur"]
         hot = c.hover == ("motion_blur", r.name)
-        c.rect(flags - 12.5, cy - 5.5, 11, 11, ui.HOVER if hot else "292929")
+        c.rect(x + 1.5, cy - 5.5, 11, 11, ui.HOVER if hot else "292929")
         if r.motion_blur or hot:
             col = BLUE if r.motion_blur and p.motion_blur_master else QUIET if r.motion_blur else DIM
-            blur_icon(c, flags - 7, cy, col, 0.88)
-        c.hit(flags - 14, y, 14, ROW, "motion_blur", r.name)
-    if r.kind == "MOVIE" or (r.obj and r.obj.get("bae_exr_sequence")):
-        x = flags - 21
+            blur_icon(c, x + 7, cy, col, 0.88)
+        c.hit(x, y, 14, ROW, "motion_blur", r.name)
+    if "frame_mix" in switches:
+        x = slots["frame_mix"] + 7
         hot = c.hover == ("frame_mix", r.name)
         c.rect(x - 5.5, cy - 5.5, 11, 11, ui.HOVER if hot else "292929")
         col = TEXT if p.frame_blending else QUIET
@@ -487,7 +599,7 @@ def layer_row(c, p, r, i, y, left, tr, bg):
                     c.line(x + j, cy - j, x + j + 1.9, cy - j - 1.9, col, 1.35)
         elif hot:
             c.icon(x, cy, "UI_FILM", DIM, 10.5)
-        c.hit(flags - 28, y, 14, ROW, "frame_mix", r.name)
+        c.hit(x - 7, y, 14, ROW, "frame_mix", r.name)
     c.label(
         stretch - 5,
         cy,
@@ -497,8 +609,7 @@ def layer_row(c, p, r, i, y, left, tr, bg):
         44,
         "RIGHT",
     )
-    c.hit(flags + 18, y, 49, ROW, "stretch", r.name)
-    from .blending import MODES
+    c.hit(flags, y, 49, ROW, "stretch", r.name)
 
     def cell(x, end, label, command):
         if end <= x:
@@ -508,9 +619,7 @@ def layer_row(c, p, r, i, y, left, tr, bg):
         c.arrow(end - 7, cy, True, QUIET)
         c.hit(x + 1, y, end - x - 2, ROW, command, r.name)
 
-    if r.obj and r.kind not in {"SOUND", "CAMERA", "LIGHT", "FIELD", "NULL", "ADJUST", "COMP"}:
-        cell(stretch, mode, next((name for val, name, _ in MODES if val == r.blend), "正常"), "pick_blend")
-    if r.obj and r.kind not in {"SOUND", "CAMERA", "LIGHT", "FIELD", "NULL", "ADJUST"}:
+    if r.obj and r.kind not in {"SOUND", "CAMERA", "LIGHT", "FIELD", "NULL", "ADJUST", "GROUP", "SHOT", "INSTANCE"}:
         src = p.layers.get(r.matte_id)
         if src and matte - mode >= 59:
             cell(mode, matte - 27, src.title, "pick_matte")
@@ -557,7 +666,7 @@ def listing(p):
     focus = set(p.motion_focus.split("|")) if p.motion_focus else set()
     shy = set(p.motion_shy.split()) if p.motion_hide else set()
     for i, r in enumerate(p.layers):
-        if (focus and r.name not in focus) or r.name in shy:
+        if r.folder != p.scope or (focus and r.name not in focus) or r.name in shy:
             continue
         if (
             not query
@@ -566,7 +675,7 @@ def listing(p):
             yield i, r
 
 
-def reveal(ctx, uid, *, top=False):
+def reveal(ctx, uid, *, top=False, include_properties=False):
     """Scroll past expanded properties and waveforms, counting real rows."""
     p = ctx.scene.bae
     y = 0
@@ -585,8 +694,13 @@ def reveal(ctx, uid, *, top=False):
         return
     area = next((a for a in ctx.screen.areas if workspace.role(a) == "TIME"), None) if ctx.screen else None
     c = ui.views.get(area.as_pointer()) if area else None
-    if c and y + ROW - p.scroll > c.height - FOOT - HEAD:
-        p.scroll = max(0, round(y + ROW - c.height + FOOT + HEAD))
+    if c:
+        height = ROW * (1 + (sum(1 for _ in groups.display(row)) if include_properties else 0))
+        room = c.height - FOOT - HEAD
+        if p.get("has_shots") and not p.scope and not p.graph_open:
+            room -= 24
+        if y + height - p.scroll > room:
+            p.scroll = max(0, min(round(y), round(y + height - room)))
 
 
 def arrange(ctx, direction, extend):
@@ -616,51 +730,99 @@ def insert_index(c, rows, y):
     return 0 if y < HEAD else len(rows)
 
 
+def shot_lane(c, scene, left, tr):
+    from . import sequences
+
+    p = scene.bae
+    if not p.get("has_shots") or p.scope or p.graph_open:
+        return HEAD
+    y = HEAD
+    c.rect(0, y, c.width, 24, "20262c")
+    c.icon(14, y+12, "CAMERA_DATA", "8acdc8", 14)
+    c.label(28, y+12, "镜头轨道", "bce8e4", 10.8)
+    current = model.active(scene)
+    if current and current.kind == "SHOT" and left >= 290:
+        c.btn(left-156, y+3, 81, 18, "联动时长", "ripple", bg="343e45", col=TEXT, size=10.4)
+    c.btn(left-70, y+3, 65, 18, "＋ 镜头", "new_shot", bg="2b5756", col="defffb", size=10.4)
+    spans = sequences.cuts(scene)
+    for i, (start, end, shot) in enumerate(spans):
+        l, r = max(tr.left, tr.x(start)), min(tr.right, tr.x(end))
+        if r <= l or not shot:
+            continue
+        hot = c.hover[:2] == ("visit_shot", shot.name)
+        col = "3f817e" if shot.selected or hot else ("304a55" if i % 2 else "28575a")
+        c.rounded(l+.5, y+2, r-l-1, 20, col, 3)
+        c.rect(l, y+3, 2, 18, "9ddad2")
+        if r-l > 30:
+            c.label(l+7, y+12, shot.title, "e2f5f5", 10.6, r-l-13)
+        c.hit(l, y, r-l, 24, "visit_shot", shot.name, start)
+    for (_, edge, a), (_, _, b) in zip(spans, spans[1:]):
+        x = tr.x(edge)
+        if (a and b and a.end == edge == b.first and tr.left < x < tr.right
+                and not a.locked and not b.locked):
+            c.hit(x-4, y, 9, 24, "shot_cut", a.name, b.name)
+            if c.hover[:1] == ("shot_cut",):
+                c.rect(x-1, y+1, 3, 22, GOLD)
+    return HEAD + 24
+
+
 def draw_time(c, ctx):
     s = ctx.scene
     p = s.bae
     w, h = c.width, c.height
     t = s.frame_current
     fps = rate(s)
-    length = max(1, s.frame_end + 1 - s.frame_start)
+    first, stop = timeline_bounds(s)
+    length = max(1, stop - first)
     left = min(max(329, w * p.split), max(213, w - 144))
     right = w - 22
     visible = length / p.zoom
-    start = max(s.frame_start, min(s.frame_end + 1 - visible, p.view_start))
+    start = max(first, min(stop - visible, p.view_start))
     tr = Track(left + 7, right, start, max(0.00001, (right - left - 7) / visible))
     c.track = tr
     c.rect(0, 0, w, h, BG)
     toolbar(c, ctx)
-    major, wa, wb = ruler(c, ctx, left, tr)
     rows = []
+    numbers = {}
     for i, r in listing(p):
+        numbers[i] = len(numbers)
         rows.append((i, r, None))
         rows.extend((i, r, ch) for ch in groups.display(r))
         if "W" in r.expanded and levels.present(r):
             rows.extend(((i, r, "wave"), (i, r, "skip"), (i, r, "skip")))
     bottom = h - FOOT
     graphing = p.graph_open
-    c.rect(0, HEAD, left, bottom - HEAD, TOP)
-    maximum = max(0, len(rows) * ROW - (bottom - HEAD))
-    y0 = HEAD - min(p.scroll, maximum)
-    c.top, c.bottom = HEAD, bottom
+    row_top = shot_lane(c, s, left, tr)
+    c.rect(0, row_top, left, bottom - row_top, TOP)
+    maximum = max(0, len(rows) * ROW - (bottom - row_top))
+    y0 = row_top - min(p.scroll, maximum)
     # Render only the visible slice. Include the two prior rows because a
     # waveform occupies three rows, and can still be partially onscreen.
     from math import ceil
-    first_row = max(0, floor((HEAD - y0) / ROW) - 2)
+    first_row = max(0, floor((row_top - y0) / ROW) - 2)
     end_row = max(first_row, min(len(rows), ceil((bottom - y0) / ROW)))
     visible_rows = range(first_row, end_row)
+    switches = {
+        j: layer_switches(rows[j][1]) for j in visible_rows
+        if rows[j][2] is None and row_top + 4 <= y0 + (j + .5) * ROW <= bottom - 4
+    }
+    used = set().union(*switches.values())
+    flags = columns(p, left)[0]
+    keys = [key for key in SWITCH_ICONS if key in used]
+    slots = {key: flags - 14 * (len(keys) - i) for i, key in enumerate(keys)}
+    major, wa, wb = ruler(c, ctx, left, tr, slots)
+    c.top, c.bottom = row_top, bottom
     backgrounds = {}
     for j in visible_rows:
         i, r, prop = rows[j]
         y = y0 + j * ROW
-        if prop in ("skip", "wave") or y + ROW <= HEAD or y >= bottom:
+        if prop in ("skip", "wave") or y + ROW <= row_top or y >= bottom:
             continue
         if prop:
             bg = ui.TRACK_SELECTED if r.selected else ui.ROW_SUB
             c.rect(0, y, left, ROW, bg)
         else:
-            bg = FOCUS if r.selected else ui.ROW_ALT if i % 2 else ui.ROW
+            bg = FOCUS if r.selected else ui.ROW_ALT if numbers[i] % 2 else ui.ROW
             if c.hover[:2] == ("select", r.name) and not r.selected:
                 bg = ui.ROW_HOVER
             c.rect(0, y, left, ROW, bg)
@@ -671,14 +833,14 @@ def draw_time(c, ctx):
     if not graphing:
         # Native Dope Sheet has a continuous time grid, even below the last layer.
         for x in major:
-            c.rect(x, HEAD, 0.67, bottom - HEAD, ui.GRID)
+            c.rect(x, row_top, 0.67, bottom - row_top, ui.GRID)
     for j in visible_rows:
         i, r, prop = rows[j]
         y = y0 + j * ROW
         if prop == "skip":
             continue
         if prop == "wave":
-            if not graphing and y + ROW * 3 > HEAD and y < bottom:
+            if not graphing and y + ROW * 3 > row_top and y < bottom:
                 c.row_hits.append((y, y + ROW * 3, r.name))
                 waveforms.timeline(c, r, tr, y, ROW * 3)
             continue
@@ -686,11 +848,11 @@ def draw_time(c, ctx):
         if bg is None:
             continue
         center = y + ROW * 0.5
-        if center < HEAD + 4 or center > bottom - 4:
+        if center < row_top + 4 or center > bottom - 4:
             continue
         c.row_hits.append((y, y + ROW, r.name))
         if prop is None:
-            layer_row(c, p, r, i, y, left, tr, bg)
+            layer_row(c, p, r, numbers[i], y, left, tr, bg, slots, switches[j])
         elif isinstance(prop, groups.Group):
             groups.draw(c, r, prop, y, left, tr, graphing)
         else:
@@ -714,18 +876,8 @@ def draw_time(c, ctx):
                     col=DIM if times else QUIET,
                     size=11,
                 )
-                c.iconbtn(
-                    18,
-                    y + 1,
-                    16,
-                    ROW - 2,
-                    "KEYFRAME_HLT" if present else "KEYFRAME",
-                    "diamond",
-                    r.name,
-                    tag,
-                    col=BLUE if present else DIM,
-                    size=14,
-                )
+                if not c.retained:
+                    diamond(c, r, tag, y, present)
                 c.iconbtn(
                     34,
                     y + 1,
@@ -802,24 +954,10 @@ def draw_time(c, ctx):
                     col="ff8b7c" if c.hover == button else ui.SELECT_TEXT if selected_prop else DIM,
                     size=12,
                 )
-            cell = width / len(ch.indices)
-            if ch.is_color:
-                color_field(c, left - 75, center, 57, r, tag, ch)
+            if c.retained:
+                c.fields.append((r.name, tag, y, left, width, bg, times))
             else:
-                for m, (ind, val) in enumerate(zip(ch.indices, ch.values())):
-                    value_field(
-                        c,
-                        left - width - 5 + m * cell,
-                        center,
-                        cell - 2,
-                        r,
-                        tag,
-                        ch,
-                        ind,
-                        val,
-                        bg,
-                        len(ch.indices) > 1,
-                    )
+                property_field(c, r, tag, ch, center, left, width, bg)
             if graphing:
                 continue
             if len(times) > 1:
@@ -847,40 +985,32 @@ def draw_time(c, ctx):
     if box := ui.drag.get("marquee"):
         l, t0, r, b = box
         l, r = max(tr.left, l), min(right, r)
-        t0, b = max(HEAD, t0), min(bottom, b)
+        t0, b = max(row_top, t0), min(bottom, b)
         if r > l and b > t0:
             c.rect(l, t0, r - l, b - t0, "288ace29")
             c.stroke(l, t0, r - l, b - t0, "8cb9db", 0.75)
     insert = ui.drag.get("insert_row")
     if insert is not None:
         location = next((j for j, (i, _, _) in enumerate(rows) if i >= insert), len(rows))
-        bar = max(HEAD, min(bottom - 1.5, y0 + location * ROW))
+        bar = max(row_top, min(bottom - 1.5, y0 + location * ROW))
         c.rect(1, bar, w - 12, 1.45, BLUE)
     if "insert_frame" in ui.drag:
         at = ui.drag["insert_frame"]
         pos = tr.x(at)
         if tr.left - 1 <= pos <= tr.right:
-            c.rect(pos, HEAD, 1.3, bottom - HEAD, ui.GOLD)
+            c.rect(pos, row_top, 1.3, bottom - row_top, ui.GOLD)
             tx = min(pos + 4, right - 70)
-            c.rect(tx, HEAD + 3, 67, 15, "171717")
-            c.label(tx + 4, HEAD + 10, clock(at, fps), ui.GOLD, 10.3)
+            c.rect(tx, row_top + 3, 67, 15, "171717")
+            c.label(tx + 4, row_top + 10, clock(at, fps), ui.GOLD, 10.3)
     if not rows and p.layer_filter:
-        c.label(12, HEAD + 18, "没有匹配的图层", DIM, 11, left - 25)
+        c.label(12, row_top + 18, "没有匹配的图层", DIM, 11, left - 25)
     c.top, c.bottom = 0, h
     c.rect(left - 1, 27, 1.25, bottom - 27, BORDER)
     c.hit(left - 3, 26, 6, bottom - 26, "divider")
-    c.rect(right + 5, HEAD, w - right - 5, bottom - HEAD, TOP)
-    c.scrollbar(w - 7, HEAD, bottom - HEAD, p.scroll, maximum)
-    x = tr.x(t + s.frame_subframe)
-    if tr.left - 1 <= x <= right:
-        c.rect(x, 45, 1.0, bottom - 45, ui.PLAYHEAD)
-        label = str(t)
-        width = max(23, ui.text_width(label, round(10.2*c.scale))/c.scale + 10)
-        cap_x = min(max(tr.left, x-width/2), right-width)
-        c.rounded(cap_x, 39, width, 14, ui.PLAYHEAD, 2.8)
-        c.polygon(((x-4, 52), (x+4, 52), (x, 56)), ui.PLAYHEAD)
-        c.label(cap_x+width/2, 46, label, ui.SELECT_TEXT, 10.2, width-4, "CENTER")
-        c.hit(cap_x, 39, width, 17, "scrub")
+    c.rect(right + 5, row_top, w - right - 5, bottom - row_top, TOP)
+    c.scrollbar(w - 7, row_top, bottom - row_top, p.scroll, maximum)
+    if not c.retained:
+        playhead(c, s)
     if wire := ui.drag.get("parent_wire"):
         _, x0, y0, x1, y1, target = wire
         if target:
@@ -911,10 +1041,14 @@ def draw_time(c, ctx):
     msg = ui.status.get("text")
     if c.hover == ("frame_blending",):
         msg = "启用合成帧混合" if not p.frame_blending else "关闭合成帧混合，保留各图层设置"
-    elif c.hover[:1] == ("layer_2d",) and (hovered := p.layers.get(c.hover[1])):
-        msg = "二维图层 · 单击恢复三维" if hovered.is_2d else "切换为二维图层 · 不受摄像机和灯光影响"
-        if hovered.locked:
-            msg = "图层已锁定"
+    elif c.hover[:1] == ("visit_shot",):
+        msg = "单击定位开头 · 双击进入镜头 · 拖动相邻分界线调整切点"
+    elif c.hover[:1] == ("camera_channels",):
+        msg = "显示当前相机的位置、旋转与取景参数"
+    elif c.hover[:1] in {("parent_wire",), ("pick_parent",)}:
+        msg = "拖到父级图层 · 单击选择 · Alt 单击解除父级"
+    elif c.hover[:1] == ("shot_cut",):
+        msg = "拖动调整切点，动画时间不动 · Esc 取消"
     elif c.hover == ("motion_blur_master",):
         msg = "关闭合成运动模糊，保留各图层设置" if p.motion_blur_master else "启用合成运动模糊"
     elif c.hover[:1] == ("motion_blur",) and (hovered := p.layers.get(c.hover[1])):

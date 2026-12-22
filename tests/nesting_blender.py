@@ -114,5 +114,19 @@ check(s, aid, 75, 4.5)
 engine.delete(s, s.bae.layers[bid])
 assert not comp.proxy_objects(s, bid)
 check(s, aid, 75, 4.5)
+rig = engine.new_scene()
+c.window.scene = rig
+control = engine.create(rig, "NULL").obj
+control.location.z = 8.5
+rig.frame_set(0)
+camera = next(r for r in rig.bae.layers if r.kind == "CAMERA")
+engine.set_parent(camera, rig.bae.layers[0])
+control.rotation_euler.z = 0.35
+rig.frame_set(0)
+original = rig.camera.matrix_world.copy()
+model.select_ids(rig, [r.name for r in rig.bae.layers])
+placed = comp.nest(rig, "摄像机绑定")
+placed.stage.frame_set(0)
+assert placed.stage.camera.matrix_world == original
 print("NESTING PASS")
 ba.unregister()

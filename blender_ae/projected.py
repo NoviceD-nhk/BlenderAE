@@ -74,8 +74,8 @@ def camera(stage, row):
         stage.camera = obj
 
 
-def match_time(scene):
-    if scene.get("bae_2d_canvas"):
+def match_time(scene, *, canvas=True):
+    if canvas and scene.get("bae_2d_canvas"):
         from . import layer_space
 
         layer_space.match_time(scene)
